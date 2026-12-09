@@ -3,7 +3,8 @@ import type pg from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 import { recordAuditEvent } from '../src/audit.js';
 import type { DatabaseHandle } from '../src/client.js';
-import { appDatabase, connectAs, sqlState, unique } from './helpers.js';
+import { withTenant } from '../src/tenant.js';
+import { appDatabase, connectAs, setContext, sqlState, unique } from './helpers.js';
 
 describe('[PLAT-008] append-only audit events', () => {
   let handle: DatabaseHandle;
@@ -15,20 +16,23 @@ describe('[PLAT-008] append-only audit events', () => {
     handle = appDatabase();
     app = await connectAs('app');
     orgId = uuidv7();
+    await setContext(app, orgId);
     await app.query(
       `insert into organizations (id, name, display_name, slug, country_code, default_currency, timezone, locale)
        values ($1, 'Audit Co', 'Audit Co', $2, 'GB', 'GBP', 'Europe/London', 'en-GB')`,
       [orgId, unique('audit').toLowerCase()],
     );
-    ({ id: eventId } = await recordAuditEvent(handle.db, {
-      organizationId: orgId,
-      actor: { type: 'system' },
-      action: 'test.privileged_action',
-      entityType: 'organization',
-      entityId: orgId,
-      request: { requestId: 'req-1', ipAddress: '203.0.113.7', userAgent: 'vitest' },
-      metadata: { reason: 'integration test' },
-    }));
+    ({ id: eventId } = await withTenant(handle.db, { organizationId: orgId }, (tx) =>
+      recordAuditEvent(tx, {
+        organizationId: orgId,
+        actor: { type: 'system' },
+        action: 'test.privileged_action',
+        entityType: 'organization',
+        entityId: orgId,
+        request: { requestId: 'req-1', ipAddress: '203.0.113.7', userAgent: 'vitest' },
+        metadata: { reason: 'integration test' },
+      }),
+    ));
   });
 
   afterAll(async () => {
@@ -99,20 +103,22 @@ describe('[PLAT-008] append-only audit events', () => {
 
   it('refuses metadata keys that look like secrets', async () => {
     await expect(
-      recordAuditEvent(handle.db, {
-        organizationId: orgId,
-        actor: { type: 'system' },
-        action: 'test.leak',
-        entityType: 'organization',
-        metadata: { nested: { accessToken: 'abc' } },
-      }),
+      withTenant(handle.db, { organizationId: orgId }, (tx) =>
+        recordAuditEvent(tx, {
+          organizationId: orgId,
+          actor: { type: 'system' },
+          action: 'test.leak',
+          entityType: 'organization',
+          metadata: { nested: { accessToken: 'abc' } },
+        }),
+      ),
     ).rejects.toThrow(/sensitive/);
   });
 
   it('rolls back with the surrounding transaction', async () => {
     const action = `test.rollback.${unique('a')}`;
     await expect(
-      handle.db.transaction(async (tx) => {
+      withTenant(handle.db, { organizationId: orgId }, async (tx) => {
         await recordAuditEvent(tx, {
           organizationId: orgId,
           actor: { type: 'system' },

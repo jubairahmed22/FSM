@@ -30,3 +30,15 @@ export async function sqlState(promise: Promise<unknown>): Promise<string | unde
 
 let counter = 0;
 export const unique = (prefix: string) => `${prefix}-${process.pid}-${Date.now()}-${++counter}`;
+
+/** Session-level RLS context for a raw client (tests only; the app uses transaction-local withTenant). */
+export async function setContext(
+  client: pg.Client,
+  organizationId: string | null,
+  userId: string | null = null,
+) {
+  await client.query(
+    `select set_config('app.org_id', $1, false), set_config('app.user_id', $2, false)`,
+    [organizationId ?? '', userId ?? ''],
+  );
+}

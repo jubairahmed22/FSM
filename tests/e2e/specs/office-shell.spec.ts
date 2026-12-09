@@ -1,7 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { expectNoA11yViolations } from './a11y';
+import { signUpWithOrganization } from './session';
 
 test.describe('[PLAT-003] office app shell', () => {
+  test.beforeEach(async ({ page }) => {
+    await signUpWithOrganization(page);
+  });
+
   test('root redirects to the overview', async ({ page }) => {
     await page.goto('/');
     await expect(page).toHaveURL(/\/app\/overview$/);

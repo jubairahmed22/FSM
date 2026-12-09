@@ -16,10 +16,13 @@ export interface RouteContract {
   summary: string;
   tags: readonly string[];
   /**
-   * Access rule. `public` routes need no session. Otherwise a permission key from @fsm/domain is
-   * required; the API is deny-by-default (PRD 5.3).
+   * Access rule (ADR-0003). The API is deny-by-default (PRD 5.3):
+   * - `public`: no session.
+   * - `authenticated`: a signed-in user, no organization context.
+   * - `organization`: a signed-in active member of the organization named by X-Organization-Id;
+   *   `permission`, when set, must be granted by the member's role.
    */
-  access: { public: true } | { public: false; permission: string };
+  access: RouteAccess;
   request?: {
     params?: z.ZodType;
     query?: z.ZodType;
@@ -31,5 +34,8 @@ export interface RouteContract {
   /** Documented error statuses besides 401/403/422/429/500, which every route may return. */
   errors?: readonly (400 | 404 | 409 | 412 | 503)[];
 }
+
+export type RouteAccess =
+  { kind: 'public' } | { kind: 'authenticated' } | { kind: 'organization'; permission?: string };
 
 export const defineRoute = <const T extends RouteContract>(route: T): T => route;

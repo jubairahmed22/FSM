@@ -40,7 +40,8 @@ describe('outbox relay → domain-events queue', () => {
       url: inject('databaseUrls').worker,
       applicationName: 'fsm-worker-test',
     });
-    sql = new pg.Client({ connectionString: inject('databaseUrls').app });
+    // Fixtures are written as the schema owner, which row-level security does not apply to.
+    sql = new pg.Client({ connectionString: inject('databaseUrls').migrator });
     await sql.connect();
     orgId = uuidv7();
     await sql.query(

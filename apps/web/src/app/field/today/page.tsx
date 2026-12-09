@@ -10,7 +10,7 @@ export default function FieldTodayPage() {
       <h1 className="mb-4 text-title font-semibold">Today</h1>
       <EmptyState icon={<CalendarCheck className="size-8" />} title="No visits assigned">
         Your assigned visits for today will appear here in order, with directions, customer contact
-        and checklists. Technician sign-in arrives in the next release.
+        and checklists.
       </EmptyState>
     </>
   );

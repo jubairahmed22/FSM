@@ -15,7 +15,7 @@ const testRoutes = {
     path: '/test/echo/{id}',
     summary: 'test',
     tags: ['Test'],
-    access: { public: true },
+    access: { kind: 'public' },
     request: {
       params: z.object({ id: z.uuid() }),
       query: z.object({ verbose: z.stringbool().optional() }),
@@ -29,7 +29,7 @@ const testRoutes = {
     path: '/test/leaky',
     summary: 'test',
     tags: ['Test'],
-    access: { public: true },
+    access: { kind: 'public' },
     responses: { 200: z.object({ name: z.string() }) },
   }),
   boom: defineRoute({
@@ -38,7 +38,7 @@ const testRoutes = {
     path: '/test/boom',
     summary: 'test',
     tags: ['Test'],
-    access: { public: true },
+    access: { kind: 'public' },
     responses: { 200: z.object({}) },
   }),
   protected: defineRoute({
@@ -47,7 +47,7 @@ const testRoutes = {
     path: '/test/protected',
     summary: 'test',
     tags: ['Test'],
-    access: { public: false, permission: 'customer.read' },
+    access: { kind: 'organization', permission: 'customer.read' },
     responses: { 200: z.object({ secret: z.string() }) },
   }),
 };

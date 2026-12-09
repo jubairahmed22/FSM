@@ -1,7 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { expectNoA11yViolations } from './a11y';
+import { signUp } from './session';
 
 test.describe('[PLAT-003] technician workspace (mobile)', () => {
+  test.beforeEach(async ({ page }) => {
+    await signUp(page, 'Field Tech');
+  });
+
   test('opens to Today with bottom navigation and large touch targets', async ({ page }) => {
     await page.goto('/field/today');
     await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();

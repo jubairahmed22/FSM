@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Bell, Briefcase, CalendarCheck, UserRound } from 'lucide-react';
+import { requireMe } from '@/lib/api';
 
 export const metadata: Metadata = { title: { default: 'Today', template: '%s · FSM Field' } };
 
@@ -15,7 +16,8 @@ const TABS = [
  * Technician workspace: mobile-first, opens to Today, bottom navigation with large touch targets
  * near the thumb (PRD 14.1). Offline and sync state arrive with EPIC-09.
  */
-export default function FieldLayout({ children }: { children: React.ReactNode }) {
+export default async function FieldLayout({ children }: { children: React.ReactNode }) {
+  await requireMe('/field/today');
   return (
     <div className="mx-auto flex min-h-dvh max-w-lg flex-col bg-background">
       <header className="sticky top-0 z-10 flex h-14 items-center border-b border-border bg-surface px-4">

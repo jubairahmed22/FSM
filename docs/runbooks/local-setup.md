@@ -42,6 +42,8 @@ pnpm db:seed
 
 The seed creates two organizations labelled `DEMO` with one user per role (addresses on the reserved `.test` domain). It is idempotent and refuses to run when `NODE_ENV=production`.
 
+Sign in at http://localhost:3000/sign-in as any demo user, for example `dispatcher@northwind.demo.fsm.test` or `owner@brightside.demo.fsm.test`, with the password `demo-password-2026`. Or create your own account at `/sign-up`; you will be asked to set up a workspace.
+
 ## Run everything
 
 ```bash
@@ -56,6 +58,8 @@ pnpm dev
 | Worker   | No HTTP port; logs to the terminal                      |
 
 Each app reads an optional `.env` file; see the `.env.example` next to it. The defaults already point at the Compose stack.
+
+The browser only talks to the web origin: Next.js proxies `/api/*` to the API, so the session cookie (`fsm.session_token`) is first-party. Outside development, set `AUTH_SECRET` (32+ random characters) and `PUBLIC_URL` on the API; the API will not start in production without it.
 
 ## Checks
 

@@ -3,11 +3,13 @@ import {
   enqueueOutboxEvent,
   eq,
   memberships,
+  newId,
   organizations,
   recordAuditEvent,
   rolePermissions,
   roles,
   users,
+  withTenant,
   type Database,
   type RequestContext,
 } from '@fsm/database';
@@ -39,8 +41,10 @@ export async function provisionOrganization(
 ): Promise<ProvisionedOrganization> {
   const org = CreateOrganizationSchema.parse(input.organization);
 
+  // The id is generated first so the transaction can carry RLS context for the new tenant.
+  const organizationId = newId();
   try {
-    return await db.transaction(async (tx) => {
+    return await withTenant(db, { organizationId, userId: input.ownerUserId }, async (tx) => {
       const [owner] = await tx
         .select({ id: users.id, status: users.status })
         .from(users)
@@ -53,11 +57,7 @@ export async function provisionOrganization(
         );
       }
 
-      const [created] = await tx
-        .insert(organizations)
-        .values(org)
-        .returning({ id: organizations.id });
-      const organizationId = created!.id;
+      await tx.insert(organizations).values({ ...org, id: organizationId });
 
       const [branch] = await tx
         .insert(branches)

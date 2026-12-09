@@ -2,12 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 import { runMigrations } from '../src/migrate.js';
-import { connectAs, sqlState, unique, urls } from './helpers.js';
+import { connectAs, setContext, sqlState, unique, urls } from './helpers.js';
 
 /** Inserts an organization with one role directly, as the API runtime role would. */
 async function insertOrg(db: pg.Client) {
   const orgId = uuidv7();
   const roleId = uuidv7();
+  await setContext(db, orgId);
   await db.query(
     `insert into organizations (id, name, display_name, slug, country_code, default_currency, timezone, locale)
      values ($1, 'Acme Ltd', 'Acme', $2, 'US', 'USD', 'America/Chicago', 'en-US')`,
@@ -61,11 +62,14 @@ describe('[PLAT-006] tenant root and memberships', () => {
     const b = await insertOrg(app);
     const userId = await insertUser(app);
     for (const org of [a, b]) {
+      await setContext(app, org.orgId);
       await app.query(
         `insert into memberships (id, organization_id, user_id, role_id) values ($1, $2, $3, $4)`,
         [uuidv7(), org.orgId, userId, org.roleId],
       );
     }
+    // With only user context, RLS shows the user's own memberships across organizations.
+    await setContext(app, null, userId);
     const { rowCount } = await app.query('select 1 from memberships where user_id = $1', [userId]);
     expect(rowCount).toBe(2);
   });
@@ -74,6 +78,7 @@ describe('[PLAT-006] tenant root and memberships', () => {
     const a = await insertOrg(app);
     const b = await insertOrg(app);
     const userId = await insertUser(app);
+    await setContext(app, a.orgId);
     const state = await sqlState(
       app.query(
         `insert into memberships (id, organization_id, user_id, role_id) values ($1, $2, $3, $4)`,
@@ -86,6 +91,7 @@ describe('[PLAT-006] tenant root and memberships', () => {
   it('rejects a role permission that points at another organization’s role', async () => {
     const a = await insertOrg(app);
     const b = await insertOrg(app);
+    await setContext(app, a.orgId);
     const state = await sqlState(
       app.query(
         `insert into role_permissions (organization_id, role_id, permission_key) values ($1, $2, 'customer.read')`,
@@ -107,14 +113,17 @@ describe('[PLAT-006] tenant root and memberships', () => {
   });
 
   it('validates slug, country and currency formats', async () => {
-    const bad = (slug: string, country: string, currency: string) =>
-      sqlState(
+    const bad = async (slug: string, country: string, currency: string) => {
+      const id = uuidv7();
+      await setContext(app, id);
+      return sqlState(
         app.query(
           `insert into organizations (id, name, display_name, slug, country_code, default_currency, timezone, locale)
            values ($1, 'X', 'X', $2, $3, $4, 'UTC', 'en')`,
-          [uuidv7(), slug, country, currency],
+          [id, slug, country, currency],
         ),
       );
+    };
     expect(await bad('Bad Slug', 'US', 'USD')).toBe('23514');
     expect(await bad(unique('ok').toLowerCase(), 'us', 'USD')).toBe('23514');
     expect(await bad(unique('ok').toLowerCase(), 'US', 'usd')).toBe('23514');

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { defineRoute } from './route.js';
 
 const timeZones = new Set(Intl.supportedValuesOf('timeZone'));
 const currencies = new Set(Intl.supportedValuesOf('currency'));
@@ -35,3 +36,52 @@ export const CreateOrganizationSchema = z
   .meta({ id: 'CreateOrganization' });
 
 export type CreateOrganizationInput = z.infer<typeof CreateOrganizationSchema>;
+
+export const OrganizationSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    displayName: z.string(),
+    slug: z.string(),
+    countryCode: z.string(),
+    defaultCurrency: z.string(),
+    timezone: z.string(),
+    locale: z.string(),
+    status: z.enum(['active', 'suspended', 'closed']),
+  })
+  .meta({ id: 'Organization' });
+
+export const CurrentOrganizationSchema = OrganizationSchema.extend({
+  membership: z.object({
+    id: z.uuid(),
+    role: z.object({ id: z.uuid(), name: z.string(), systemKey: z.string().nullable() }),
+    /** Convenience for UI gating only; the API re-checks every permission (PRD 5.3). */
+    permissions: z.array(z.string()),
+  }),
+}).meta({ id: 'CurrentOrganization' });
+
+export type Organization = z.infer<typeof OrganizationSchema>;
+export type CurrentOrganization = z.infer<typeof CurrentOrganizationSchema>;
+
+export const organizationRoutes = {
+  create: defineRoute({
+    operationId: 'createOrganization',
+    method: 'post',
+    path: '/organizations',
+    summary: 'Create an organization; the caller becomes its owner (ORG-001)',
+    tags: ['Organizations'],
+    access: { kind: 'authenticated' },
+    request: { body: CreateOrganizationSchema },
+    responses: { 201: OrganizationSchema },
+    errors: [409],
+  }),
+  current: defineRoute({
+    operationId: 'getCurrentOrganization',
+    method: 'get',
+    path: '/organizations/current',
+    summary: 'The organization named by X-Organization-Id, with the caller’s role',
+    tags: ['Organizations'],
+    access: { kind: 'organization' },
+    responses: { 200: CurrentOrganizationSchema },
+  }),
+} as const;

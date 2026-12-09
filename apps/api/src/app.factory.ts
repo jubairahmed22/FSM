@@ -6,6 +6,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import express from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
+import { toNodeHandler } from 'better-auth/node';
 import { buildOpenApiDocument, ROUTES, type RouteContract } from '@fsm/contracts';
 import { AppModule } from './app.module.js';
 import { assertContractCoverage } from './common/contract-coverage.js';
@@ -13,6 +14,7 @@ import { ProblemFilter } from './common/problem.filter.js';
 import { requestContextMiddleware } from './common/request-context.js';
 import type { AppConfig } from './config.js';
 import { createLogger, PinoNestLogger } from './logger.js';
+import { AUTH, type Auth } from './modules/identity/auth.js';
 
 export const API_PREFIX = 'api/v1';
 
@@ -50,6 +52,9 @@ export async function createApp(
       },
     }),
   );
+  // Better Auth reads its own request bodies, so it is mounted before the JSON parser (ADR-0003).
+  const server = app.getHttpAdapter().getInstance() as express.Express;
+  server.all('/api/auth/{*path}', toNodeHandler(app.get<Auth>(AUTH)));
   app.use(express.json({ limit: '1mb' }));
   app.enableCors({ origin: config.webOrigin, credentials: true });
   app.setGlobalPrefix(API_PREFIX);

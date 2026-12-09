@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+// Development-only secret; production must set AUTH_SECRET from the secrets manager.
+const DEV_AUTH_SECRET = 'fsm-local-development-secret-not-for-production';
 const LOCAL_DATABASE_URL = 'postgres://fsm_app:fsm_app_dev@localhost:5432/fsm';
 
 const EnvSchema = z
@@ -13,6 +15,11 @@ const EnvSchema = z
     WEB_ORIGIN: z.url().default('http://localhost:3000'),
     API_DOCS_ENABLED: z.stringbool().optional(),
     TRUST_PROXY: z.stringbool().default(false),
+    /** Signs session cookies. At least 32 random characters; required in production. */
+    AUTH_SECRET: z.string().min(32).optional(),
+    /** Public origin users reach the app on; the web app proxies /api/* here (ADR-0003). */
+    PUBLIC_URL: z.url().optional(),
+    AUTH_RATE_LIMIT_ENABLED: z.stringbool().optional(),
   })
   .transform((env, ctx) => {
     const databaseUrl =
@@ -21,8 +28,17 @@ const EnvSchema = z
       ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'Required in production' });
       return z.NEVER;
     }
+    const authSecret =
+      env.AUTH_SECRET ?? (env.NODE_ENV === 'production' ? undefined : DEV_AUTH_SECRET);
+    if (!authSecret) {
+      ctx.addIssue({ code: 'custom', path: ['AUTH_SECRET'], message: 'Required in production' });
+      return z.NEVER;
+    }
     return {
       nodeEnv: env.NODE_ENV,
+      authSecret,
+      publicUrl: env.PUBLIC_URL ?? env.WEB_ORIGIN,
+      authRateLimitEnabled: env.AUTH_RATE_LIMIT_ENABLED ?? env.NODE_ENV !== 'test',
       port: env.PORT,
       databaseUrl,
       logLevel: env.LOG_LEVEL,

@@ -1,5 +1,5 @@
 import { customType, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { v7 as uuidv7 } from 'uuid';
+import { newId } from '../ids.js';
 
 /** Case-insensitive text (requires the citext extension, created in migration 0000). */
 export const citext = customType<{ data: string }>({
@@ -7,10 +7,7 @@ export const citext = customType<{ data: string }>({
 });
 
 /** Opaque, time-ordered primary key generated in the application (PRD 8.2). */
-export const id = () =>
-  uuid()
-    .primaryKey()
-    .$defaultFn(() => uuidv7());
+export const id = () => uuid().primaryKey().$defaultFn(newId);
 
 /** Tenant scope column. Every tenant-owned table has one (PRD 11.2). */
 export const organizationId = () => uuid().notNull();

@@ -1,7 +1,12 @@
 import { Sidebar } from '@/components/sidebar';
+import { TopBar } from '@/components/top-bar';
+import { requireActiveOrganization, requireMe } from '@/lib/api';
 
-/** Office workspace shell: navigation, top bar and content region (PRD 4.3). */
-export default function OfficeLayout({ children }: { children: React.ReactNode }) {
+/** Office workspace shell: navigation, top bar and content region (PRD 4.3). Requires sign-in. */
+export default async function OfficeLayout({ children }: { children: React.ReactNode }) {
+  const me = await requireMe('/app/overview');
+  const organization = await requireActiveOrganization(me);
+
   return (
     <div className="flex min-h-dvh">
       <a
@@ -12,12 +17,11 @@ export default function OfficeLayout({ children }: { children: React.ReactNode }
       </a>
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-3 border-b border-border bg-surface px-4 md:px-6">
-          <span className="font-semibold text-brand md:hidden">FSM</span>
-          <p className="ml-auto text-label text-secondary">
-            Sign-in and workspaces arrive in the next release.
-          </p>
-        </header>
+        <TopBar
+          me={me}
+          activeOrganizationId={organization.id}
+          roleName={organization.membership.role.name}
+        />
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-6">
           {children}
         </main>

@@ -56,6 +56,16 @@ function parameters(route: RouteContract) {
       });
     }
   }
+  if (route.access.kind === 'organization') {
+    result.push({
+      name: 'X-Organization-Id',
+      in: 'header',
+      required: true,
+      description:
+        'Organization to act in. Access comes from your membership, never from this header alone.',
+      schema: { type: 'string', format: 'uuid' },
+    });
+  }
   if (route.idempotent) {
     result.push({
       name: 'Idempotency-Key',
@@ -89,7 +99,8 @@ export function buildOpenApiDocument(routes: readonly RouteContract[], version =
     }
     const errorStatuses = new Set<number>([429, 500, ...(route.errors ?? [])]);
     if (route.request) errorStatuses.add(422);
-    if (!route.access.public) [401, 403].forEach((s) => errorStatuses.add(s));
+    if (route.access.kind !== 'public') errorStatuses.add(401);
+    if (route.access.kind === 'organization') [403, 404].forEach((s) => errorStatuses.add(s));
     for (const status of [...errorStatuses].sort((a, b) => a - b))
       responses[String(status)] = problem(status);
 
@@ -99,8 +110,10 @@ export function buildOpenApiDocument(routes: readonly RouteContract[], version =
       tags: route.tags,
       parameters: parameters(route),
       responses,
-      security: route.access.public ? [] : [{ session: [] }],
-      'x-permission': route.access.public ? null : route.access.permission,
+      security: route.access.kind === 'public' ? [] : [{ session: [] }],
+      'x-access': route.access.kind,
+      'x-permission':
+        route.access.kind === 'organization' ? (route.access.permission ?? null) : null,
     };
     if (route.request?.body) {
       operation.requestBody = {
@@ -127,7 +140,7 @@ export function buildOpenApiDocument(routes: readonly RouteContract[], version =
         Object.entries(components).sort(([a], [b]) => a.localeCompare(b)),
       ),
       securitySchemes: {
-        session: { type: 'apiKey', in: 'cookie', name: 'fsm_session' },
+        session: { type: 'apiKey', in: 'cookie', name: 'fsm.session_token' },
       },
     },
   };

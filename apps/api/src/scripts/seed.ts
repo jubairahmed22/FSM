@@ -5,7 +5,18 @@
  *
  * Extended as epics land (customers in Sprint 3, jobs in EPIC-07).
  */
-import { createDatabase, eq, memberships, organizations, users } from '@fsm/database';
+import { hashPassword } from 'better-auth/crypto';
+import {
+  accounts,
+  and,
+  createDatabase,
+  eq,
+  memberships,
+  organizations,
+  users,
+  withTenant,
+  withUser,
+} from '@fsm/database';
 import { SYSTEM_ROLE_KEYS, ROLE_TEMPLATES, type SystemRoleKey } from '@fsm/domain';
 import { loadConfig } from '../config.js';
 import { provisionOrganization } from '../modules/organizations/provision-organization.js';
@@ -50,25 +61,47 @@ const emailFor = (org: string, role: SystemRoleKey) =>
 const database = createDatabase({ url: config.databaseUrl, applicationName: 'fsm-seed' });
 const { db } = database;
 
+/** Shared demo password, printed below. Demo environments only. */
+const DEMO_PASSWORD = 'demo-password-2026';
+
 async function ensureUser(email: string, name: string): Promise<string> {
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email));
-  if (existing) return existing.id;
-  const [created] = await db.insert(users).values({ email, name }).returning({ id: users.id });
-  return created!.id;
+  const userId =
+    existing?.id ??
+    (await db.insert(users).values({ email, name }).returning({ id: users.id }))[0]!.id;
+  const [credential] = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(and(eq(accounts.userId, userId), eq(accounts.providerId, 'credential')));
+  if (!credential) {
+    await db.insert(accounts).values({
+      userId,
+      accountId: userId,
+      providerId: 'credential',
+      password: await hashPassword(DEMO_PASSWORD),
+    });
+  }
+  return userId;
 }
 
 try {
   for (const demo of DEMO_ORGS) {
-    const [existing] = await db
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(eq(organizations.slug, demo.organization.slug));
+    const ownerId = await ensureUser(emailFor(demo.key, 'owner'), `DEMO ${demo.key} Owner`);
+    // Row-level security: the owner can see the organizations they belong to.
+    const [existing] = await withUser(db, ownerId, (tx) =>
+      tx
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.slug, demo.organization.slug)),
+    );
     if (existing) {
+      for (const role of SYSTEM_ROLE_KEYS) {
+        await ensureUser(emailFor(demo.key, role), `DEMO ${demo.key} ${ROLE_TEMPLATES[role].name}`);
+      }
       console.log(`= ${demo.organization.displayName} already exists (${existing.id})`);
       continue;
     }
 
-    const ownerId = await ensureUser(emailFor(demo.key, 'owner'), `DEMO ${demo.key} Owner`);
     const { organizationId, roleIds } = await provisionOrganization(db, {
       ownerUserId: ownerId,
       organization: demo.organization,
@@ -79,13 +112,16 @@ try {
         emailFor(demo.key, role),
         `DEMO ${demo.key} ${ROLE_TEMPLATES[role].name}`,
       );
-      await db.insert(memberships).values({ organizationId, userId, roleId: roleIds[role] });
+      await withTenant(db, { organizationId }, (tx) =>
+        tx.insert(memberships).values({ organizationId, userId, roleId: roleIds[role] }),
+      );
     }
 
     console.log(`+ ${demo.organization.displayName} (${organizationId})`);
     for (const role of SYSTEM_ROLE_KEYS)
       console.log(`    ${role.padEnd(10)} ${emailFor(demo.key, role)}`);
   }
+  console.log(`Demo password for every demo user: ${DEMO_PASSWORD}`);
 } finally {
   await database.close();
 }

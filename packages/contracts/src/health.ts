@@ -17,7 +17,7 @@ export const healthRoutes = {
     path: '/health/live',
     summary: 'Liveness: the process is running',
     tags: ['Health'],
-    access: { public: true },
+    access: { kind: 'public' },
     responses: { 200: HealthLiveSchema },
   }),
   ready: defineRoute({
@@ -26,7 +26,7 @@ export const healthRoutes = {
     path: '/health/ready',
     summary: 'Readiness: dependencies are reachable (503 when not)',
     tags: ['Health'],
-    access: { public: true },
+    access: { kind: 'public' },
     responses: { 200: HealthReadySchema },
     errors: [503],
   }),

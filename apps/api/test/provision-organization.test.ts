@@ -46,7 +46,8 @@ describe('[ORG-001][PLAT-006] provision organization', () => {
 
   beforeAll(async () => {
     handle = createDatabase({ url: inject('databaseUrls').app, applicationName: 'fsm-test' });
-    sql = new pg.Client({ connectionString: inject('databaseUrls').app });
+    // Assertions read as the schema owner, which row-level security does not filter.
+    sql = new pg.Client({ connectionString: inject('databaseUrls').migrator });
     await sql.connect();
   });
   afterAll(async () => {

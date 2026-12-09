@@ -22,6 +22,20 @@
       "when": 1796848433342,
       "tag": "0002_triggers_and_append_only_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796849492798,
+      "tag": "0003_auth_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796849493324,
+      "tag": "0004_row_level_security",
+      "breakpoints": true
     }
   ]
 }
