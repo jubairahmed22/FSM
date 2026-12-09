@@ -4,7 +4,7 @@
 | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Source of truth | [`docs/prd/fsm-prd-v1.0.md`](../prd/fsm-prd-v1.0.md) (PRD v1.0, original `.docx` alongside)                                 |
 | Responds to     | PRD Appendix A.4 kickoff prompt: planning deliverables **before** broad feature coding                                      |
-| Status          | **Sprints 1–3 delivered** — see §7.1, §7.2 and §7.3 for what shipped and deviations                                         |
+| Status          | **Sprints 1–4 delivered** — see §7.1–§7.4 for what shipped and deviations                                                   |
 | Companion docs  | [Requirements traceability](02-requirements-traceability.md) · [ADR-0001](../adr/0001-modular-monolith-and-api-boundary.md) |
 
 Labels used below: **[ASSUMPTION]** = reversible default taken so work can proceed; **[DECISION NEEDED]** = owner input required; **[VERIFIED]** = checked in this environment on 2026-12-09.
@@ -332,6 +332,20 @@ Delivered in three slices: 3A CRM backend, 3B CRM screens, 3C numbering, brandin
 | CRM-03 | Done. Trigram search, filters, sort, keyset pagination; CSV export needs `data.export`, neutralises formula injection and is audited.                                                                                                                                                                       |
 | CRM-04 | Partial as planned: profile with activity timeline and notes; related-record tabs show empty states until their epics land.                                                                                                                                                                                 |
 | NUM-01 | Done. `document_sequences` (migration 0008) per organization and type; numbers are allocated by a row-locked increment inside the document's transaction, so a rollback returns the number and concurrent allocations never collide. Prefixes are edited on the settings page.                              |
+
+### 7.4 Sprint 4 delivery record — requests and catalog (EPIC-05)
+
+Delivered in three slices: 4A catalog and requests API, 4B screens, 4C public request form. Automated tests: 316 unit/integration (domain 31, contracts 9, database 35, worker 6, API 235) and 27 Playwright E2E.
+
+| Area    | Outcome and deviations                                                                                                                                                                                                                                                                                     |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CAT-001 | Categories and items (`/app/services`), archive instead of delete (runtime roles cannot delete), optimistic concurrency. Use on quotes and jobs lands in Sprints 5 and 7.                                                                                                                                  |
+| CAT-002 | Item types service, material, fee and discount. Per ruling C-6, tax is calculated from each item's tax treatment rather than being a line type. Preview behaviour is verified with the quote preview (Sprint 5).                                                                                           |
+| CAT-003 | `numeric(18,6)` unit prices as decimal strings end to end; `@fsm/domain` money helpers round half-even to minor units (C-11) with property-based tests. Internal cost is returned only to members with `service.manage`. Tax rates wait for D-1.                                                           |
+| REQ-001 | Requests numbered from `document_sequences`; creator and time recorded; customer, location, category and assignee validated (assignee must be an active member: composite FK to memberships).                                                                                                              |
+| REQ-002 | PRD 7.1 lifecycle with ruling C-5 in `@fsm/domain`; UI offers only allowed transitions; decline, close and reopen need a reason; reopen needs `request.reopen`. Counts come from committed rows. Dashboard tiles land with EPIC-12.                                                                        |
+| REQ-004 | Hosted form at `/portal/request/{token}` (ruling C-9). Rotatable public token resolved by a SECURITY DEFINER lookup, then RLS as usual. Spam protection: honeypot plus a Valkey rate limit per client and form; a CAPTCHA (e.g. Turnstile) is deferred until abuse is seen. Matching customers are reused. |
+| Extra   | Customer profile Requests tab and timeline entries; quick-create “New request”; demo seed with catalog and requests.                                                                                                                                                                                       |
 
 Sprints 4–14 follow PRD §18.1 phases. They are mapped per requirement in the [traceability matrix](02-requirements-traceability.md).
 

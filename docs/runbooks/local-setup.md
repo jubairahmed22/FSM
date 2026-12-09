@@ -63,6 +63,8 @@ Each app reads an optional `.env` file; see the `.env.example` next to it. The d
 
 The browser only talks to the web origin: Next.js proxies `/api/*` to the API, so the session cookie (`fsm.session_token`) is first-party. Uploads go straight from the browser to storage through presigned URLs; in development the API creates the `fsm-local` bucket and its CORS rule on start (storage takes about 20 seconds to become ready on first start). In production, provision the bucket with a CORS rule allowing `GET` and `PUT` with `content-type` from the web origin, and set `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY` and `STORAGE_SECRET_KEY` (and `STORAGE_PUBLIC_ENDPOINT` if browsers reach storage on a different host). Add a lifecycle rule expiring `organizations/*/uploads/` objects that were never confirmed.
 
+The API uses Valkey (`REDIS_URL`) for shared rate limits, such as the public request form (`PUBLIC_FORM_RATE_LIMIT` submissions per client per form every 10 minutes). Behind a load balancer or the web proxy, set `TRUST_PROXY=true` so limits apply per client rather than per proxy.
+
 Outside development, set `AUTH_SECRET` (32+ random characters) and `PUBLIC_URL` on the API; the API will not start in production without it.
 
 ## Checks

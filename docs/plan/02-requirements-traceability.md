@@ -23,7 +23,7 @@ Maps every PRD v1.0 requirement to its epic, target sprint, migration and requir
 | REQ-001      | Manual request creation, human number               | EPIC-05       | S4     | 0010      | U I E   |                                    | Done        |
 | REQ-002      | Request status + assignee, validated transitions    | EPIC-05       | S4     | 0010      | U I E   | C-5; dashboard counts with EPIC-12 | Done        |
 | REQ-003      | Convert request → quote / job                       | EPIC-05       | S5/S7  | 0009      | I E     | Quote path S5, job path S7         | Planned     |
-| REQ-004      | Public request form endpoint                        | EPIC-05       | S4     | 0011      | I S R   | C-9                                | Planned     |
+| REQ-004      | Public request form endpoint                        | EPIC-05       | S4     | 0011      | I S E   | C-9; CAPTCHA deferred              | Done        |
 | CAT-001      | Service categories + items                          | EPIC-05       | S4     | 0010      | I E     | Use on quotes/jobs in S5/S7        | In progress |
 | CAT-002      | Line item types                                     | EPIC-05       | S4     | 0010      | U I E   | C-6; preview behaviour with S5     | In progress |
 | CAT-003      | Unit/qty/price/tax/internal cost, decimal-safe      | EPIC-05       | S4     | 0010      | U I S   | C-11; tax rates pending D-1        | In progress |

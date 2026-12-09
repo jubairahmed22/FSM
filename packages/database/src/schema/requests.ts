@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   date,
   foreignKey,
@@ -103,5 +104,35 @@ export const requests = pgTable(
       sql`${t.preferredWindow} in ('any', 'morning', 'afternoon', 'evening')`,
     ),
     check('requests_title_check', sql`length(${t.title}) between 1 and 200`),
+  ],
+);
+
+/**
+ * Public request forms (REQ-004). The token is public by design (it appears in a link on the
+ * business's website) and can be rotated; it only lets someone submit a request.
+ */
+export const requestForms = pgTable(
+  'request_forms',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    token: text().notNull().unique(),
+    name: text().notNull(),
+    enabled: boolean().notNull().default(true),
+    serviceCategoryId: uuid(),
+    /** Shown above the form, e.g. response times. */
+    introText: text().notNull().default(''),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('request_forms_org_id_unique').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'request_forms_category_fk',
+      columns: [t.organizationId, t.serviceCategoryId],
+      foreignColumns: [serviceCategories.organizationId, serviceCategories.id],
+    }),
+    check('request_forms_token_check', sql`length(${t.token}) >= 32`),
+    check('request_forms_name_check', sql`length(${t.name}) between 1 and 120`),
   ],
 );

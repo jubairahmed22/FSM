@@ -73,3 +73,49 @@ test.describe('[REQ-001][REQ-002] requests', () => {
     await expect(page.getByText('Reopened a request')).toBeVisible();
   });
 });
+
+test.describe('[REQ-004] public request form', () => {
+  test('an owner publishes a form; an anonymous visitor submits; the request arrives', async ({
+    page,
+    browser,
+  }) => {
+    await signUpWithOrganization(page, 'Form Plumbing');
+    await page.goto('/app/settings/request-forms');
+    await page.getByRole('button', { name: 'Create online form' }).click();
+    const link = page.getByLabel('Link to share');
+    await expect(link).toHaveValue(/\/portal\/request\/[\w-]{32}$/);
+    const url = new URL(await link.inputValue());
+    await expectNoA11yViolations(page);
+
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await visitor.goto(url.pathname);
+    await expect(
+      visitor.getByRole('heading', { name: 'Request service from Form Plumbing' }),
+    ).toBeVisible();
+    await expectNoA11yViolations(visitor);
+    await visitor.getByRole('button', { name: 'Send request' }).click();
+    await expect(visitor.getByText('Enter your name')).toBeVisible();
+    await visitor.getByLabel('Your name').fill('Vera Visitor');
+    await visitor.getByLabel('Email').fill('vera@visitor.test');
+    await visitor.getByLabel('Address where the work is needed').fill('3 Oak Road');
+    await visitor.getByLabel('Town or city').fill('Springfield');
+    await visitor.getByLabel('What do you need?').fill('Blocked drain in the garden');
+    await visitor.getByRole('button', { name: 'Send request' }).click();
+    await expect(visitor.getByText('Thank you — we have your request')).toBeVisible();
+    await visitorContext.close();
+
+    await page.goto('/app/requests');
+    const row = page.getByTestId('request-row');
+    await expect(row).toContainText('REQ-0001 · Blocked drain in the garden');
+    await expect(row).toContainText('Vera Visitor');
+
+    await page.goto('/app/settings/request-forms');
+    await page.getByRole('button', { name: 'Turn off' }).click();
+    await expect(page.getByTestId('form-state')).toHaveText('Turned off');
+    const late = await browser.newPage();
+    await late.goto(url.pathname);
+    await expect(late.getByRole('heading', { name: 'This form is not available' })).toBeVisible();
+    await late.close();
+  });
+});

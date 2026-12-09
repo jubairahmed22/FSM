@@ -10,5 +10,6 @@ export * from './audit.js';
 export * from './customers.js';
 export * from './catalog.js';
 export * from './requests.js';
+export * from './request-forms.js';
 export * from './routes.js';
 export { buildOpenApiDocument } from './openapi.js';

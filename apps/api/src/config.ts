@@ -26,6 +26,10 @@ const EnvSchema = z
     /** Public origin users reach the app on; the web app proxies /api/* here (ADR-0003). */
     PUBLIC_URL: z.url().optional(),
     AUTH_RATE_LIMIT_ENABLED: z.stringbool().optional(),
+    /** Valkey/Redis for shared rate limits (and queues in the worker). */
+    REDIS_URL: z.url().default('redis://localhost:6379'),
+    /** Public form submissions per client IP per form in 10 minutes (REQ-004). */
+    PUBLIC_FORM_RATE_LIMIT: z.coerce.number().int().min(1).default(5),
     /** S3-compatible object storage the API talks to (local: SeaweedFS from Compose). */
     STORAGE_ENDPOINT: z.url().optional(),
     /** Endpoint browsers use for presigned URLs, if different from STORAGE_ENDPOINT. */
@@ -58,6 +62,8 @@ const EnvSchema = z
     }
     const storageEndpoint = env.STORAGE_ENDPOINT ?? LOCAL_STORAGE.endpoint;
     return {
+      redisUrl: env.REDIS_URL,
+      publicFormRateLimit: env.PUBLIC_FORM_RATE_LIMIT,
       storage: {
         endpoint: storageEndpoint,
         publicEndpoint: env.STORAGE_PUBLIC_ENDPOINT ?? storageEndpoint,
