@@ -1,0 +1,46 @@
+{
+  "name": "@fsm/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "concurrently -k -n tsc,api \"tsc -p tsconfig.build.json --watch --preserveWatchOutput\" \"node --watch-path=dist --env-file-if-exists=.env dist/main.js\"",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run",
+    "seed": "node --env-file-if-exists=.env dist/scripts/seed.js"
+  },
+  "dependencies": {
+    "@fsm/contracts": "workspace:*",
+    "@fsm/database": "workspace:*",
+    "@fsm/domain": "workspace:*",
+    "@nestjs/common": "12.6.3",
+    "@nestjs/core": "12.6.3",
+    "@nestjs/platform-express": "12.6.3",
+    "express": "5.3.0",
+    "helmet": "9.0.0",
+    "pino": "10.4.0",
+    "pino-http": "11.0.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "swagger-ui-dist": "5.36.0",
+    "uuid": "14.0.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "12.6.3",
+    "pg": "8.23.1",
+    "@types/pg": "8.23.1",
+    "@swc/core": "1.16.30",
+    "@types/express": "5.0.6",
+    "@types/node": "22.20.7",
+    "@types/supertest": "7.2.1",
+    "concurrently": "10.1.0",
+    "supertest": "7.3.2",
+    "typescript": "6.0.3",
+    "unplugin-swc": "2.0.0",
+    "vitest": "5.1.2"
+  }
+}

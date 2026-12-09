@@ -1,0 +1,139 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  char,
+  check,
+  foreignKey,
+  index,
+  pgTable,
+  primaryKey,
+  text,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { id, organizationId, timestamps } from './columns.js';
+import { users } from './identity.js';
+
+/** Tenant root. All business records belong to an organization (PRD 8.1). */
+export const organizations = pgTable(
+  'organizations',
+  {
+    id: id(),
+    /** Legal name, shown on issued documents. */
+    name: text().notNull(),
+    displayName: text().notNull(),
+    slug: text().notNull().unique(),
+    /** ISO 3166-1 alpha-2. */
+    countryCode: char({ length: 2 }).notNull(),
+    /** ISO 4217. */
+    defaultCurrency: char({ length: 3 }).notNull(),
+    /** IANA time-zone identifier, e.g. America/Chicago. */
+    timezone: text().notNull(),
+    /** BCP 47 locale, e.g. en-US. */
+    locale: text().notNull(),
+    status: text({ enum: ['active', 'suspended', 'closed'] })
+      .notNull()
+      .default('active'),
+    ...timestamps(),
+  },
+  (t) => [
+    check('organizations_slug_check', sql`${t.slug} ~ '^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$'`),
+    check('organizations_country_check', sql`${t.countryCode} ~ '^[A-Z]{2}$'`),
+    check('organizations_currency_check', sql`${t.defaultCurrency} ~ '^[A-Z]{3}$'`),
+    check('organizations_status_check', sql`${t.status} in ('active', 'suspended', 'closed')`),
+  ],
+);
+
+/**
+ * Branches. Every organization gets one default branch at creation so branch scoping (ORG-005,
+ * P1) needs no backfill later.
+ */
+export const branches = pgTable(
+  'branches',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    name: text().notNull(),
+    timezone: text().notNull(),
+    isDefault: boolean().notNull().default(false),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('branches_org_id_unique').on(t.organizationId, t.id),
+    unique('branches_org_name_unique').on(t.organizationId, t.name),
+    uniqueIndex('branches_one_default_per_org')
+      .on(t.organizationId)
+      .where(sql`${t.isDefault}`),
+  ],
+);
+
+/** Organization-scoped roles. System roles are seeded from @fsm/domain ROLE_TEMPLATES. */
+export const roles = pgTable(
+  'roles',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    /** Set for seeded system roles (owner, admin, ...); null for custom roles. */
+    systemKey: text(),
+    name: text().notNull(),
+    description: text().notNull().default(''),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('roles_org_id_unique').on(t.organizationId, t.id),
+    unique('roles_org_name_unique').on(t.organizationId, t.name),
+    uniqueIndex('roles_org_system_key_unique')
+      .on(t.organizationId, t.systemKey)
+      .where(sql`${t.systemKey} is not null`),
+  ],
+);
+
+/** Permission keys granted to a role. Keys are validated against the catalog in @fsm/domain. */
+export const rolePermissions = pgTable(
+  'role_permissions',
+  {
+    organizationId: organizationId(),
+    roleId: uuid().notNull(),
+    permissionKey: text().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.roleId, t.permissionKey] }),
+    // Composite FK: a permission row can never point at another organization's role.
+    foreignKey({
+      name: 'role_permissions_role_fk',
+      columns: [t.organizationId, t.roleId],
+      foreignColumns: [roles.organizationId, roles.id],
+    }).onDelete('cascade'),
+    check('role_permissions_key_check', sql`${t.permissionKey} ~ '^[a-z_]+(\\.[a-z_]+)+$'`),
+  ],
+);
+
+/** A user's access to one organization, with exactly one role (PRD 8.1). */
+export const memberships = pgTable(
+  'memberships',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id),
+    roleId: uuid().notNull(),
+    status: text({ enum: ['active', 'deactivated'] })
+      .notNull()
+      .default('active'),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('memberships_org_user_unique').on(t.organizationId, t.userId),
+    unique('memberships_org_id_unique').on(t.organizationId, t.id),
+    // The tenant guard resolves memberships by user on every authenticated request.
+    index('memberships_user_idx').on(t.userId),
+    foreignKey({
+      name: 'memberships_role_fk',
+      columns: [t.organizationId, t.roleId],
+      foreignColumns: [roles.organizationId, roles.id],
+    }),
+    check('memberships_status_check', sql`${t.status} in ('active', 'deactivated')`),
+  ],
+);

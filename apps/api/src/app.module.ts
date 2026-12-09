@@ -1,0 +1,27 @@
+import { type DynamicModule, Module, type Type } from '@nestjs/common';
+import { APP_GUARD, APP_INTERCEPTOR, DiscoveryModule } from '@nestjs/core';
+import { AccessGuard } from './common/access.guard.js';
+import { ContractInterceptor } from './common/contract.interceptor.js';
+import { APP_CONFIG, type AppConfig } from './config.js';
+import { DatabaseModule } from './database/database.module.js';
+import { HealthController } from './modules/health/health.controller.js';
+import { OrganizationsModule } from './modules/organizations/organizations.module.js';
+
+@Module({})
+export class AppModule {
+  /** `extraControllers` exists for tests that exercise the framework with throwaway routes. */
+  static register(config: AppConfig, extraControllers: Type[] = []): DynamicModule {
+    return {
+      module: AppModule,
+      global: true,
+      imports: [DiscoveryModule, DatabaseModule, OrganizationsModule],
+      controllers: [HealthController, ...extraControllers],
+      providers: [
+        { provide: APP_CONFIG, useValue: config },
+        { provide: APP_GUARD, useClass: AccessGuard },
+        { provide: APP_INTERCEPTOR, useClass: ContractInterceptor },
+      ],
+      exports: [APP_CONFIG],
+    };
+  }
+}

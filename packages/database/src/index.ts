@@ -1,0 +1,8 @@
+export * from './client.js';
+export * from './audit.js';
+export * from './outbox.js';
+export { runMigrations, MIGRATIONS_FOLDER } from './migrate.js';
+export * as schema from './schema/index.js';
+export * from './schema/index.js';
+// Re-exported so apps use the same drizzle-orm instance as the schema.
+export { and, asc, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
