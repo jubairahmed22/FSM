@@ -1,0 +1,60 @@
+import { expect, test } from '@playwright/test';
+import { expectNoA11yViolations } from './a11y';
+
+test.describe('[PLAT-003] office app shell', () => {
+  test('root redirects to the overview', async ({ page }) => {
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/app\/overview$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
+  });
+
+  test('shows live API readiness from the health endpoint', async ({ page }) => {
+    await page.goto('/app/overview');
+    await expect(page.getByTestId('api-status')).toHaveText('Connected');
+  });
+
+  test('groups navigation by workflow and explains unavailable items', async ({ page }) => {
+    await page.goto('/app/overview');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    const quotes = nav.getByRole('link', { name: /Quotes/ });
+    await expect(quotes).toHaveAttribute('aria-disabled', 'true');
+    await expect(quotes).toContainText('not available yet');
+  });
+
+  test('remembers the collapsed navigation preference', async ({ page }) => {
+    await page.goto('/app/overview');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await page.getByRole('button', { name: 'Collapse navigation' }).click();
+    await expect(nav).toHaveAttribute('data-collapsed', 'true');
+    await page.reload();
+    await expect(nav).toHaveAttribute('data-collapsed', 'true');
+    await page.getByRole('button', { name: 'Expand navigation' }).click();
+    await expect(nav).toHaveAttribute('data-collapsed', 'false');
+  });
+
+  test('is keyboard navigable with a skip link and visible focus', async ({ page }) => {
+    await page.goto('/app/overview');
+    await page.keyboard.press('Tab');
+    const skip = page.getByRole('link', { name: 'Skip to content' });
+    await expect(skip).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#main')).toBeFocused();
+  });
+
+  test('has no automatically detectable accessibility violations', async ({ page }) => {
+    await page.goto('/app/overview');
+    await expect(page.getByTestId('api-status')).toBeVisible();
+    await expectNoA11yViolations(page);
+  });
+
+  test('renders a helpful not-found page', async ({ page }) => {
+    const response = await page.goto('/app/does-not-exist');
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Go to overview' })).toBeVisible();
+  });
+});

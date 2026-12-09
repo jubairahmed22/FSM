@@ -19,11 +19,11 @@ The product is a multi-tenant FSM SaaS for small and midsize service businesses.
 
 ## Alternatives considered
 
-| Option | Why not now |
-|---|---|
-| Microservices per domain | Distributed transactions across quote/job/invoice; heavy operational cost for a small team; no scale evidence (PRD A.1 forbids without documented need) |
-| Next.js full-stack (server actions writing to DB) | Couples business rules to one client; weak fit for PWA, integrations and native apps; PRD §10.4 requires an API for writes |
-| BaaS with client-side DB access (e.g. RLS-only security) | Authorization would rest on RLS alone; PRD §11.2 says RLS is not a substitute for application authorization |
+| Option                                                   | Why not now                                                                                                                                             |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Microservices per domain                                 | Distributed transactions across quote/job/invoice; heavy operational cost for a small team; no scale evidence (PRD A.1 forbids without documented need) |
+| Next.js full-stack (server actions writing to DB)        | Couples business rules to one client; weak fit for PWA, integrations and native apps; PRD §10.4 requires an API for writes                              |
+| BaaS with client-side DB access (e.g. RLS-only security) | Authorization would rest on RLS alone; PRD §11.2 says RLS is not a substitute for application authorization                                             |
 
 ## Consequences
 

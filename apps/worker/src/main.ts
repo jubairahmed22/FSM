@@ -1,0 +1,55 @@
+import { Queue, Worker } from 'bullmq';
+import { pino } from 'pino';
+import { createDatabase } from '@fsm/database';
+import { loadConfig } from './config.js';
+import { createDomainEventProcessor } from './consumers.js';
+import { runOutboxRelay } from './outbox-relay.js';
+import {
+  createDomainEventPublisher,
+  createRedis,
+  DOMAIN_EVENTS_QUEUE,
+  type DomainEventJob,
+} from './queues.js';
+
+const config = loadConfig();
+const logger = pino({ level: config.logLevel, base: { service: 'fsm-worker' } });
+const database = createDatabase({
+  url: config.databaseUrl,
+  applicationName: 'fsm-worker',
+  maxConnections: 5,
+});
+const redis = createRedis(config.redisUrl);
+
+const queue = new Queue<DomainEventJob>(DOMAIN_EVENTS_QUEUE, { connection: redis });
+const worker = new Worker<DomainEventJob>(DOMAIN_EVENTS_QUEUE, createDomainEventProcessor(logger), {
+  connection: createRedis(config.redisUrl),
+  concurrency: 10,
+});
+worker.on('failed', (job, err) => logger.warn({ jobId: job?.id, err }, 'domain event job failed'));
+
+const shutdown = new AbortController();
+const relay = runOutboxRelay({
+  db: database.db,
+  publish: createDomainEventPublisher(queue),
+  batchSize: config.outboxBatchSize,
+  pollIntervalMs: config.outboxPollIntervalMs,
+  logger,
+  signal: shutdown.signal,
+});
+logger.info('worker started');
+
+let stopping = false;
+async function stop(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  logger.info({ signal }, 'worker stopping');
+  shutdown.abort();
+  await relay;
+  await worker.close();
+  await queue.close();
+  redis.disconnect();
+  await database.close();
+  logger.info('worker stopped');
+}
+process.once('SIGTERM', () => void stop('SIGTERM'));
+process.once('SIGINT', () => void stop('SIGINT'));

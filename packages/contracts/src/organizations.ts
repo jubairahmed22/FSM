@@ -21,7 +21,10 @@ export const CreateOrganizationSchema = z
     displayName: z.string().trim().min(2).max(100),
     slug: z
       .string()
-      .regex(/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/, 'Use 3–63 lowercase letters, digits or hyphens'),
+      .regex(
+        /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/,
+        'Use 3–63 lowercase letters, digits or hyphens',
+      ),
     countryCode: z.string().regex(/^[A-Z]{2}$/, 'ISO 3166-1 alpha-2 country code'),
     defaultCurrency: z
       .string()

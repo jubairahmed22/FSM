@@ -1,11 +1,11 @@
 # FSM kickoff: repository assessment and implementation plan
 
-| Field | Value |
-|---|---|
-| Source of truth | [`docs/prd/fsm-prd-v1.0.md`](../prd/fsm-prd-v1.0.md) (PRD v1.0, original `.docx` alongside) |
-| Responds to | PRD Appendix A.4 kickoff prompt: planning deliverables **before** broad feature coding |
-| Status | **Proposed — awaiting product-owner review** |
-| Companion docs | [Requirements traceability](02-requirements-traceability.md) · [ADR-0001](../adr/0001-modular-monolith-and-api-boundary.md) |
+| Field           | Value                                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Source of truth | [`docs/prd/fsm-prd-v1.0.md`](../prd/fsm-prd-v1.0.md) (PRD v1.0, original `.docx` alongside)                                 |
+| Responds to     | PRD Appendix A.4 kickoff prompt: planning deliverables **before** broad feature coding                                      |
+| Status          | **Sprint 1 delivered** — see §7.1 for what shipped and deviations                                                           |
+| Companion docs  | [Requirements traceability](02-requirements-traceability.md) · [ADR-0001](../adr/0001-modular-monolith-and-api-boundary.md) |
 
 Labels used below: **[ASSUMPTION]** = reversible default taken so work can proceed; **[DECISION NEEDED]** = owner input required; **[VERIFIED]** = checked in this environment on 2026-12-09.
 
@@ -13,39 +13,39 @@ Labels used below: **[ASSUMPTION]** = reversible default taken so work can proce
 
 ## 1. Repository findings
 
-| Item | Finding |
-|---|---|
-| Repository | `jubairahmed22/FSM`, private, default branch `main` |
-| History | One commit (`Initial commit`) |
-| Contents | `README.md` containing only `# FSM`. No manifests, source, config, tests, CI, migrations or environment files |
-| Database state | None — no schema, migrations or seed data exist |
-| Existing conventions to preserve | None. Conventions will be established in Sprint 1 and recorded in ADRs |
+| Item                             | Finding                                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Repository                       | `jubairahmed22/FSM`, private, default branch `main`                                                           |
+| History                          | One commit (`Initial commit`)                                                                                 |
+| Contents                         | `README.md` containing only `# FSM`. No manifests, source, config, tests, CI, migrations or environment files |
+| Database state                   | None — no schema, migrations or seed data exist                                                               |
+| Existing conventions to preserve | None. Conventions will be established in Sprint 1 and recorded in ADRs                                        |
 
 **Conclusion:** greenfield. There is no working code to protect, so the PRD's recommended baseline (§10) can be adopted without deviation.
 
 ### 1.1 Toolchain available in the build environment [VERIFIED]
 
-| Tool | Version | Note |
-|---|---|---|
-| Node.js | 22.23.5 | LTS line; pin via `.nvmrc` / `engines` |
-| pnpm | 10.28.0 | Workspace package manager (pnpm 12.x is current on npm; pin with `packageManager`) |
-| Docker | 29.9.3 | Local Postgres/Valkey/MinIO via Compose |
-| PostgreSQL client | 16.15 | Local tooling only; server version is pinned in Compose |
-| Redis | 7.0.15 | Local only; Compose will run Valkey |
+| Tool              | Version | Note                                                                               |
+| ----------------- | ------- | ---------------------------------------------------------------------------------- |
+| Node.js           | 22.23.5 | LTS line; pin via `.nvmrc` / `engines`                                             |
+| pnpm              | 10.28.0 | Workspace package manager (pnpm 12.x is current on npm; pin with `packageManager`) |
+| Docker            | 29.9.3  | Local Postgres/Valkey/MinIO via Compose                                            |
+| PostgreSQL client | 16.15   | Local tooling only; server version is pinned in Compose                            |
+| Redis             | 7.0.15  | Local only; Compose will run Valkey                                                |
 
 ### 1.2 Current package versions on npm [VERIFIED 2026-12-09]
 
-| Package | Latest | Plan |
-|---|---|---|
-| `next` | 16.5.1 | Use; peer `react ^19` |
-| `@nestjs/core` | 12.6.3 | Use; peers `reflect-metadata ^0.2`, `rxjs ^7` |
-| `typescript` | 7.0.2 (native compiler) | Use. **Verified** that TS 7.0.2 emits `design:paramtypes` with `experimentalDecorators` + `emitDecoratorMetadata`, which NestJS DI depends on. Remaining check in PLAT-001: Nest CLI / test runner transforms (SWC) under TS 7 |
-| `drizzle-orm` / `drizzle-kit` | 0.45.4 / 0.31.11 | Use; reviewed SQL migrations, no `push` outside local dev |
-| `bullmq` | 6.7.13 | Use in `apps/worker` |
-| `zod` | 4.6.7 | Contract schemas |
-| `vitest` | 5.1.2 | Unit + integration |
-| `@playwright/test` | 1.65.2 | E2E |
-| `better-auth` | 1.7.30 | Candidate for D-A (self-hosted auth) |
+| Package                       | Latest                  | Plan                                                                                                                                                                                                                           |
+| ----------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `next`                        | 16.5.1                  | Use; peer `react ^19`                                                                                                                                                                                                          |
+| `@nestjs/core`                | 12.6.3                  | Use; peers `reflect-metadata ^0.2`, `rxjs ^7`                                                                                                                                                                                  |
+| `typescript`                  | 7.0.2 (native compiler) | Use. **Verified** that TS 7.0.2 emits `design:paramtypes` with `experimentalDecorators` + `emitDecoratorMetadata`, which NestJS DI depends on. Remaining check in PLAT-001: Nest CLI / test runner transforms (SWC) under TS 7 |
+| `drizzle-orm` / `drizzle-kit` | 0.45.4 / 0.31.11        | Use; reviewed SQL migrations, no `push` outside local dev                                                                                                                                                                      |
+| `bullmq`                      | 6.7.13                  | Use in `apps/worker`                                                                                                                                                                                                           |
+| `zod`                         | 4.6.7                   | Contract schemas                                                                                                                                                                                                               |
+| `vitest`                      | 5.1.2                   | Unit + integration                                                                                                                                                                                                             |
+| `@playwright/test`            | 1.65.2                  | E2E                                                                                                                                                                                                                            |
+| `better-auth`                 | 1.7.30                  | Candidate for D-A (self-hosted auth)                                                                                                                                                                                           |
 
 Exact versions are pinned in lockfile at PLAT-001; the PRD (§10.4) asks for "current supported versions at implementation kickoff".
 
@@ -74,27 +74,27 @@ FSM/
 
 Additions to the PRD layout, each small and reversible:
 
-- **`packages/domain`** [ASSUMPTION] — pure TypeScript (no Nest, no DB) for money arithmetic, tax/rounding, state-transition tables and permission keys. The API is the only *authority*. The web app imports the same functions for optimistic previews, which satisfies QUO-002 "client and server recalculate consistently; server authoritative" without duplicating math.
+- **`packages/domain`** [ASSUMPTION] — pure TypeScript (no Nest, no DB) for money arithmetic, tax/rounding, state-transition tables and permission keys. The API is the only _authority_. The web app imports the same functions for optimistic previews, which satisfies QUO-002 "client and server recalculate consistently; server authoritative" without duplicating math.
 - **No `packages/utils` grab-bag** until a real shared need appears.
 
 ### 2.1 API module boundaries (NestJS)
 
-| Module | Owns tables | PRD domains |
-|---|---|---|
-| `identity` | users, sessions, invitations | Workspace |
-| `organizations` | organizations, branches, memberships, roles, role_permissions, settings, document_sequences | Workspace |
-| `audit` | audit_events | Platform |
-| `crm` | customers, customer_contacts, service_locations | CRM |
-| `intake` | requests, public_form_tokens | Sales intake |
-| `catalog` | service_categories, service_items, tax_codes | Catalog |
-| `quoting` | quotes, quote_revisions, quote_lines, quote_approvals | Quoting |
-| `operations` | jobs, job_visits, visit_assignments, checklist_*, time_entries, notes | Operations |
-| `scheduling` | working_hours, time_off, schedule_blocks (+ read models over visits) | Scheduling |
-| `billing` | invoices, invoice_lines, payments, payment_allocations, provider_events | Financials |
-| `files` | attachments | Platform |
-| `communications` | notifications, message_templates, consent_events | Communications |
-| `reporting` | read-only queries / views | Insights |
-| `platform` | outbox_events, idempotency_keys, public_access_tokens, webhook_* | Platform |
+| Module           | Owns tables                                                                                 | PRD domains    |
+| ---------------- | ------------------------------------------------------------------------------------------- | -------------- |
+| `identity`       | users, sessions, invitations                                                                | Workspace      |
+| `organizations`  | organizations, branches, memberships, roles, role_permissions, settings, document_sequences | Workspace      |
+| `audit`          | audit_events                                                                                | Platform       |
+| `crm`            | customers, customer_contacts, service_locations                                             | CRM            |
+| `intake`         | requests, public_form_tokens                                                                | Sales intake   |
+| `catalog`        | service_categories, service_items, tax_codes                                                | Catalog        |
+| `quoting`        | quotes, quote_revisions, quote_lines, quote_approvals                                       | Quoting        |
+| `operations`     | jobs, job_visits, visit_assignments, checklist_*, time_entries, notes                       | Operations     |
+| `scheduling`     | working_hours, time_off, schedule_blocks (+ read models over visits)                        | Scheduling     |
+| `billing`        | invoices, invoice_lines, payments, payment_allocations, provider_events                     | Financials     |
+| `files`          | attachments                                                                                 | Platform       |
+| `communications` | notifications, message_templates, consent_events                                            | Communications |
+| `reporting`      | read-only queries / views                                                                   | Insights       |
+| `platform`       | outbox_events, idempotency_keys, public_access_tokens, webhook_*                            | Platform       |
 
 Rules: a module writes only its own tables. Cross-module writes go through the owning module's service, or through domain events from the transactional outbox. Lint rules enforce imports (`eslint-plugin-boundaries` or dependency-cruiser).
 
@@ -142,14 +142,14 @@ Rules: a module writes only its own tables. Cross-module writes go through the o
 
 ### 3.5 Other surfaces
 
-| Surface | Control |
-|---|---|
-| Files | Object keys `org/{orgId}/{entity}/{uuid}`; private bucket; presigned URLs ≤ 5 min issued only after a permission check; MIME/size validation |
-| Queue jobs | Payload carries `organizationId` + `actorId`; the worker reloads and re-checks tenant/membership before acting |
-| Caches / search | Keys and indexes prefixed with `orgId` |
-| Exports | Run through the same repository scope; audited (CRM-004) |
-| Sessions | HttpOnly, Secure, SameSite=Lax cookies; rotated on login and role change; CSRF token on cookie-authenticated writes |
-| Audit | `audit_events` is append-only: `fsm_app` has `INSERT`/`SELECT` only, and an `UPDATE`/`DELETE` trigger raises |
+| Surface         | Control                                                                                                                                      |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Files           | Object keys `org/{orgId}/{entity}/{uuid}`; private bucket; presigned URLs ≤ 5 min issued only after a permission check; MIME/size validation |
+| Queue jobs      | Payload carries `organizationId` + `actorId`; the worker reloads and re-checks tenant/membership before acting                               |
+| Caches / search | Keys and indexes prefixed with `orgId`                                                                                                       |
+| Exports         | Run through the same repository scope; audited (CRM-004)                                                                                     |
+| Sessions        | HttpOnly, Secure, SameSite=Lax cookies; rotated on login and role change; CSRF token on cookie-authenticated writes                          |
+| Audit           | `audit_events` is append-only: `fsm_app` has `INSERT`/`SELECT` only, and an `UPDATE`/`DELETE` trigger raises                                 |
 
 ### 3.6 Tenant-escape test suite (Beta gate)
 
@@ -163,24 +163,24 @@ Migrations are generated by `drizzle-kit generate`, **hand-reviewed**, committed
 
 Conventions: `uuid` PKs (UUIDv7, time-ordered, generated in app); `created_at/updated_at timestamptz`; `version int` on concurrency-sensitive rows; `archived_at` for soft archive; money as `bigint *_minor` + `char(3) currency`; quantity `numeric(14,4)`; time as `timestamptz` (UTC) plus an IANA `timezone text` on appointments.
 
-| # | Migration | Tables | Sprint | Requirements |
-|---|---|---|---|---|
-| 0001 | Platform base | extensions (`citext`), roles/grants, `set_updated_at()` trigger fn | 1 | PLAT-005 |
-| 0002 | Identity & tenancy | `users`, `organizations`, `branches`, `memberships`, `roles`, `role_permissions`, `organization_settings` | 1–2 | PLAT-006, ORG-001/002 |
-| 0003 | Audit & outbox | `audit_events` (append-only), `outbox_events`, `idempotency_keys` | 1–2 | PLAT-008, §10.4 |
-| 0004 | Auth & invitations | auth-library tables (sessions/accounts/verification), `invitations` | 2 | PLAT-007, ORG-003 |
-| 0005 | RLS policies | Enable RLS + policies on 0002–0004 tenant tables | 2 | §11.2 |
-| 0006 | Document numbering | `document_sequences` | 3 | §8.2 |
-| 0007 | CRM | `customers`, `customer_contacts`, `service_locations` (+ `geo_point` as lat/lng numeric until PostGIS is needed) | 3 | CRM-001/002 |
-| 0008 | Catalog | `service_categories`, `service_items`, `tax_codes` | 4 | CAT-001–003 |
-| 0009 | Intake | `requests`, `public_access_tokens` | 4 | REQ-001–004 |
-| 0010 | Quoting | `quotes`, `quote_revisions`, `quote_lines`, `quote_approvals` | 5–6 | QUO-001–005 |
-| 0011 | Operations | `jobs`, `job_visits`, `visit_assignments`, `job_notes` | 7 | JOB-001–004 |
-| 0012 | Field execution | `checklist_templates`, `checklist_runs`, `checklist_responses`, `time_entries`, `signatures`, `attachments` | 8–9 | JOB-004/005, TEC-003–005 |
-| 0013 | Scheduling | `working_hours`, `time_off`, `schedule_blocks`, `user_skills`; exclusion/overlap indexes | 8 | SCH-001–005, TEAM-001/002 |
-| 0014 | Billing | `invoices`, `invoice_lines`, `payments`, `payment_allocations`, `provider_events` | 10 | FIN-001–006 |
-| 0015 | Communications | `message_templates`, `notifications`, `notification_preferences`, `consent_events` | 11 | NOT-001/002 |
-| 0016 | Reporting | Indexes / views for dashboard metrics | 12 | REP-001/002 |
+| #    | Migration          | Tables                                                                                                           | Sprint | Requirements              |
+| ---- | ------------------ | ---------------------------------------------------------------------------------------------------------------- | ------ | ------------------------- |
+| 0001 | Platform base      | extensions (`citext`), roles/grants, `set_updated_at()` trigger fn                                               | 1      | PLAT-005                  |
+| 0002 | Identity & tenancy | `users`, `organizations`, `branches`, `memberships`, `roles`, `role_permissions`, `organization_settings`        | 1–2    | PLAT-006, ORG-001/002     |
+| 0003 | Audit & outbox     | `audit_events` (append-only), `outbox_events`, `idempotency_keys`                                                | 1–2    | PLAT-008, §10.4           |
+| 0004 | Auth & invitations | auth-library tables (sessions/accounts/verification), `invitations`                                              | 2      | PLAT-007, ORG-003         |
+| 0005 | RLS policies       | Enable RLS + policies on 0002–0004 tenant tables                                                                 | 2      | §11.2                     |
+| 0006 | Document numbering | `document_sequences`                                                                                             | 3      | §8.2                      |
+| 0007 | CRM                | `customers`, `customer_contacts`, `service_locations` (+ `geo_point` as lat/lng numeric until PostGIS is needed) | 3      | CRM-001/002               |
+| 0008 | Catalog            | `service_categories`, `service_items`, `tax_codes`                                                               | 4      | CAT-001–003               |
+| 0009 | Intake             | `requests`, `public_access_tokens`                                                                               | 4      | REQ-001–004               |
+| 0010 | Quoting            | `quotes`, `quote_revisions`, `quote_lines`, `quote_approvals`                                                    | 5–6    | QUO-001–005               |
+| 0011 | Operations         | `jobs`, `job_visits`, `visit_assignments`, `job_notes`                                                           | 7      | JOB-001–004               |
+| 0012 | Field execution    | `checklist_templates`, `checklist_runs`, `checklist_responses`, `time_entries`, `signatures`, `attachments`      | 8–9    | JOB-004/005, TEC-003–005  |
+| 0013 | Scheduling         | `working_hours`, `time_off`, `schedule_blocks`, `user_skills`; exclusion/overlap indexes                         | 8      | SCH-001–005, TEAM-001/002 |
+| 0014 | Billing            | `invoices`, `invoice_lines`, `payments`, `payment_allocations`, `provider_events`                                | 10     | FIN-001–006               |
+| 0015 | Communications     | `message_templates`, `notifications`, `notification_preferences`, `consent_events`                               | 11     | NOT-001/002               |
+| 0016 | Reporting          | Indexes / views for dashboard metrics                                                                            | 12     | REP-001/002               |
 
 ---
 
@@ -195,17 +195,17 @@ Conventions: `uuid` PKs (UUIDv7, time-ordered, generated in app); `created_at/up
 
 ### 5.2 Conventions (PRD §9.3)
 
-| Concern | Convention |
-|---|---|
-| Base path | `/api/v1` |
-| Create | `201` + `Location` header + representation |
-| Lists | `{ data: [...], page: { next_cursor, has_more } }`; cursor pagination by default, offset only for small admin lists |
-| Errors | `application/problem+json`: `{ type, title, status, code, detail, correlation_id, errors?: [{ path, code, message }] }`; 401 / 403 / 404 / 409 / 422 / 429 / 500 as in PRD §9.3; no stack traces |
-| Idempotency | `Idempotency-Key` header **required** on create/issue/send/convert/pay/allocate. Stored in `idempotency_keys (org, key, route, request_hash, response_status, response_body)`. Same key with a different body returns 422 |
-| Concurrency | `version` field + `ETag`; `If-Match` required on PATCH of schedule/financial entities; mismatch returns 409 or 412 |
-| State changes | Explicit command endpoints (`POST /quotes/:id/send`, `POST /visits/:id/reschedule`). PATCH never accepts `status` (PRD §7.3) |
-| Money in JSON | `{ amount_minor: integer, currency: "USD" }`; never floats |
-| Time in JSON | RFC 3339 UTC + `timezone` (IANA) where an appointment is local |
+| Concern       | Convention                                                                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Base path     | `/api/v1`                                                                                                                                                                                                                 |
+| Create        | `201` + `Location` header + representation                                                                                                                                                                                |
+| Lists         | `{ data: [...], page: { next_cursor, has_more } }`; cursor pagination by default, offset only for small admin lists                                                                                                       |
+| Errors        | `application/problem+json`: `{ type, title, status, code, detail, correlation_id, errors?: [{ path, code, message }] }`; 401 / 403 / 404 / 409 / 422 / 429 / 500 as in PRD §9.3; no stack traces                          |
+| Idempotency   | `Idempotency-Key` header **required** on create/issue/send/convert/pay/allocate. Stored in `idempotency_keys (org, key, route, request_hash, response_status, response_body)`. Same key with a different body returns 422 |
+| Concurrency   | `version` field + `ETag`; `If-Match` required on PATCH of schedule/financial entities; mismatch returns 409 or 412                                                                                                        |
+| State changes | Explicit command endpoints (`POST /quotes/:id/send`, `POST /visits/:id/reschedule`). PATCH never accepts `status` (PRD §7.3)                                                                                              |
+| Money in JSON | `{ amount_minor: integer, currency: "USD" }`; never floats                                                                                                                                                                |
+| Time in JSON  | RFC 3339 UTC + `timezone` (IANA) where an appointment is local                                                                                                                                                            |
 
 ### 5.3 Domain events
 
@@ -221,19 +221,19 @@ Permission keys are typed constants in `packages/domain/permissions.ts`, startin
 
 Each needs a product-owner ruling. The proposed resolution is applied unless overruled.
 
-| # | Where | Issue | Proposed resolution |
-|---|---|---|---|
-| C-1 | QUO-004 (P0) vs QUO-006 (P1); §17.2 "approves revision 2" | P0 says a superseded revision cannot be approved, and a critical P0 E2E test uses revision 2, but revisions are P1 | Build the **revision data model in P0** (`quote_revisions`; send = freeze revision N). Defer to P1 only the optional/add-on items UI |
-| C-2 | TEC-006 (P0), TEC-007 (P1) vs §17.2 offline checklist scenario | P0 requires "no silent data loss" and sync state; offline is P1; the critical test assumes offline | **P0:** durable client write queue (IndexedDB) with operation IDs + idempotent server endpoints + visible pending/failed state. **P1:** offline *read* cache of assigned work |
-| C-3 | FIN-004, §7.4 | `overdue` and `partially paid` are listed as exclusive states but can both be true | Store `lifecycle_status ∈ {draft, issued, void}`; **derive** `payment_status ∈ {unpaid, partially_paid, paid}` and the `is_overdue` flag. The UI shows the combined label |
-| C-4 | §7.2 Quote "Viewed" | Treating "viewed" as a status can overwrite "changes requested" | Track `first_viewed_at`/`last_viewed_at` as engagement fields, not status |
-| C-5 | §7.1 Request states | When a request converts to a quote, is it `Quoted` or `Converted`? Which state does "reopen" return to? | Convert-to-quote sets `quoted`; convert-to-job, or a linked quote converting to a job, sets `converted`. Reopen returns to `new` and needs `request.reopen` + audit |
-| C-6 | CAT-002 "tax" line type vs QUO-002/CAT-003 per-line tax treatment | Is tax a line item or a calculation? | Tax is **calculated** from per-line `tax_code`; no manual "tax" line type in MVP. Rounding rule (per line vs per document) is set by launch jurisdiction (D-1) |
-| C-7 | A-05 vs FIN-006 (P0) | A-05 allows launch with manual payments; FIN-006 makes a provider integration P0 | FIN-006 is **P0-conditional**: a provider adapter interface and webhook pipeline are built; a concrete provider ships when D-4 is made |
-| C-8 | ORG-005 (P1) vs §5.3/§8 branch scoping | Branches are P1 but authorization rules reference `branch_id` throughout | Default branch auto-created; `branch_id` columns present; branch UI is P1 |
-| C-9 | Sitemap `/portal/request/:token` "P0" vs CUS-004 (P1) | Conflicting priority | REQ-004 (P0 public form endpoint) wins; branded form polish stays P1 |
-| C-10 | §9.2 `POST /auth/signup`, `/auth/login` vs §11.1 "reputable identity provider" | Endpoint list implies in-house auth | See D-A below; the API keeps an `identity` port so either choice fits |
-| C-11 | Money: "unit_price" in minor units | Some trades price below one minor unit (e.g. per sq ft / per litre) | `unit_price` stored as `numeric(18,6)`; **line totals and document totals** stored as `bigint` minor units after rounding (half-even [ASSUMPTION], confirm with D-1) |
+| #    | Where                                                                          | Issue                                                                                                              | Proposed resolution                                                                                                                                                           |
+| ---- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C-1  | QUO-004 (P0) vs QUO-006 (P1); §17.2 "approves revision 2"                      | P0 says a superseded revision cannot be approved, and a critical P0 E2E test uses revision 2, but revisions are P1 | Build the **revision data model in P0** (`quote_revisions`; send = freeze revision N). Defer to P1 only the optional/add-on items UI                                          |
+| C-2  | TEC-006 (P0), TEC-007 (P1) vs §17.2 offline checklist scenario                 | P0 requires "no silent data loss" and sync state; offline is P1; the critical test assumes offline                 | **P0:** durable client write queue (IndexedDB) with operation IDs + idempotent server endpoints + visible pending/failed state. **P1:** offline _read_ cache of assigned work |
+| C-3  | FIN-004, §7.4                                                                  | `overdue` and `partially paid` are listed as exclusive states but can both be true                                 | Store `lifecycle_status ∈ {draft, issued, void}`; **derive** `payment_status ∈ {unpaid, partially_paid, paid}` and the `is_overdue` flag. The UI shows the combined label     |
+| C-4  | §7.2 Quote "Viewed"                                                            | Treating "viewed" as a status can overwrite "changes requested"                                                    | Track `first_viewed_at`/`last_viewed_at` as engagement fields, not status                                                                                                     |
+| C-5  | §7.1 Request states                                                            | When a request converts to a quote, is it `Quoted` or `Converted`? Which state does "reopen" return to?            | Convert-to-quote sets `quoted`; convert-to-job, or a linked quote converting to a job, sets `converted`. Reopen returns to `new` and needs `request.reopen` + audit           |
+| C-6  | CAT-002 "tax" line type vs QUO-002/CAT-003 per-line tax treatment              | Is tax a line item or a calculation?                                                                               | Tax is **calculated** from per-line `tax_code`; no manual "tax" line type in MVP. Rounding rule (per line vs per document) is set by launch jurisdiction (D-1)                |
+| C-7  | A-05 vs FIN-006 (P0)                                                           | A-05 allows launch with manual payments; FIN-006 makes a provider integration P0                                   | FIN-006 is **P0-conditional**: a provider adapter interface and webhook pipeline are built; a concrete provider ships when D-4 is made                                        |
+| C-8  | ORG-005 (P1) vs §5.3/§8 branch scoping                                         | Branches are P1 but authorization rules reference `branch_id` throughout                                           | Default branch auto-created; `branch_id` columns present; branch UI is P1                                                                                                     |
+| C-9  | Sitemap `/portal/request/:token` "P0" vs CUS-004 (P1)                          | Conflicting priority                                                                                               | REQ-004 (P0 public form endpoint) wins; branded form polish stays P1                                                                                                          |
+| C-10 | §9.2 `POST /auth/signup`, `/auth/login` vs §11.1 "reputable identity provider" | Endpoint list implies in-house auth                                                                                | See D-A below; the API keeps an `identity` port so either choice fits                                                                                                         |
+| C-11 | Money: "unit_price" in minor units                                             | Some trades price below one minor unit (e.g. per sq ft / per litre)                                                | `unit_price` stored as `numeric(18,6)`; **line totals and document totals** stored as `bigint` minor units after rounding (half-even [ASSUMPTION], confirm with D-1)          |
 
 ---
 
@@ -243,47 +243,63 @@ Scope is sized for the PRD team assumption (4–6 engineers + design + QA). A sm
 
 ### Sprint 1 — Platform foundation (PRD §18.3 first-sprint backlog)
 
-| Ticket | Outcome / acceptance |
-|---|---|
+| Ticket   | Outcome / acceptance                                                                                                                                                               |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PLAT-001 | pnpm + Turborepo monorepo; `apps/web`, `apps/api`, `apps/worker`, `packages/*`; GitHub Actions runs install → typecheck → lint → unit → integration (Postgres service) on every PR |
-| PLAT-002 | ADR-0001 accepted (drafted in this PR) |
-| PLAT-003 | Next.js app shell with design tokens (color/type/spacing/radius), light/dark, responsive layout compiles; `/app`, `/field`, `/portal` route groups |
-| PLAT-004 | NestJS `/api/v1/health` (liveness + DB readiness), Zod validation pipe, problem+json filter, correlation-ID middleware, OpenAPI served at `/api/docs` |
-| PLAT-005 | `docker compose up` brings up Postgres (pinned provider-supported major), Valkey, MinIO, Mailpit; migration 0001 applied by `fsm_migrator`; `fsm_app` runtime role |
-| PLAT-006 | Migrations 0002–0003; composite-FK pattern; integration tests for unique membership and cross-org FK rejection |
-| PLAT-009 | Deterministic seed: 2 orgs, one user per role, sample customers; labelled `DEMO`; refuses to run when `NODE_ENV=production` |
-| PLAT-010 | `docs/runbooks/local-setup.md`; a new engineer runs web + API + worker + DB from it |
+| PLAT-002 | ADR-0001 accepted (drafted in this PR)                                                                                                                                             |
+| PLAT-003 | Next.js app shell with design tokens (color/type/spacing/radius), light/dark, responsive layout compiles; `/app`, `/field`, `/portal` route groups                                 |
+| PLAT-004 | NestJS `/api/v1/health` (liveness + DB readiness), Zod validation pipe, problem+json filter, correlation-ID middleware, OpenAPI served at `/api/docs`                              |
+| PLAT-005 | `docker compose up` brings up Postgres (pinned provider-supported major), Valkey, MinIO, Mailpit; migration 0001 applied by `fsm_migrator`; `fsm_app` runtime role                 |
+| PLAT-006 | Migrations 0002–0003; composite-FK pattern; integration tests for unique membership and cross-org FK rejection                                                                     |
+| PLAT-009 | Deterministic seed: 2 orgs, one user per role, sample customers; labelled `DEMO`; refuses to run when `NODE_ENV=production`                                                        |
+| PLAT-010 | `docs/runbooks/local-setup.md`; a new engineer runs web + API + worker + DB from it                                                                                                |
 
 **Exit:** CI green on a PR; health endpoint and empty app shell running locally from the docs.
+
+### 7.1 Sprint 1 delivery record
+
+Delivered on branch `claude/tender-cori-lu153g`. Every ticket above has passing automated tests (77 unit/integration + 9 Playwright E2E).
+
+| Planned  | What shipped / deviation                                                                                                                                                                                                                                                                           |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PLAT-001 | Done. CI workflow `.github/workflows/ci.yml`: format → build → OpenAPI drift → lint → typecheck → unit/integration (Postgres 18 + Valkey services) → E2E. Shared lint/TS config lives at the repo root rather than `packages/config` (one less package, same effect)                               |
+| PLAT-002 | ADR-0001 accepted; ADR-0002 records toolchain deviations (TypeScript 6.0.3, own contract layer instead of `@nestjs/swagger`/`nestjs-zod`, ESM)                                                                                                                                                     |
+| PLAT-003 | Done. Office shell (grouped, collapsible, remembered nav; unavailable items disabled with an explanation), field Today screen with bottom nav, tokens with light/dark, axe-clean                                                                                                                   |
+| PLAT-004 | Done, plus: contract-bound handlers, response schemas that strip undeclared fields, deny-by-default guard, boot-time contract coverage check, Swagger UI at `/api/docs`                                                                                                                            |
+| PLAT-005 | Done for Postgres + Valkey. **MinIO and Mailpit moved** to the sprints that first need them (Mailpit: Sprint 2 invitations; MinIO: Sprint 3 logo upload). Migrations 0000–0002                                                                                                                     |
+| PLAT-006 | Done: tenant root, branches (one default per org), roles, role permissions, memberships with composite tenant FKs; transactional organization provisioning (ORG-001 core, endpoint in Sprint 2). **`organization_settings` moved to Sprint 2** with ID-06 so its shape follows the settings screen |
+| PLAT-008 | Done (pulled forward): append-only `audit_events` (privileges revoked + trigger for every role), secret-key guard on metadata; transactional outbox + relay worker publishing to BullMQ with idempotent job ids; idempotency-key table                                                             |
+| PLAT-009 | Done: two `DEMO` organizations, one user per role; idempotent; refuses production                                                                                                                                                                                                                  |
+| PLAT-010 | Done: `docs/runbooks/local-setup.md`                                                                                                                                                                                                                                                               |
 
 ### Sprint 2 — First vertical slice: identity, tenancy, permissions, audit (EPIC-01 + EPIC-02 core)
 
 This is the slice the PRD kickoff names as the first one to build after review.
 
-| Ticket | Requirement | Outcome / acceptance |
-|---|---|---|
-| ID-01 | PLAT-007 | Sign-up, sign-in, sign-out, session cookie; protected API returns 401 without a session; protected web routes redirect |
-| ID-02 | ORG-001 | Onboarding wizard creates org + default branch + owner membership + seeded system roles + `organization.created` audit event in **one transaction**; country, currency, time zone and locale chosen explicitly |
-| ID-03 | §5.2 | Permission catalog, role templates, `@RequirePermission`, deny-by-default boot check; matrix unit test |
-| ID-04 | §11.2 | TenantContext guard, scoped repository base, RLS migration 0005, `fsm_app` RLS integration tests |
-| ID-05 | ORG-003 | Invite by email (Mailpit locally) with role; time-limited, hashed token; expired or revoked invites rejected; acceptance joins only the intended org |
-| ID-06 | ORG-002, CFG-001 (part) | Business settings page: hours, working week, address, invoice contact, locale formatting preview; save state visible; audit on change |
-| ID-07 | PLAT-008 | Audit viewer (owner/admin) for org events |
-| ID-08 | §17.2 #1 | Tenant-escape suite scaffold generated from the route registry; passing for all Sprint 2 routes |
+| Ticket | Requirement             | Outcome / acceptance                                                                                                                                                                                           |
+| ------ | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ID-01  | PLAT-007                | Sign-up, sign-in, sign-out, session cookie; protected API returns 401 without a session; protected web routes redirect                                                                                         |
+| ID-02  | ORG-001                 | Onboarding wizard creates org + default branch + owner membership + seeded system roles + `organization.created` audit event in **one transaction**; country, currency, time zone and locale chosen explicitly |
+| ID-03  | §5.2                    | Permission catalog, role templates, `@RequirePermission`, deny-by-default boot check; matrix unit test                                                                                                         |
+| ID-04  | §11.2                   | TenantContext guard, scoped repository base, RLS migration 0005, `fsm_app` RLS integration tests                                                                                                               |
+| ID-05  | ORG-003                 | Invite by email (Mailpit locally) with role; time-limited, hashed token; expired or revoked invites rejected; acceptance joins only the intended org                                                           |
+| ID-06  | ORG-002, CFG-001 (part) | Business settings page: hours, working week, address, invoice contact, locale formatting preview; save state visible; audit on change                                                                          |
+| ID-07  | PLAT-008                | Audit viewer (owner/admin) for org events                                                                                                                                                                      |
+| ID-08  | §17.2 #1                | Tenant-escape suite scaffold generated from the route registry; passing for all Sprint 2 routes                                                                                                                |
 
 **Exit:** ORG-001, ORG-002 (settings persistence), ORG-003 and PLAT-006/007/008 meet their acceptance criteria with unit, integration and E2E tests. UI includes loading, empty, error and permission-denied states.
 
 ### Sprint 3 — App shell + CRM (EPIC-03 + EPIC-04)
 
-| Ticket | Requirement | Outcome / acceptance |
-|---|---|---|
-| UI-01 | EPIC-03 | Collapsible grouped nav (remembers preference), top bar, page header, quick-create (permission-aware), toasts, dialogs, form primitives, table with responsive fallback; keyboard + focus tests |
-| UI-02 | ORG-004 | Logo upload (presigned, MIME/size validated), brand basics; document preview component |
-| CRM-01 | CRM-001 | Customer create/edit (individual/business), duplicate warning on email/phone with deliberate override + audit |
-| CRM-02 | CRM-002 | Contacts and service locations (address, access instructions, active flag, timezone) |
-| CRM-03 | CRM-004 | Customer list: search, filter, sort, cursor pagination, CSV export (scoped + audited) |
-| CRM-04 | CRM-003 (part) | Customer profile with activity timeline; related-record tabs as empty states pending later epics |
-| NUM-01 | §8.2 | `document_sequences` + per-org prefixes (CFG-001) |
+| Ticket | Requirement    | Outcome / acceptance                                                                                                                                                                            |
+| ------ | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| UI-01  | EPIC-03        | Collapsible grouped nav (remembers preference), top bar, page header, quick-create (permission-aware), toasts, dialogs, form primitives, table with responsive fallback; keyboard + focus tests |
+| UI-02  | ORG-004        | Logo upload (presigned, MIME/size validated), brand basics; document preview component                                                                                                          |
+| CRM-01 | CRM-001        | Customer create/edit (individual/business), duplicate warning on email/phone with deliberate override + audit                                                                                   |
+| CRM-02 | CRM-002        | Contacts and service locations (address, access instructions, active flag, timezone)                                                                                                            |
+| CRM-03 | CRM-004        | Customer list: search, filter, sort, cursor pagination, CSV export (scoped + audited)                                                                                                           |
+| CRM-04 | CRM-003 (part) | Customer profile with activity timeline; related-record tabs as empty states pending later epics                                                                                                |
+| NUM-01 | §8.2           | `document_sequences` + per-org prefixes (CFG-001)                                                                                                                                               |
 
 **Exit:** CRM-001/002/004 done to the Definition of Done. CRM-003 is partially done, and the remaining tabs are tracked against EPIC-05 to EPIC-10.
 
@@ -293,15 +309,15 @@ Sprints 4–14 follow PRD §18.1 phases. They are mapped per requirement in the 
 
 ## 8. Test strategy
 
-| Layer | Tooling | Runs | Notes |
-|---|---|---|---|
-| Unit | Vitest | every PR | `packages/domain`: money/tax rounding (property-based with `fast-check`), state machines (every allowed/forbidden transition), permission matrix |
-| Integration | Vitest + real Postgres (Compose / CI service) as `fsm_app` | every PR | **No DB mocks** for tenancy, transactions, idempotency or allocation; each test in a rolled-back transaction or a fresh schema |
-| Contract | OpenAPI drift check, `oasdiff`, webhook-signature tests | every PR | Provider webhooks replayed from recorded fixtures |
-| E2E | Playwright (desktop + mobile viewport), `--trace off` by default | every PR (smoke), nightly (full) | PRD §17.2 scenarios as named specs |
-| Security | Generated tenant-escape suite, token leakage tests, role-escalation tests | every PR | Beta-gate blocker |
-| Resilience | Fault injection: Mailpit down, duplicate webhooks, queue retries, network drop in PWA | nightly | |
-| Accessibility | `@axe-core/playwright` on every page in E2E | every PR | WCAG 2.2 AA target; manual keyboard pass per epic |
+| Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Unit          | Vitest                                                                                | every PR                         | `packages/domain`: money/tax rounding (property-based with `fast-check`), state machines (every allowed/forbidden transition), permission matrix |
+| Integration   | Vitest + real Postgres (Compose / CI service) as `fsm_app`                            | every PR                         | **No DB mocks** for tenancy, transactions, idempotency or allocation; each test in a rolled-back transaction or a fresh schema                   |
+| Contract      | OpenAPI drift check, `oasdiff`, webhook-signature tests                               | every PR                         | Provider webhooks replayed from recorded fixtures                                                                                                |
+| E2E           | Playwright (desktop + mobile viewport), `--trace off` by default                      | every PR (smoke), nightly (full) | PRD §17.2 scenarios as named specs                                                                                                               |
+| Security      | Generated tenant-escape suite, token leakage tests, role-escalation tests             | every PR                         | Beta-gate blocker                                                                                                                                |
+| Resilience    | Fault injection: Mailpit down, duplicate webhooks, queue retries, network drop in PWA | nightly                          |                                                                                                                                                  |
+| Accessibility | `@axe-core/playwright` on every page in E2E                                           | every PR                         | WCAG 2.2 AA target; manual keyboard pass per epic                                                                                                |
 
 **Traceability:** test titles carry requirement IDs, e.g. `it('[ORG-003] rejects an expired invitation')`. `pnpm req:coverage` scans test names and updates the status column of the traceability matrix. A requirement is marked **Done** only when every acceptance clause has at least one passing test, following the PRD A.3 Definition of Done.
 
@@ -311,35 +327,35 @@ Sprints 4–14 follow PRD §18.1 phases. They are mapped per requirement in the 
 
 ### 9.1 Blocking the first three sprints
 
-| ID | Decision | Blocks | Recommended default |
-|---|---|---|---|
-| **D-A** | **Authentication approach:** self-hosted auth library inside the API (e.g. Better Auth on our Postgres) vs. managed identity provider (Clerk / Auth0 / WorkOS) | Sprint 2 (PLAT-007) | **Self-hosted library** with email+password and magic link, plus TOTP MFA for owners/admins before public launch. User data stays in our DB, there is no per-MAU cost, and the PRD `/auth/*` endpoints map directly. A managed IdP is the better choice if enterprise SSO/SAML is expected within 12 months |
-| **D-B** | **Hosting target** for staging (e.g. a managed container platform + managed Postgres + S3-compatible storage) | Sprint 1 CI deploy step only. Local dev is not blocked | Choose by Sprint 1 day 5; until then CI builds images without deploying |
+| ID      | Decision                                                                                                                                                       | Blocks                                                 | Recommended default                                                                                                                                                                                                                                                                                         |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **D-A** | **Authentication approach:** self-hosted auth library inside the API (e.g. Better Auth on our Postgres) vs. managed identity provider (Clerk / Auth0 / WorkOS) | Sprint 2 (PLAT-007)                                    | **Self-hosted library** with email+password and magic link, plus TOTP MFA for owners/admins before public launch. User data stays in our DB, there is no per-MAU cost, and the PRD `/auth/*` endpoints map directly. A managed IdP is the better choice if enterprise SSO/SAML is expected within 12 months |
+| **D-B** | **Hosting target** for staging (e.g. a managed container platform + managed Postgres + S3-compatible storage)                                                  | Sprint 1 CI deploy step only. Local dev is not blocked | Choose by Sprint 1 day 5; until then CI builds images without deploying                                                                                                                                                                                                                                     |
 
 ### 9.2 Needed later (not blocking Sprints 1–3)
 
-| ID | Decision (PRD §19.2) | Needed before |
-|---|---|---|
-| D-1 | Launch jurisdiction → tax display, rounding rule, invoice numbering/retention | Sprint 4 (catalog tax codes); hard stop before EPIC-10 |
-| D-2 | Pilot industries (2–3) → templates and checklist defaults | EPIC-07 checklists (~Sprint 8) |
-| D-3 | Working product name | Public marketing only. Code uses `fsm` |
-| D-4 | Customer payment provider | EPIC-10 (~Sprint 10); manual payments ship regardless (C-7) |
-| D-5 | SaaS subscription billing provider | Paid beta |
-| D-6 | Email provider (transactional) | EPIC-11; Mailpit locally until then |
-| D-7 | Rulings on C-1 … C-11 above | Before the epic that each one touches |
+| ID  | Decision (PRD §19.2)                                                          | Needed before                                               |
+| --- | ----------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| D-1 | Launch jurisdiction → tax display, rounding rule, invoice numbering/retention | Sprint 4 (catalog tax codes); hard stop before EPIC-10      |
+| D-2 | Pilot industries (2–3) → templates and checklist defaults                     | EPIC-07 checklists (~Sprint 8)                              |
+| D-3 | Working product name                                                          | Public marketing only. Code uses `fsm`                      |
+| D-4 | Customer payment provider                                                     | EPIC-10 (~Sprint 10); manual payments ship regardless (C-7) |
+| D-5 | SaaS subscription billing provider                                            | Paid beta                                                   |
+| D-6 | Email provider (transactional)                                                | EPIC-11; Mailpit locally until then                         |
+| D-7 | Rulings on C-1 … C-11 above                                                   | Before the epic that each one touches                       |
 
 ---
 
 ## 10. Key risks for the build
 
-| Risk | Mitigation in this plan |
-|---|---|
-| Tenant leakage (Critical) | Composite FKs + scoped repositories + RLS + generated escape suite from Sprint 2 |
+| Risk                             | Mitigation in this plan                                                                                                                      |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tenant leakage (Critical)        | Composite FKs + scoped repositories + RLS + generated escape suite from Sprint 2                                                             |
 | Financial correctness (Critical) | `packages/domain` money with property tests; immutable revision/issue snapshots; idempotency table; allocation invariants as DB check + test |
-| Scheduling model too simple | Job / visit / assignment tables separate from the first migration; §17.2 multi-visit/multi-tech scenario tested in EPIC-07 |
-| Scope creep | Traceability matrix is the scope; anything not in it needs a PRD change |
-| PWA data loss | P0 write queue with operation IDs (C-2); real-device test matrix chosen with pilot users |
-| Team-size assumption | The 28-week plan in PRD §18.1 assumes 4–6 engineers. With fewer engineers the plan holds and the timeline stretches |
+| Scheduling model too simple      | Job / visit / assignment tables separate from the first migration; §17.2 multi-visit/multi-tech scenario tested in EPIC-07                   |
+| Scope creep                      | Traceability matrix is the scope; anything not in it needs a PRD change                                                                      |
+| PWA data loss                    | P0 write queue with operation IDs (C-2); real-device test matrix chosen with pilot users                                                     |
+| Team-size assumption             | The 28-week plan in PRD §18.1 assumes 4–6 engineers. With fewer engineers the plan holds and the timeline stretches                          |
 
 ---
 

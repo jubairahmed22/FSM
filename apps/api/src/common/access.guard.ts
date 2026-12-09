@@ -14,7 +14,10 @@ export class AccessGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(ctx: ExecutionContext): boolean {
-    const route = this.reflector.get<RouteContract | undefined>(CONTRACT_METADATA, ctx.getHandler());
+    const route = this.reflector.get<RouteContract | undefined>(
+      CONTRACT_METADATA,
+      ctx.getHandler(),
+    );
     if (!route) throw new ApiError(500, 'missing_contract');
     if (route.access.public) return true;
     throw new ApiError(401, 'unauthenticated', 'Sign in to continue.');

@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "lib": ["es2023", "dom"],
+    "module": "esnext",
+    "moduleResolution": "bundler"
+  },
+  "include": ["specs", "playwright.config.ts"]
+}

@@ -3,6 +3,9 @@ packages:
   - packages/*
   - tests/*
 onlyBuiltDependencies:
-  - "@swc/core"
+  - '@swc/core'
   - esbuild
   - sharp
+# Optional native speed-up for BullMQ's msgpackr; the pure-JS fallback is fine.
+ignoredBuiltDependencies:
+  - msgpackr-extract

@@ -2,3 +2,7 @@ pnpm-lock.yaml
 docs/prd/
 **/migrations/meta/
 packages/contracts/openapi.json
+**/.next/
+**/dist/
+**/test-results/
+**/playwright-report/

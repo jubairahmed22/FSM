@@ -21,8 +21,16 @@ const STATUS_TEXT: Record<number, string> = {
   503: 'Service unavailable',
 };
 
-function schemaRef(schema: z.ZodType, io: 'input' | 'output', components: Record<string, JsonSchema>) {
-  const json = z.toJSONSchema(schema, { target: 'draft-2020-12', io, unrepresentable: 'any' }) as JsonSchema;
+function schemaRef(
+  schema: z.ZodType,
+  io: 'input' | 'output',
+  components: Record<string, JsonSchema>,
+) {
+  const json = z.toJSONSchema(schema, {
+    target: 'draft-2020-12',
+    io,
+    unrepresentable: 'any',
+  }) as JsonSchema;
   delete json.$schema;
   const id = z.globalRegistry.get(schema)?.id;
   if (!id) return json;
@@ -82,7 +90,8 @@ export function buildOpenApiDocument(routes: readonly RouteContract[], version =
     const errorStatuses = new Set<number>([429, 500, ...(route.errors ?? [])]);
     if (route.request) errorStatuses.add(422);
     if (!route.access.public) [401, 403].forEach((s) => errorStatuses.add(s));
-    for (const status of [...errorStatuses].sort((a, b) => a - b)) responses[String(status)] = problem(status);
+    for (const status of [...errorStatuses].sort((a, b) => a - b))
+      responses[String(status)] = problem(status);
 
     const operation: Record<string, unknown> = {
       operationId: route.operationId,
@@ -114,7 +123,9 @@ export function buildOpenApiDocument(routes: readonly RouteContract[], version =
     servers: [{ url: '/api/v1' }],
     paths,
     components: {
-      schemas: Object.fromEntries(Object.entries(components).sort(([a], [b]) => a.localeCompare(b))),
+      schemas: Object.fromEntries(
+        Object.entries(components).sort(([a], [b]) => a.localeCompare(b)),
+      ),
       securitySchemes: {
         session: { type: 'apiKey', in: 'cookie', name: 'fsm_session' },
       },

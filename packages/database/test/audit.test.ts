@@ -54,12 +54,18 @@ describe('[PLAT-008] append-only audit events', () => {
   });
 
   it('runtime roles cannot update, delete or truncate audit events', async () => {
-    expect(await sqlState(app.query(`update audit_events set action = 'x' where id = $1`, [eventId]))).toBe('42501');
-    expect(await sqlState(app.query('delete from audit_events where id = $1', [eventId]))).toBe('42501');
+    expect(
+      await sqlState(app.query(`update audit_events set action = 'x' where id = $1`, [eventId])),
+    ).toBe('42501');
+    expect(await sqlState(app.query('delete from audit_events where id = $1', [eventId]))).toBe(
+      '42501',
+    );
     expect(await sqlState(app.query('truncate audit_events'))).toBe('42501');
     const worker = await connectAs('worker');
     try {
-      expect(await sqlState(worker.query('delete from audit_events where id = $1', [eventId]))).toBe('42501');
+      expect(
+        await sqlState(worker.query('delete from audit_events where id = $1', [eventId])),
+      ).toBe('42501');
     } finally {
       await worker.end();
     }
@@ -68,8 +74,14 @@ describe('[PLAT-008] append-only audit events', () => {
   it('even the schema owner cannot modify audit events', async () => {
     const migrator = await connectAs('migrator');
     try {
-      expect(await sqlState(migrator.query(`update audit_events set action = 'x' where id = $1`, [eventId]))).toBe('42501');
-      expect(await sqlState(migrator.query('delete from audit_events where id = $1', [eventId]))).toBe('42501');
+      expect(
+        await sqlState(
+          migrator.query(`update audit_events set action = 'x' where id = $1`, [eventId]),
+        ),
+      ).toBe('42501');
+      expect(
+        await sqlState(migrator.query('delete from audit_events where id = $1', [eventId])),
+      ).toBe('42501');
     } finally {
       await migrator.end();
     }

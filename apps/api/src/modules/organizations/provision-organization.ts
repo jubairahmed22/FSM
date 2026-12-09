@@ -46,10 +46,17 @@ export async function provisionOrganization(
         .from(users)
         .where(eq(users.id, input.ownerUserId));
       if (!owner || owner.status !== 'active') {
-        throw new ApiError(422, 'owner_not_active', 'The owner account does not exist or is disabled.');
+        throw new ApiError(
+          422,
+          'owner_not_active',
+          'The owner account does not exist or is disabled.',
+        );
       }
 
-      const [created] = await tx.insert(organizations).values(org).returning({ id: organizations.id });
+      const [created] = await tx
+        .insert(organizations)
+        .values(org)
+        .returning({ id: organizations.id });
       const organizationId = created!.id;
 
       const [branch] = await tx
@@ -117,7 +124,11 @@ export async function provisionOrganization(
   } catch (error) {
     const pg = pgErrorOf(error);
     if (pg?.code === '23505' && pg.constraint === 'organizations_slug_unique') {
-      throw new ApiError(409, 'organization_slug_taken', 'That workspace address is already in use.');
+      throw new ApiError(
+        409,
+        'organization_slug_taken',
+        'That workspace address is already in use.',
+      );
     }
     throw error;
   }

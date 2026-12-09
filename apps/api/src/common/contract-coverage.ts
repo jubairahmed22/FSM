@@ -33,12 +33,15 @@ export function assertContractCoverage(app: INestApplication, routes: readonly R
   }
   for (const route of routes) {
     if (!implemented.has(route.operationId)) {
-      problems.push(`${route.operationId} (${route.method.toUpperCase()} ${route.path}) has no handler`);
+      problems.push(
+        `${route.operationId} (${route.method.toUpperCase()} ${route.path}) has no handler`,
+      );
     }
   }
   const registered = new Set(routes.map((r) => r.operationId));
   for (const id of implemented) {
-    if (!registered.has(id)) problems.push(`${id} is implemented but missing from the route registry`);
+    if (!registered.has(id))
+      problems.push(`${id} is implemented but missing from the route registry`);
   }
   if (problems.length > 0) {
     throw new Error(`Contract coverage check failed:\n  - ${problems.join('\n  - ')}`);

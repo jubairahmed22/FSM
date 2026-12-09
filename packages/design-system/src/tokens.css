@@ -1,0 +1,99 @@
+/*
+ * FSM design tokens (PRD 13.2). Semantic names only: components never reference raw colors.
+ * Light is the default; dark follows the OS unless the root sets data-theme.
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces and text */
+  --fsm-color-background: #f6f7f9;
+  --fsm-color-surface: #ffffff;
+  --fsm-color-surface-muted: #eef0f3;
+  --fsm-color-text-primary: #14181f;
+  --fsm-color-text-secondary: #4f5867;
+  --fsm-color-border: #d9dde3;
+  --fsm-color-border-strong: #b7bdc7;
+  --fsm-color-focus: #1f5fbf;
+
+  /* Brand: a restrained deep teal */
+  --fsm-color-brand: #0b6b6f;
+  --fsm-color-brand-hover: #095a5d;
+  --fsm-color-brand-contrast: #ffffff;
+  --fsm-color-brand-subtle: #e3f1f1;
+
+  /* Status (always paired with text and an icon, never color alone) */
+  --fsm-color-success: #1d7a3e;
+  --fsm-color-success-subtle: #e5f4ea;
+  --fsm-color-warning: #8a5a00;
+  --fsm-color-warning-subtle: #fbf0d9;
+  --fsm-color-danger: #b42318;
+  --fsm-color-danger-subtle: #fbe7e5;
+  --fsm-color-info: #1f5fbf;
+  --fsm-color-info-subtle: #e6eefa;
+
+  /* Typography */
+  --fsm-font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --fsm-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --fsm-text-caption: 0.75rem;
+  --fsm-text-label: 0.8125rem;
+  --fsm-text-body: 0.9375rem;
+  --fsm-text-title-sm: 1.125rem;
+  --fsm-text-title: 1.375rem;
+  --fsm-text-title-lg: 1.75rem;
+
+  /* Spacing: 4px base */
+  --fsm-space-1: 0.25rem;
+  --fsm-space-2: 0.5rem;
+  --fsm-space-3: 0.75rem;
+  --fsm-space-4: 1rem;
+  --fsm-space-6: 1.5rem;
+  --fsm-space-8: 2rem;
+  --fsm-space-12: 3rem;
+
+  /* Shape and elevation: restrained radii, borders over shadows */
+  --fsm-radius-sm: 4px;
+  --fsm-radius-md: 6px;
+  --fsm-radius-lg: 10px;
+  --fsm-shadow-overlay: 0 8px 24px rgb(16 24 40 / 0.12);
+
+  /* Motion */
+  --fsm-duration-fast: 120ms;
+  --fsm-duration-base: 200ms;
+
+  /* Touch targets for field use (PRD 14.1) */
+  --fsm-touch-target: 44px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --fsm-color-background: #0f1216;
+    --fsm-color-surface: #161a20;
+    --fsm-color-surface-muted: #1d222a;
+    --fsm-color-text-primary: #eef1f5;
+    --fsm-color-text-secondary: #a9b1bd;
+    --fsm-color-border: #2b313b;
+    --fsm-color-border-strong: #3c4451;
+    --fsm-color-focus: #7fb0ff;
+    --fsm-color-brand: #4fb3b6;
+    --fsm-color-brand-hover: #6cc4c6;
+    --fsm-color-brand-contrast: #06181a;
+    --fsm-color-brand-subtle: #12302f;
+    --fsm-color-success: #5cc983;
+    --fsm-color-success-subtle: #13291b;
+    --fsm-color-warning: #e3b553;
+    --fsm-color-warning-subtle: #2d2412;
+    --fsm-color-danger: #f3897f;
+    --fsm-color-danger-subtle: #321715;
+    --fsm-color-info: #7fb0ff;
+    --fsm-color-info-subtle: #15233a;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fsm-duration-fast: 0ms;
+    --fsm-duration-base: 0ms;
+  }
+}

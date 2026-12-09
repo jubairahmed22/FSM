@@ -2,7 +2,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type pg from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 import type { DatabaseHandle } from '../src/client.js';
-import { enqueueOutboxEvent, outboxRetryDelayMs, relayOutboxBatch, type OutboxEvent } from '../src/outbox.js';
+import {
+  enqueueOutboxEvent,
+  outboxRetryDelayMs,
+  relayOutboxBatch,
+  type OutboxEvent,
+} from '../src/outbox.js';
 import { appDatabase, connectAs, unique } from './helpers.js';
 
 describe('transactional outbox', () => {
@@ -41,12 +46,21 @@ describe('transactional outbox', () => {
   it('publishes each due event once and marks it published', async () => {
     const { id } = await enqueue();
     const seen: OutboxEvent[] = [];
-    const first = await relayOutboxBatch(handle.db, { limit: 10, publish: async (e) => void seen.push(e) });
-    const second = await relayOutboxBatch(handle.db, { limit: 10, publish: async (e) => void seen.push(e) });
+    const first = await relayOutboxBatch(handle.db, {
+      limit: 10,
+      publish: async (e) => void seen.push(e),
+    });
+    const second = await relayOutboxBatch(handle.db, {
+      limit: 10,
+      publish: async (e) => void seen.push(e),
+    });
     expect(first).toEqual({ published: 1, failed: 0 });
     expect(second).toEqual({ published: 0, failed: 0 });
     expect(seen.map((e) => e.id)).toEqual([id]);
-    const { rows } = await app.query('select published_at, attempts from outbox_events where id = $1', [id]);
+    const { rows } = await app.query(
+      'select published_at, attempts from outbox_events where id = $1',
+      [id],
+    );
     expect(rows[0].published_at).toBeInstanceOf(Date);
     expect(rows[0].attempts).toBe(1);
   });
@@ -64,7 +78,11 @@ describe('transactional outbox', () => {
       'select published_at, attempts, last_error, available_at > now() as delayed from outbox_events where id = $1',
       [id],
     );
-    expect(rows[0]).toMatchObject({ published_at: null, attempts: 1, last_error: 'queue unavailable' });
+    expect(rows[0]).toMatchObject({
+      published_at: null,
+      attempts: 1,
+      last_error: 'queue unavailable',
+    });
     // Make it due again and confirm a later pass publishes it.
     await app.query('update outbox_events set available_at = now() where id = $1', [id]);
     expect(await relayOutboxBatch(handle.db, { limit: 10, publish: async () => {} })).toEqual({

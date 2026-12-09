@@ -1,0 +1,61 @@
+@import 'tailwindcss';
+@import '@fsm/design-system/tokens.css';
+
+/* Design-system packages are transpiled from source; let Tailwind see their class names. */
+@source '../../../../packages/design-system/src';
+
+/* Map semantic tokens to Tailwind utilities, e.g. bg-surface, text-secondary, border-border. */
+@theme inline {
+  --color-background: var(--fsm-color-background);
+  --color-surface: var(--fsm-color-surface);
+  --color-surface-muted: var(--fsm-color-surface-muted);
+  --color-primary: var(--fsm-color-text-primary);
+  --color-secondary: var(--fsm-color-text-secondary);
+  --color-border: var(--fsm-color-border);
+  --color-border-strong: var(--fsm-color-border-strong);
+  --color-focus: var(--fsm-color-focus);
+  --color-brand: var(--fsm-color-brand);
+  --color-brand-hover: var(--fsm-color-brand-hover);
+  --color-brand-contrast: var(--fsm-color-brand-contrast);
+  --color-brand-subtle: var(--fsm-color-brand-subtle);
+  --color-success: var(--fsm-color-success);
+  --color-success-subtle: var(--fsm-color-success-subtle);
+  --color-warning: var(--fsm-color-warning);
+  --color-warning-subtle: var(--fsm-color-warning-subtle);
+  --color-danger: var(--fsm-color-danger);
+  --color-danger-subtle: var(--fsm-color-danger-subtle);
+  --color-info: var(--fsm-color-info);
+  --color-info-subtle: var(--fsm-color-info-subtle);
+
+  --font-sans: var(--fsm-font-sans);
+  --font-mono: var(--fsm-font-mono);
+
+  --text-caption: var(--fsm-text-caption);
+  --text-label: var(--fsm-text-label);
+  --text-body: var(--fsm-text-body);
+  --text-title-sm: var(--fsm-text-title-sm);
+  --text-title: var(--fsm-text-title);
+  --text-title-lg: var(--fsm-text-title-lg);
+
+  --radius-sm: var(--fsm-radius-sm);
+  --radius-md: var(--fsm-radius-md);
+  --radius-lg: var(--fsm-radius-lg);
+}
+
+@layer base {
+  html {
+    background: var(--fsm-color-background);
+    color: var(--fsm-color-text-primary);
+    font-family: var(--fsm-font-sans);
+    font-size: 100%;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    font-size: var(--fsm-text-body);
+    line-height: 1.5;
+  }
+  :focus-visible {
+    outline: 2px solid var(--fsm-color-focus);
+    outline-offset: 2px;
+  }
+}

@@ -2,14 +2,17 @@
   "name": "fsm",
   "private": true,
   "packageManager": "pnpm@10.28.0",
-  "engines": { "node": ">=22.12" },
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "test:e2e": "pnpm --filter @fsm/e2e test",
+    "test:e2e": "pnpm --filter @fsm/e2e e2e",
+    "openapi:check": "pnpm --filter @fsm/contracts openapi:check",
     "db:up": "docker compose -f infrastructure/docker-compose.yml up -d --wait",
     "db:down": "docker compose -f infrastructure/docker-compose.yml down",
     "db:migrate": "pnpm --filter @fsm/database migrate",

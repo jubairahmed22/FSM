@@ -31,7 +31,10 @@ export class ContractInterceptor implements NestInterceptor {
   constructor(private readonly reflector: Reflector) {}
 
   intercept(ctx: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const route = this.reflector.get<RouteContract | undefined>(CONTRACT_METADATA, ctx.getHandler());
+    const route = this.reflector.get<RouteContract | undefined>(
+      CONTRACT_METADATA,
+      ctx.getHandler(),
+    );
     if (!route) return next.handle();
 
     const req = ctx.switchToHttp().getRequest<ValidatedRequest>();
@@ -56,7 +59,8 @@ export class ContractInterceptor implements NestInterceptor {
     if (issues.length > 0) throw new RequestValidationError(issues);
     req.validated = validated;
 
-    const responseSchema = route.responses[successStatus(route) as keyof RouteContract['responses']];
+    const responseSchema =
+      route.responses[successStatus(route) as keyof RouteContract['responses']];
     return next.handle().pipe(map((result) => parseResponse(route, responseSchema, result)));
   }
 }

@@ -1,0 +1,30 @@
+{
+  "name": "@fsm/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "concurrently -k -n tsc,worker \"tsc -p tsconfig.build.json --watch --preserveWatchOutput\" \"node --watch-path=dist --env-file-if-exists=.env dist/main.js\"",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fsm/database": "workspace:*",
+    "bullmq": "6.7.13",
+    "ioredis": "6.1.1",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
+    "concurrently": "10.1.0",
+    "pg": "8.23.1",
+    "uuid": "14.0.3",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

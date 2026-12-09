@@ -115,7 +115,9 @@ describe('[PLAT-004] API foundation', () => {
     it('keeps a well-formed incoming id and replaces an unsafe one', async () => {
       const kept = await http().get('/api/v1/health/live').set('X-Request-Id', 'trace-0001-abc');
       expect(kept.headers['x-request-id']).toBe('trace-0001-abc');
-      const replaced = await http().get('/api/v1/health/live').set('X-Request-Id', 'bad id <script>');
+      const replaced = await http()
+        .get('/api/v1/health/live')
+        .set('X-Request-Id', 'bad id <script>');
       expect(replaced.headers['x-request-id']).not.toBe('bad id <script>');
     });
   });
@@ -252,8 +254,8 @@ describe('contract coverage check', () => {
   });
 
   it('refuses to boot when a registered contract has no handler', async () => {
-    await expect(
-      createTestApp({ routes: [...ROUTES, testRoutes.leaky] }),
-    ).rejects.toThrow(/testLeaky .* has no handler/);
+    await expect(createTestApp({ routes: [...ROUTES, testRoutes.leaky] })).rejects.toThrow(
+      /testLeaky .* has no handler/,
+    );
   });
 });

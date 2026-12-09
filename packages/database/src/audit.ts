@@ -2,9 +2,7 @@ import type { DbExecutor } from './client.js';
 import { auditEvents } from './schema/index.js';
 
 export type AuditActor =
-  | { type: 'user'; userId: string }
-  | { type: 'system' }
-  | { type: 'customer' };
+  { type: 'user'; userId: string } | { type: 'system' } | { type: 'customer' };
 
 export interface RequestContext {
   requestId?: string | null;

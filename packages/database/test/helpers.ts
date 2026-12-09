@@ -21,8 +21,10 @@ export async function sqlState(promise: Promise<unknown>): Promise<string | unde
     await promise;
     return undefined;
   } catch (error) {
-    return (error as { code?: string; cause?: { code?: string } }).code ??
-      (error as { cause?: { code?: string } }).cause?.code;
+    return (
+      (error as { code?: string; cause?: { code?: string } }).code ??
+      (error as { cause?: { code?: string } }).cause?.code
+    );
   }
 }
 

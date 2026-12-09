@@ -156,9 +156,7 @@ describe('[PLAT-005] runtime role privileges', () => {
   it('fsm_app cannot read drizzle migration bookkeeping', async () => {
     const app = await connectAs('app');
     try {
-      expect(await sqlState(app.query('select * from drizzle.__drizzle_migrations'))).toBe(
-        '42501',
-      );
+      expect(await sqlState(app.query('select * from drizzle.__drizzle_migrations'))).toBe('42501');
     } finally {
       await app.end();
     }
