@@ -7,5 +7,6 @@ export * from './team.js';
 export * from './invitations.js';
 export * from './settings.js';
 export * from './audit.js';
+export * from './customers.js';
 export * from './routes.js';
 export { buildOpenApiDocument } from './openapi.js';

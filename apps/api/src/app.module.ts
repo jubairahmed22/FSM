@@ -8,6 +8,7 @@ import { IdentityModule } from './modules/identity/identity.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
+import { CustomersModule } from './modules/customers/customers.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { TeamModule } from './modules/team/team.module.js';
 
@@ -26,6 +27,7 @@ export class AppModule {
         TeamModule,
         SettingsModule,
         AuditModule,
+        CustomersModule,
       ],
       controllers: [HealthController, ...extraControllers],
       providers: [

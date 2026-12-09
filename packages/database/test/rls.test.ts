@@ -151,4 +151,23 @@ describe('[PRD 11.2] row-level security', () => {
       await worker.end();
     }
   });
+
+  it('every table with an organization_id column has row-level security and a policy', async () => {
+    const migrator = await connectAs('migrator');
+    try {
+      const { rows } = await migrator.query<{ table: string; rls: boolean; policies: number }>(
+        `select c.relname as table, c.relrowsecurity as rls,
+                (select count(*)::int from pg_policy p where p.polrelid = c.oid) as policies
+         from pg_class c
+         join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
+         join pg_attribute a on a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped
+         where c.relkind = 'r'
+         order by 1`,
+      );
+      expect(rows.length).toBeGreaterThanOrEqual(12);
+      expect(rows.filter((r) => !r.rls || r.policies === 0).map((r) => r.table)).toEqual([]);
+    } finally {
+      await migrator.end();
+    }
+  });
 });

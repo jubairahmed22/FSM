@@ -49,9 +49,10 @@ export class ProblemFilter implements ExceptionFilter {
     let code = 'internal_error';
     let detail: string | undefined;
     let errors: Problem['errors'];
+    let extensions: Record<string, unknown> | undefined;
 
     if (exception instanceof ApiError) {
-      ({ status, code, detail } = exception);
+      ({ status, code, detail, extensions } = exception);
     } else if (exception instanceof RequestValidationError) {
       status = 422;
       code = 'validation_failed';
@@ -74,7 +75,8 @@ export class ProblemFilter implements ExceptionFilter {
       this.logger.error({ err: exception, requestId: correlationId }, 'request failed');
     }
 
-    const body: Problem = {
+    const body: Problem & Record<string, unknown> = {
+      ...extensions,
       type: `urn:fsm:problem:${code}`,
       title: TITLES[status] ?? 'Error',
       status,

@@ -93,7 +93,11 @@ export function buildOpenApiDocument(routes: readonly RouteContract[], version =
       responses[status] = schema
         ? {
             description: STATUS_TEXT[Number(status)],
-            content: { 'application/json': { schema: schemaRef(schema, 'output', components) } },
+            content: {
+              [route.produces ?? 'application/json']: {
+                schema: schemaRef(schema, 'output', components),
+              },
+            },
           }
         : { description: STATUS_TEXT[Number(status)] };
     }

@@ -28,6 +28,11 @@ export interface RouteContract {
     query?: z.ZodType;
     body?: z.ZodType;
   };
+  /**
+   * Media type of the success body. Defaults to JSON; `text/csv` routes return a string and are
+   * served as a download.
+   */
+  produces?: 'application/json' | 'text/csv';
   /** Requires an Idempotency-Key header (PRD 9.1). */
   idempotent?: boolean;
   responses: Partial<Record<200 | 201 | 202 | 204, z.ZodType | null>>;

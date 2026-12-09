@@ -1,0 +1,446 @@
+import { z } from 'zod';
+import { defineRoute } from './route.js';
+
+const timeZones = new Set(Intl.supportedValuesOf('timeZone'));
+
+/** Optional text: trimmed, empty string means "not set". */
+const optional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => (v ? v : null));
+
+const optionalEmail = z
+  .union([z.email().max(254), z.literal('')])
+  .nullish()
+  .transform((v) => (v ? v.toLowerCase() : null));
+
+const optionalPhone = z
+  .string()
+  .trim()
+  .max(40)
+  .regex(/^[+()\d\s.\-x]*$/, 'Use digits, spaces and + ( ) - . only')
+  .refine((v) => v === '' || v.replace(/\D/g, '').length >= 5, 'Enter a complete phone number')
+  .nullish()
+  .transform((v) => (v ? v : null));
+
+const Tags = z
+  .array(z.string().trim().toLowerCase().min(1).max(40))
+  .max(20)
+  .transform((tags) => [...new Set(tags)].sort());
+
+const Uuid = z.uuid();
+
+// ---- Locations -------------------------------------------------------------------------------
+
+const LocationFields = {
+  name: optional(100),
+  line1: z.string().trim().min(1, 'Enter the street address').max(200),
+  line2: optional(200),
+  city: z.string().trim().min(1, 'Enter the city').max(100),
+  region: optional(100),
+  postalCode: optional(20),
+  countryCode: z.string().regex(/^[A-Z]{2}$/, 'ISO 3166-1 alpha-2 country code'),
+  timezone: z
+    .string()
+    .refine((v) => timeZones.has(v), 'Unknown IANA time zone')
+    .optional()
+    .describe("Defaults to the organization's time zone"),
+  latitude: z.number().min(-90).max(90).nullish(),
+  longitude: z.number().min(-180).max(180).nullish(),
+  accessInstructions: z.string().trim().max(2000),
+};
+
+const bothOrNeitherCoordinate = (v: { latitude?: number | null; longitude?: number | null }) =>
+  (v.latitude == null) === (v.longitude == null);
+
+export const CreateLocationSchema = z
+  .object({ ...LocationFields, accessInstructions: LocationFields.accessInstructions.default('') })
+  .refine(bothOrNeitherCoordinate, {
+    message: 'Give both latitude and longitude',
+    path: ['longitude'],
+  })
+  .meta({ id: 'CreateServiceLocation' });
+
+export const UpdateLocationSchema = z
+  .object({
+    ...LocationFields,
+    status: z.enum(['active', 'inactive']),
+    version: z.int().min(1),
+  })
+  .partial()
+  .required({ version: true })
+  .refine(bothOrNeitherCoordinate, {
+    message: 'Give both latitude and longitude',
+    path: ['longitude'],
+  })
+  .meta({ id: 'UpdateServiceLocation' });
+
+export const ServiceLocationSchema = z
+  .object({
+    id: z.uuid(),
+    customerId: z.uuid(),
+    name: z.string().nullable(),
+    line1: z.string(),
+    line2: z.string().nullable(),
+    city: z.string(),
+    region: z.string().nullable(),
+    postalCode: z.string().nullable(),
+    countryCode: z.string(),
+    timezone: z.string(),
+    latitude: z.number().nullable(),
+    longitude: z.number().nullable(),
+    accessInstructions: z.string(),
+    status: z.enum(['active', 'inactive']),
+    version: z.int(),
+  })
+  .meta({ id: 'ServiceLocation' });
+
+// ---- Contacts --------------------------------------------------------------------------------
+
+const ContactFields = {
+  name: z.string().trim().min(1, 'Enter a name').max(200),
+  jobTitle: optional(100),
+  email: optionalEmail,
+  phone: optionalPhone,
+  isPrimary: z.boolean(),
+};
+
+export const CreateContactSchema = z
+  .object({ ...ContactFields, isPrimary: ContactFields.isPrimary.default(false) })
+  .meta({ id: 'CreateCustomerContact' });
+export const UpdateContactSchema = z
+  .object(ContactFields)
+  .partial()
+  .meta({ id: 'UpdateCustomerContact' });
+
+export const CustomerContactSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    jobTitle: z.string().nullable(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    isPrimary: z.boolean(),
+  })
+  .meta({ id: 'CustomerContact' });
+
+// ---- Customers -------------------------------------------------------------------------------
+
+const CustomerFields = {
+  customerType: z.enum(['individual', 'business']),
+  firstName: optional(100),
+  lastName: optional(100),
+  companyName: optional(200),
+  email: optionalEmail,
+  phone: optionalPhone,
+  tags: Tags,
+  internalNotes: z.string().trim().max(10000),
+};
+
+type NameFields = {
+  customerType?: 'individual' | 'business';
+  firstName?: string | null;
+  lastName?: string | null;
+  companyName?: string | null;
+};
+const namesPresent = (v: NameFields) =>
+  v.customerType === 'business' ? Boolean(v.companyName) : Boolean(v.firstName || v.lastName);
+
+export const DuplicateOverrideSchema = z.object({
+  reason: z.string().trim().min(3, 'Say why this is a different customer').max(500),
+});
+
+export const CreateCustomerSchema = z
+  .object({
+    ...CustomerFields,
+    tags: Tags.default([]),
+    internalNotes: CustomerFields.internalNotes.default(''),
+    /** Optional first service location, created in the same transaction. */
+    location: CreateLocationSchema.optional(),
+    /** Required to create a record that matches an existing customer's email or phone. */
+    duplicateOverride: DuplicateOverrideSchema.optional(),
+  })
+  .refine(namesPresent, {
+    message: 'Enter a company name for a business, or a first or last name for a person',
+    path: ['companyName'],
+  })
+  .meta({ id: 'CreateCustomer' });
+
+export const UpdateCustomerSchema = z
+  .object({ ...CustomerFields, version: z.int().min(1) })
+  .partial()
+  .required({ version: true })
+  .extend({ duplicateOverride: DuplicateOverrideSchema.optional() })
+  .meta({ id: 'UpdateCustomer' });
+
+export const CustomerSummarySchema = z
+  .object({
+    id: z.uuid(),
+    customerType: z.enum(['individual', 'business']),
+    displayName: z.string(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    tags: z.array(z.string()),
+    status: z.enum(['active', 'archived']),
+    primaryCity: z.string().nullable(),
+    createdAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: 'CustomerSummary' });
+
+export const CustomerSchema = z
+  .object({
+    id: z.uuid(),
+    customerType: z.enum(['individual', 'business']),
+    displayName: z.string(),
+    firstName: z.string().nullable(),
+    lastName: z.string().nullable(),
+    companyName: z.string().nullable(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    tags: z.array(z.string()),
+    internalNotes: z.string(),
+    status: z.enum(['active', 'archived']),
+    archivedAt: z.iso.datetime({ offset: true }).nullable(),
+    version: z.int(),
+    createdAt: z.iso.datetime({ offset: true }),
+    updatedAt: z.iso.datetime({ offset: true }),
+    contacts: z.array(CustomerContactSchema),
+    locations: z.array(ServiceLocationSchema),
+  })
+  .meta({ id: 'Customer' });
+
+export const CustomerListQuerySchema = z.object({
+  q: z.string().trim().max(100).optional().describe('Matches name, email or phone'),
+  status: z.enum(['active', 'archived', 'all']).default('active'),
+  type: z.enum(['individual', 'business']).optional(),
+  tag: z.string().trim().toLowerCase().max(40).optional(),
+  sort: z.enum(['name', '-name', 'created', '-created']).default('name'),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  cursor: z.string().max(500).optional().describe('The `nextCursor` of the previous page'),
+});
+
+export const DuplicateQuerySchema = z.object({
+  email: z.string().trim().max(254).optional(),
+  phone: z.string().trim().max(40).optional(),
+  excludeId: z.uuid().optional(),
+});
+
+export const TimelineEntrySchema = z
+  .object({
+    id: z.uuid(),
+    kind: z.enum(['note', 'event']),
+    occurredAt: z.iso.datetime({ offset: true }),
+    actor: z.object({ userId: z.uuid().nullable(), name: z.string().nullable() }),
+    /** Note text, or the audit action for events. */
+    body: z.string(),
+    metadata: z.record(z.string(), z.unknown()),
+  })
+  .meta({ id: 'TimelineEntry' });
+
+export const CreateNoteSchema = z
+  .object({ body: z.string().trim().min(1, 'Write a note').max(10000) })
+  .meta({ id: 'CreateCustomerNote' });
+
+export type CustomerSummary = z.infer<typeof CustomerSummarySchema>;
+export type Customer = z.infer<typeof CustomerSchema>;
+export type CustomerContact = z.infer<typeof CustomerContactSchema>;
+export type ServiceLocation = z.infer<typeof ServiceLocationSchema>;
+export type TimelineEntry = z.infer<typeof TimelineEntrySchema>;
+export type CreateCustomerInput = z.output<typeof CreateCustomerSchema>;
+export type UpdateCustomerInput = z.output<typeof UpdateCustomerSchema>;
+export type CreateLocationInput = z.output<typeof CreateLocationSchema>;
+export type UpdateLocationInput = z.output<typeof UpdateLocationSchema>;
+export type CreateContactInput = z.output<typeof CreateContactSchema>;
+export type UpdateContactInput = z.output<typeof UpdateContactSchema>;
+export type CustomerListQuery = z.output<typeof CustomerListQuerySchema>;
+export type DuplicateQuery = z.output<typeof DuplicateQuerySchema>;
+
+const customerParams = z.object({ customerId: Uuid });
+const read = { kind: 'organization', permission: 'customer.read' } as const;
+const update = { kind: 'organization', permission: 'customer.update' } as const;
+
+export const customerRoutes = {
+  list: defineRoute({
+    operationId: 'listCustomers',
+    method: 'get',
+    path: '/customers',
+    summary: 'Search, filter, sort and page through customers (CRM-004)',
+    tags: ['Customers'],
+    access: read,
+    request: { query: CustomerListQuerySchema },
+    responses: {
+      200: z.object({ data: z.array(CustomerSummarySchema), nextCursor: z.string().nullable() }),
+    },
+  }),
+  export: defineRoute({
+    operationId: 'exportCustomers',
+    method: 'get',
+    path: '/customers/export',
+    summary: 'CSV of every customer matching the list filters; audited (CRM-004)',
+    tags: ['Customers'],
+    // Also requires customer.read, checked in the handler.
+    access: { kind: 'organization', permission: 'data.export' },
+    request: { query: CustomerListQuerySchema.omit({ limit: true, cursor: true }) },
+    produces: 'text/csv',
+    responses: { 200: z.string() },
+  }),
+  duplicates: defineRoute({
+    operationId: 'findDuplicateCustomers',
+    method: 'get',
+    path: '/customers/duplicates',
+    summary: 'Active customers with the same email or phone, for a live warning (CRM-001)',
+    tags: ['Customers'],
+    access: read,
+    request: { query: DuplicateQuerySchema },
+    responses: { 200: z.object({ data: z.array(CustomerSummarySchema) }) },
+  }),
+  create: defineRoute({
+    operationId: 'createCustomer',
+    method: 'post',
+    path: '/customers',
+    summary: 'Create a customer; 409 `possible_duplicate` lists matches unless overridden',
+    tags: ['Customers'],
+    access: { kind: 'organization', permission: 'customer.create' },
+    request: { body: CreateCustomerSchema },
+    responses: { 201: CustomerSchema },
+    errors: [409],
+  }),
+  get: defineRoute({
+    operationId: 'getCustomer',
+    method: 'get',
+    path: '/customers/{customerId}',
+    summary: 'A customer with contacts and service locations',
+    tags: ['Customers'],
+    access: read,
+    request: { params: customerParams },
+    responses: { 200: CustomerSchema },
+    errors: [404],
+  }),
+  update: defineRoute({
+    operationId: 'updateCustomer',
+    method: 'patch',
+    path: '/customers/{customerId}',
+    summary: 'Edit a customer; 409 on a stale `version` or a new duplicate',
+    tags: ['Customers'],
+    access: update,
+    request: { params: customerParams, body: UpdateCustomerSchema },
+    responses: { 200: CustomerSchema },
+    errors: [404, 409],
+  }),
+  archive: defineRoute({
+    operationId: 'archiveCustomer',
+    method: 'post',
+    path: '/customers/{customerId}/archive',
+    summary: 'Archive a customer; history is kept',
+    tags: ['Customers'],
+    access: { kind: 'organization', permission: 'customer.archive' },
+    request: { params: customerParams },
+    responses: { 200: CustomerSchema },
+    errors: [404],
+  }),
+  restore: defineRoute({
+    operationId: 'restoreCustomer',
+    method: 'post',
+    path: '/customers/{customerId}/restore',
+    summary: 'Restore an archived customer',
+    tags: ['Customers'],
+    access: { kind: 'organization', permission: 'customer.archive' },
+    request: { params: customerParams },
+    responses: { 200: CustomerSchema },
+    errors: [404],
+  }),
+  timeline: defineRoute({
+    operationId: 'getCustomerTimeline',
+    method: 'get',
+    path: '/customers/{customerId}/timeline',
+    summary: 'Notes and recorded activity for a customer, newest first (CRM-003)',
+    tags: ['Customers'],
+    access: read,
+    request: { params: customerParams },
+    responses: { 200: z.object({ data: z.array(TimelineEntrySchema) }) },
+    errors: [404],
+  }),
+  addNote: defineRoute({
+    operationId: 'addCustomerNote',
+    method: 'post',
+    path: '/customers/{customerId}/notes',
+    summary: 'Add an internal note to the customer timeline',
+    tags: ['Customers'],
+    access: { kind: 'organization', permission: 'customer.note.create' },
+    request: { params: customerParams, body: CreateNoteSchema },
+    responses: { 201: TimelineEntrySchema },
+    errors: [404],
+  }),
+  addContact: defineRoute({
+    operationId: 'addCustomerContact',
+    method: 'post',
+    path: '/customers/{customerId}/contacts',
+    summary: 'Add a contact person (CRM-002)',
+    tags: ['Customers'],
+    access: update,
+    request: { params: customerParams, body: CreateContactSchema },
+    responses: { 201: CustomerContactSchema },
+    errors: [404],
+  }),
+  updateContact: defineRoute({
+    operationId: 'updateCustomerContact',
+    method: 'patch',
+    path: '/customers/{customerId}/contacts/{contactId}',
+    summary: 'Edit a contact; making one primary demotes the previous primary',
+    tags: ['Customers'],
+    access: update,
+    request: {
+      params: z.object({ customerId: Uuid, contactId: Uuid }),
+      body: UpdateContactSchema,
+    },
+    responses: { 200: CustomerContactSchema },
+    errors: [404],
+  }),
+  removeContact: defineRoute({
+    operationId: 'removeCustomerContact',
+    method: 'delete',
+    path: '/customers/{customerId}/contacts/{contactId}',
+    summary: 'Remove a contact',
+    tags: ['Customers'],
+    access: update,
+    request: { params: z.object({ customerId: Uuid, contactId: Uuid }) },
+    responses: { 204: null },
+    errors: [404],
+  }),
+  addLocation: defineRoute({
+    operationId: 'addServiceLocation',
+    method: 'post',
+    path: '/customers/{customerId}/locations',
+    summary: 'Add a service location (CRM-002)',
+    tags: ['Locations'],
+    access: update,
+    request: { params: customerParams, body: CreateLocationSchema },
+    responses: { 201: ServiceLocationSchema },
+    errors: [404],
+  }),
+  getLocation: defineRoute({
+    operationId: 'getServiceLocation',
+    method: 'get',
+    path: '/locations/{locationId}',
+    summary: 'A service location',
+    tags: ['Locations'],
+    access: read,
+    request: { params: z.object({ locationId: Uuid }) },
+    responses: { 200: ServiceLocationSchema },
+    errors: [404],
+  }),
+  updateLocation: defineRoute({
+    operationId: 'updateServiceLocation',
+    method: 'patch',
+    path: '/locations/{locationId}',
+    summary: 'Edit or deactivate a service location; 409 on a stale `version`',
+    tags: ['Locations'],
+    access: update,
+    request: { params: z.object({ locationId: Uuid }), body: UpdateLocationSchema },
+    responses: { 200: ServiceLocationSchema },
+    errors: [404, 409],
+  }),
+} as const;

@@ -1,0 +1,837 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+  CreateContactInput,
+  CreateCustomerInput,
+  CreateLocationInput,
+  Customer,
+  CustomerContact,
+  CustomerListQuery,
+  CustomerSummary,
+  DuplicateQuery,
+  ServiceLocation,
+  TimelineEntry,
+  UpdateContactInput,
+  UpdateCustomerInput,
+  UpdateLocationInput,
+} from '@fsm/contracts';
+import {
+  and,
+  asc,
+  auditEvents,
+  branches,
+  customerContacts,
+  customerNotes,
+  customers,
+  desc,
+  enqueueOutboxEvent,
+  eq,
+  ne,
+  or,
+  organizations,
+  recordAuditEvent,
+  serviceLocations,
+  sql,
+  users,
+  withTenant,
+  type DatabaseHandle,
+  type SQL,
+  type Transaction,
+} from '@fsm/database';
+import { ApiError, RequestValidationError } from '../../common/api-error.js';
+import type { TenantContext } from '../../common/request-auth.js';
+import { currentRequestContext } from '../../common/request-context.js';
+import { DATABASE } from '../../database/database.module.js';
+import {
+  decodeCursor,
+  displayNameOf,
+  encodeCursor,
+  likeEscape,
+  phoneDigitsOf,
+  toCsv,
+} from './customer-rules.js';
+
+const EXPORT_LIMIT = 10_000;
+
+type CustomerRow = typeof customers.$inferSelect;
+type LocationRow = typeof serviceLocations.$inferSelect;
+type ContactRow = typeof customerContacts.$inferSelect;
+
+const notFound = () => new ApiError(404, 'customer_not_found', 'Customer not found.');
+
+@Injectable()
+export class CustomersService {
+  constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
+
+  private tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
+    return withTenant(this.database.db, tenant, fn);
+  }
+
+  private audit(
+    tx: Transaction,
+    tenant: TenantContext,
+    action: string,
+    entity: { type: string; id: string },
+    metadata: Record<string, unknown> = {},
+  ) {
+    return recordAuditEvent(tx, {
+      organizationId: tenant.organizationId,
+      actor: { type: 'user', userId: tenant.userId },
+      action,
+      entityType: entity.type,
+      entityId: entity.id,
+      request: currentRequestContext(),
+      metadata,
+    });
+  }
+
+  // ---- Listing -------------------------------------------------------------------------------
+
+  private filters(tenant: TenantContext, query: Omit<CustomerListQuery, 'limit' | 'cursor'>) {
+    const conditions: (SQL | undefined)[] = [eq(customers.organizationId, tenant.organizationId)];
+    if (query.status !== 'all') conditions.push(eq(customers.status, query.status));
+    if (query.type) conditions.push(eq(customers.customerType, query.type));
+    if (query.tag) conditions.push(sql`${customers.tags} @> array[${query.tag}]::text[]`);
+    if (query.q) {
+      const pattern = `%${likeEscape(query.q)}%`;
+      const digits = query.q.replace(/\D/g, '');
+      // Same expression as customers_search_trgm_idx so the index is used.
+      const haystack = sql`(${customers.displayName} || ' ' || coalesce(${customers.email}::text, '') || ' ' || coalesce(${customers.phoneDigits}, ''))`;
+      conditions.push(
+        or(
+          sql`${haystack} ilike ${pattern}`,
+          digits.length >= 3 ? sql`${customers.phoneDigits} like ${`%${digits}%`}` : undefined,
+        ),
+      );
+    }
+    return conditions;
+  }
+
+  private summarySelect(tx: Transaction) {
+    return tx
+      .select({
+        id: customers.id,
+        customerType: customers.customerType,
+        displayName: customers.displayName,
+        email: customers.email,
+        phone: customers.phone,
+        tags: customers.tags,
+        status: customers.status,
+        createdAt: customers.createdAt,
+        primaryCity: sql<string | null>`(
+          select l.city from ${serviceLocations} l
+          where l.customer_id = ${customers.id} and l.status = 'active'
+          order by l.created_at, l.id limit 1)`,
+      })
+      .from(customers)
+      .$dynamic();
+  }
+
+  list(tenant: TenantContext, query: CustomerListQuery) {
+    return this.tx(tenant, async (tx) => {
+      const conditions = this.filters(tenant, query);
+      const byName = query.sort === 'name' || query.sort === '-name';
+      const descending = query.sort.startsWith('-');
+      const key = byName ? customers.displayName : customers.createdAt;
+      if (query.cursor) {
+        const cursor = decodeCursor(query.cursor);
+        if (!cursor) {
+          throw new RequestValidationError([
+            { path: 'query.cursor', code: 'invalid_cursor', message: 'Invalid cursor' },
+          ]);
+        }
+        const value = byName ? cursor.k : new Date(cursor.k);
+        conditions.push(
+          descending
+            ? sql`(${key}, ${customers.id}) < (${value}, ${cursor.id})`
+            : sql`(${key}, ${customers.id}) > (${value}, ${cursor.id})`,
+        );
+      }
+      const order = descending ? [desc(key), desc(customers.id)] : [asc(key), asc(customers.id)];
+      const rows = await this.summarySelect(tx)
+        .where(and(...conditions))
+        .orderBy(...order)
+        .limit(query.limit + 1);
+      const page = rows.slice(0, query.limit);
+      const last = page.at(-1);
+      return {
+        data: page.map(toSummary),
+        nextCursor:
+          rows.length > query.limit && last
+            ? encodeCursor({
+                k: byName ? last.displayName : last.createdAt.toISOString(),
+                id: last.id,
+              })
+            : null,
+      };
+    });
+  }
+
+  /** CRM-004: CSV of every matching customer (up to 10,000), audited with the filters used. */
+  export(tenant: TenantContext, query: Omit<CustomerListQuery, 'limit' | 'cursor'>) {
+    if (!tenant.permissions.has('customer.read')) {
+      throw new ApiError(403, 'forbidden', 'You do not have permission to view customers.');
+    }
+    return this.tx(tenant, async (tx) => {
+      const rows = await tx
+        .select({
+          id: customers.id,
+          customerType: customers.customerType,
+          displayName: customers.displayName,
+          firstName: customers.firstName,
+          lastName: customers.lastName,
+          companyName: customers.companyName,
+          email: customers.email,
+          phone: customers.phone,
+          tags: customers.tags,
+          status: customers.status,
+          createdAt: customers.createdAt,
+        })
+        .from(customers)
+        .where(and(...this.filters(tenant, query)))
+        .orderBy(asc(customers.displayName), asc(customers.id))
+        .limit(EXPORT_LIMIT);
+      await this.audit(
+        tx,
+        tenant,
+        'customer.exported',
+        {
+          type: 'organization',
+          id: tenant.organizationId,
+        },
+        { filters: query, rowCount: rows.length },
+      );
+      const csv = toCsv(
+        [
+          'id',
+          'type',
+          'display_name',
+          'first_name',
+          'last_name',
+          'company_name',
+          'email',
+          'phone',
+          'tags',
+          'status',
+          'created_at',
+        ],
+        rows.map((r) => [
+          r.id,
+          r.customerType,
+          r.displayName,
+          r.firstName,
+          r.lastName,
+          r.companyName,
+          r.email,
+          r.phone,
+          r.tags.join(' '),
+          r.status,
+          r.createdAt.toISOString(),
+        ]),
+      );
+      return { filename: `customers-${new Date().toISOString().slice(0, 10)}.csv`, body: csv };
+    });
+  }
+
+  duplicates(tenant: TenantContext, query: DuplicateQuery) {
+    return this.tx(tenant, async (tx) => ({
+      data: (
+        await this.findDuplicates(tx, {
+          email: query.email?.toLowerCase() || null,
+          phoneDigits: phoneDigitsOf(query.phone),
+          excludeId: query.excludeId,
+        })
+      ).map(toSummary),
+    }));
+  }
+
+  private async findDuplicates(
+    tx: Transaction,
+    match: { email: string | null; phoneDigits: string | null; excludeId?: string },
+  ) {
+    const clauses = [
+      match.email ? eq(customers.email, match.email) : undefined,
+      match.phoneDigits ? eq(customers.phoneDigits, match.phoneDigits) : undefined,
+    ].filter(Boolean);
+    if (clauses.length === 0) return [];
+    return this.summarySelect(tx)
+      .where(
+        and(
+          eq(customers.status, 'active'),
+          or(...clauses),
+          match.excludeId ? ne(customers.id, match.excludeId) : undefined,
+        ),
+      )
+      .orderBy(asc(customers.displayName))
+      .limit(10);
+  }
+
+  /** Throws 409 `possible_duplicate` unless the caller deliberately overrides with a reason. */
+  private async checkDuplicates(
+    tx: Transaction,
+    match: { email: string | null; phoneDigits: string | null; excludeId?: string },
+    override: { reason: string } | undefined,
+  ) {
+    const duplicates = await this.findDuplicates(tx, match);
+    if (duplicates.length > 0 && !override) {
+      throw new ApiError(
+        409,
+        'possible_duplicate',
+        'A customer with this email or phone already exists. Open it, or confirm this is a different customer.',
+        { duplicates: duplicates.map(toSummary) },
+      );
+    }
+    return duplicates.length > 0 && override
+      ? { reason: override.reason, matchedCustomerIds: duplicates.map((d) => d.id) }
+      : undefined;
+  }
+
+  // ---- Customers -----------------------------------------------------------------------------
+
+  create(tenant: TenantContext, input: CreateCustomerInput): Promise<Customer> {
+    return this.tx(tenant, async (tx) => {
+      const phoneDigits = phoneDigitsOf(input.phone);
+      const duplicateOverride = await this.checkDuplicates(
+        tx,
+        { email: input.email, phoneDigits },
+        input.duplicateOverride,
+      );
+      const [branch] = await tx
+        .select({ id: branches.id })
+        .from(branches)
+        .where(
+          and(eq(branches.organizationId, tenant.organizationId), eq(branches.isDefault, true)),
+        );
+      const names = namesFor(input);
+      const [created] = await tx
+        .insert(customers)
+        .values({
+          organizationId: tenant.organizationId,
+          branchId: branch!.id,
+          customerType: input.customerType,
+          ...names,
+          displayName: displayNameOf({ customerType: input.customerType, ...names }),
+          email: input.email,
+          phone: input.phone,
+          phoneDigits,
+          tags: input.tags,
+          internalNotes: input.internalNotes,
+          createdByUserId: tenant.userId,
+        })
+        .returning({ id: customers.id });
+      const customerId = created!.id;
+      if (input.location) await this.insertLocation(tx, tenant, customerId, input.location);
+
+      await this.audit(
+        tx,
+        tenant,
+        'customer.created',
+        { type: 'customer', id: customerId },
+        {
+          customerType: input.customerType,
+          ...(duplicateOverride ? { duplicateOverride } : {}),
+        },
+      );
+      await enqueueOutboxEvent(tx, {
+        organizationId: tenant.organizationId,
+        eventType: 'customer.created',
+        aggregateType: 'customer',
+        aggregateId: customerId,
+        payload: {},
+      });
+      return this.load(tx, customerId);
+    });
+  }
+
+  get(tenant: TenantContext, customerId: string): Promise<Customer> {
+    return this.tx(tenant, (tx) => this.load(tx, customerId));
+  }
+
+  update(tenant: TenantContext, customerId: string, input: UpdateCustomerInput): Promise<Customer> {
+    return this.tx(tenant, async (tx) => {
+      const current = await this.lockCustomer(tx, customerId);
+      if (current.version !== input.version) throw staleVersion();
+      const { version: _v, duplicateOverride, ...patch } = input;
+      const merged = {
+        customerType: patch.customerType ?? current.customerType,
+        firstName: patch.firstName !== undefined ? patch.firstName : current.firstName,
+        lastName: patch.lastName !== undefined ? patch.lastName : current.lastName,
+        companyName: patch.companyName !== undefined ? patch.companyName : current.companyName,
+      };
+      const names = namesFor(merged);
+      const displayName = displayNameOf({ customerType: merged.customerType, ...names });
+      if (!displayName) {
+        throw new RequestValidationError([
+          {
+            path: merged.customerType === 'business' ? 'body.companyName' : 'body.firstName',
+            code: 'custom',
+            message: 'Enter a company name for a business, or a first or last name for a person',
+          },
+        ]);
+      }
+      const email = patch.email !== undefined ? patch.email : current.email;
+      const phone = patch.phone !== undefined ? patch.phone : current.phone;
+      const phoneDigits = phoneDigitsOf(phone);
+      const contactChanged = email !== current.email || phoneDigits !== current.phoneDigits;
+      const override = contactChanged
+        ? await this.checkDuplicates(
+            tx,
+            {
+              email: email !== current.email ? email : null,
+              phoneDigits: phoneDigits !== current.phoneDigits ? phoneDigits : null,
+              excludeId: customerId,
+            },
+            duplicateOverride,
+          )
+        : undefined;
+
+      const next = {
+        customerType: merged.customerType,
+        ...names,
+        displayName,
+        email,
+        phone,
+        phoneDigits,
+        tags: patch.tags ?? current.tags,
+        internalNotes: patch.internalNotes ?? current.internalNotes,
+      };
+      const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
+        (k) => k !== 'phoneDigits' && JSON.stringify(next[k]) !== JSON.stringify(current[k]),
+      );
+      if (changed.length === 0) return this.load(tx, customerId);
+      await tx
+        .update(customers)
+        .set({ ...next, version: sql`${customers.version} + 1` })
+        .where(eq(customers.id, customerId));
+      await this.audit(
+        tx,
+        tenant,
+        'customer.updated',
+        { type: 'customer', id: customerId },
+        {
+          changed,
+          ...(override ? { duplicateOverride: override } : {}),
+        },
+      );
+      return this.load(tx, customerId);
+    });
+  }
+
+  setArchived(tenant: TenantContext, customerId: string, archived: boolean): Promise<Customer> {
+    return this.tx(tenant, async (tx) => {
+      const current = await this.lockCustomer(tx, customerId);
+      const status = archived ? 'archived' : 'active';
+      if (current.status !== status) {
+        await tx
+          .update(customers)
+          .set({
+            status,
+            archivedAt: archived ? new Date() : null,
+            version: sql`${customers.version} + 1`,
+          })
+          .where(eq(customers.id, customerId));
+        await this.audit(tx, tenant, archived ? 'customer.archived' : 'customer.restored', {
+          type: 'customer',
+          id: customerId,
+        });
+      }
+      return this.load(tx, customerId);
+    });
+  }
+
+  // ---- Timeline and notes --------------------------------------------------------------------
+
+  timeline(tenant: TenantContext, customerId: string): Promise<{ data: TimelineEntry[] }> {
+    return this.tx(tenant, async (tx) => {
+      await this.requireCustomer(tx, customerId);
+      const notes = await tx
+        .select({
+          id: customerNotes.id,
+          occurredAt: customerNotes.createdAt,
+          userId: customerNotes.authorUserId,
+          name: users.name,
+          body: customerNotes.body,
+        })
+        .from(customerNotes)
+        .innerJoin(users, eq(users.id, customerNotes.authorUserId))
+        .where(eq(customerNotes.customerId, customerId))
+        .orderBy(desc(customerNotes.createdAt))
+        .limit(100);
+      const events = await tx
+        .select({
+          id: auditEvents.id,
+          occurredAt: auditEvents.occurredAt,
+          userId: auditEvents.actorUserId,
+          name: users.name,
+          action: auditEvents.action,
+          metadata: auditEvents.metadata,
+        })
+        .from(auditEvents)
+        .leftJoin(users, eq(users.id, auditEvents.actorUserId))
+        .where(
+          and(
+            eq(auditEvents.organizationId, tenant.organizationId),
+            or(
+              and(eq(auditEvents.entityType, 'customer'), eq(auditEvents.entityId, customerId)),
+              sql`${auditEvents.metadata}->>'customerId' = ${customerId}`,
+            ),
+          ),
+        )
+        .orderBy(desc(auditEvents.id))
+        .limit(100);
+      const entries: TimelineEntry[] = [
+        ...notes.map((n) => ({
+          id: n.id,
+          kind: 'note' as const,
+          occurredAt: n.occurredAt.toISOString(),
+          actor: { userId: n.userId, name: n.name },
+          body: n.body,
+          metadata: {},
+        })),
+        ...events.map((e) => ({
+          id: e.id,
+          kind: 'event' as const,
+          occurredAt: e.occurredAt.toISOString(),
+          actor: { userId: e.userId, name: e.name },
+          body: e.action,
+          metadata: e.metadata,
+        })),
+      ];
+      entries.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
+      return { data: entries.slice(0, 100) };
+    });
+  }
+
+  addNote(tenant: TenantContext, customerId: string, body: string): Promise<TimelineEntry> {
+    return this.tx(tenant, async (tx) => {
+      await this.requireCustomer(tx, customerId);
+      const [note] = await tx
+        .insert(customerNotes)
+        .values({
+          organizationId: tenant.organizationId,
+          customerId,
+          authorUserId: tenant.userId,
+          body,
+        })
+        .returning();
+      const [author] = await tx
+        .select({ name: users.name })
+        .from(users)
+        .where(eq(users.id, tenant.userId));
+      return {
+        id: note!.id,
+        kind: 'note',
+        occurredAt: note!.createdAt.toISOString(),
+        actor: { userId: tenant.userId, name: author?.name ?? null },
+        body: note!.body,
+        metadata: {},
+      };
+    });
+  }
+
+  // ---- Contacts ------------------------------------------------------------------------------
+
+  addContact(tenant: TenantContext, customerId: string, input: CreateContactInput) {
+    return this.tx(tenant, async (tx) => {
+      await this.requireCustomer(tx, customerId);
+      if (input.isPrimary) await this.clearPrimary(tx, customerId);
+      const [contact] = await tx
+        .insert(customerContacts)
+        .values({ organizationId: tenant.organizationId, customerId, ...input })
+        .returning();
+      await this.audit(
+        tx,
+        tenant,
+        'customer.contact_added',
+        { type: 'customer_contact', id: contact!.id },
+        {
+          customerId,
+        },
+      );
+      return toContact(contact!);
+    });
+  }
+
+  updateContact(
+    tenant: TenantContext,
+    customerId: string,
+    contactId: string,
+    input: UpdateContactInput,
+  ): Promise<CustomerContact> {
+    return this.tx(tenant, async (tx) => {
+      const contact = await this.requireContact(tx, customerId, contactId);
+      if (input.isPrimary && !contact.isPrimary) await this.clearPrimary(tx, customerId);
+      const [updated] = await tx
+        .update(customerContacts)
+        .set(input)
+        .where(eq(customerContacts.id, contactId))
+        .returning();
+      await this.audit(
+        tx,
+        tenant,
+        'customer.contact_updated',
+        { type: 'customer_contact', id: contactId },
+        {
+          customerId,
+          changed: Object.keys(input),
+        },
+      );
+      return toContact(updated!);
+    });
+  }
+
+  removeContact(tenant: TenantContext, customerId: string, contactId: string): Promise<void> {
+    return this.tx(tenant, async (tx) => {
+      await this.requireContact(tx, customerId, contactId);
+      await tx.delete(customerContacts).where(eq(customerContacts.id, contactId));
+      await this.audit(
+        tx,
+        tenant,
+        'customer.contact_removed',
+        { type: 'customer_contact', id: contactId },
+        {
+          customerId,
+        },
+      );
+    });
+  }
+
+  private clearPrimary(tx: Transaction, customerId: string) {
+    return tx
+      .update(customerContacts)
+      .set({ isPrimary: false })
+      .where(
+        and(eq(customerContacts.customerId, customerId), eq(customerContacts.isPrimary, true)),
+      );
+  }
+
+  private async requireContact(tx: Transaction, customerId: string, contactId: string) {
+    const [contact] = await tx
+      .select()
+      .from(customerContacts)
+      .where(and(eq(customerContacts.id, contactId), eq(customerContacts.customerId, customerId)))
+      .for('update');
+    if (!contact) throw new ApiError(404, 'contact_not_found', 'Contact not found.');
+    return contact;
+  }
+
+  // ---- Locations -----------------------------------------------------------------------------
+
+  addLocation(tenant: TenantContext, customerId: string, input: CreateLocationInput) {
+    return this.tx(tenant, async (tx) => {
+      await this.requireCustomer(tx, customerId);
+      const location = await this.insertLocation(tx, tenant, customerId, input);
+      return toLocation(location);
+    });
+  }
+
+  getLocation(tenant: TenantContext, locationId: string): Promise<ServiceLocation> {
+    return this.tx(tenant, async (tx) => toLocation(await this.requireLocation(tx, locationId)));
+  }
+
+  updateLocation(
+    tenant: TenantContext,
+    locationId: string,
+    input: UpdateLocationInput,
+  ): Promise<ServiceLocation> {
+    return this.tx(tenant, async (tx) => {
+      const current = await this.requireLocation(tx, locationId, true);
+      if (current.version !== input.version) throw staleVersion();
+      const { version: _v, latitude, longitude, ...patch } = input;
+      const coordinates =
+        latitude !== undefined || longitude !== undefined
+          ? {
+              latitude: latitude == null ? null : String(latitude),
+              longitude: longitude == null ? null : String(longitude),
+            }
+          : {};
+      const [updated] = await tx
+        .update(serviceLocations)
+        .set({ ...patch, ...coordinates, version: sql`${serviceLocations.version} + 1` })
+        .where(eq(serviceLocations.id, locationId))
+        .returning();
+      const action =
+        patch.status && patch.status !== current.status
+          ? patch.status === 'inactive'
+            ? 'location.deactivated'
+            : 'location.reactivated'
+          : 'location.updated';
+      await this.audit(
+        tx,
+        tenant,
+        action,
+        { type: 'service_location', id: locationId },
+        {
+          customerId: current.customerId,
+          changed: Object.keys(input).filter((k) => k !== 'version'),
+        },
+      );
+      return toLocation(updated!);
+    });
+  }
+
+  private async insertLocation(
+    tx: Transaction,
+    tenant: TenantContext,
+    customerId: string,
+    input: CreateLocationInput,
+  ) {
+    let timezone = input.timezone;
+    if (!timezone) {
+      const [org] = await tx
+        .select({ timezone: organizations.timezone })
+        .from(organizations)
+        .where(eq(organizations.id, tenant.organizationId));
+      timezone = org!.timezone;
+    }
+    const { latitude, longitude, ...fields } = input;
+    const [location] = await tx
+      .insert(serviceLocations)
+      .values({
+        organizationId: tenant.organizationId,
+        customerId,
+        ...fields,
+        timezone,
+        latitude: latitude == null ? null : String(latitude),
+        longitude: longitude == null ? null : String(longitude),
+      })
+      .returning();
+    await this.audit(
+      tx,
+      tenant,
+      'location.created',
+      { type: 'service_location', id: location!.id },
+      {
+        customerId,
+      },
+    );
+    return location!;
+  }
+
+  private async requireLocation(tx: Transaction, locationId: string, forUpdate = false) {
+    const query = tx.select().from(serviceLocations).where(eq(serviceLocations.id, locationId));
+    const [location] = await (forUpdate ? query.for('update') : query);
+    if (!location) throw new ApiError(404, 'location_not_found', 'Service location not found.');
+    return location;
+  }
+
+  // ---- Loading -------------------------------------------------------------------------------
+
+  private async requireCustomer(tx: Transaction, customerId: string) {
+    const [row] = await tx
+      .select({ id: customers.id })
+      .from(customers)
+      .where(eq(customers.id, customerId));
+    if (!row) throw notFound();
+  }
+
+  private async lockCustomer(tx: Transaction, customerId: string): Promise<CustomerRow> {
+    const [row] = await tx
+      .select()
+      .from(customers)
+      .where(eq(customers.id, customerId))
+      .for('update');
+    if (!row) throw notFound();
+    return row;
+  }
+
+  private async load(tx: Transaction, customerId: string): Promise<Customer> {
+    const [row] = await tx.select().from(customers).where(eq(customers.id, customerId));
+    if (!row) throw notFound();
+    const contacts = await tx
+      .select()
+      .from(customerContacts)
+      .where(eq(customerContacts.customerId, customerId))
+      .orderBy(desc(customerContacts.isPrimary), asc(customerContacts.name));
+    const locations = await tx
+      .select()
+      .from(serviceLocations)
+      .where(eq(serviceLocations.customerId, customerId))
+      .orderBy(asc(serviceLocations.createdAt), asc(serviceLocations.id));
+    return {
+      id: row.id,
+      customerType: row.customerType,
+      displayName: row.displayName,
+      firstName: row.firstName,
+      lastName: row.lastName,
+      companyName: row.companyName,
+      email: row.email,
+      phone: row.phone,
+      tags: row.tags,
+      internalNotes: row.internalNotes,
+      status: row.status,
+      archivedAt: row.archivedAt?.toISOString() ?? null,
+      version: row.version,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      contacts: contacts.map(toContact),
+      locations: locations.map(toLocation),
+    };
+  }
+}
+
+/** Name columns with explicit nulls (an individual may also have a company, e.g. an employer). */
+function namesFor(v: {
+  customerType: 'individual' | 'business';
+  firstName?: string | null;
+  lastName?: string | null;
+  companyName?: string | null;
+}) {
+  return {
+    firstName: v.firstName ?? null,
+    lastName: v.lastName ?? null,
+    companyName: v.companyName ?? null,
+  };
+}
+
+function staleVersion() {
+  return new ApiError(
+    409,
+    'edit_conflict',
+    'Someone else changed this record while you were editing. Reload to see their changes.',
+  );
+}
+
+function toSummary(r: {
+  id: string;
+  customerType: 'individual' | 'business';
+  displayName: string;
+  email: string | null;
+  phone: string | null;
+  tags: string[];
+  status: 'active' | 'archived';
+  createdAt: Date;
+  primaryCity: string | null;
+}): CustomerSummary {
+  return { ...r, createdAt: r.createdAt.toISOString() };
+}
+
+function toContact(c: ContactRow): CustomerContact {
+  return {
+    id: c.id,
+    name: c.name,
+    jobTitle: c.jobTitle,
+    email: c.email,
+    phone: c.phone,
+    isPrimary: c.isPrimary,
+  };
+}
+
+function toLocation(l: LocationRow): ServiceLocation {
+  return {
+    id: l.id,
+    customerId: l.customerId,
+    name: l.name,
+    line1: l.line1,
+    line2: l.line2,
+    city: l.city,
+    region: l.region,
+    postalCode: l.postalCode,
+    countryCode: l.countryCode,
+    timezone: l.timezone,
+    latitude: l.latitude === null ? null : Number(l.latitude),
+    longitude: l.longitude === null ? null : Number(l.longitude),
+    accessInstructions: l.accessInstructions,
+    status: l.status,
+    version: l.version,
+  };
+}

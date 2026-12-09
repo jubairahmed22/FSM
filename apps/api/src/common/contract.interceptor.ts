@@ -6,7 +6,7 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { map, type Observable } from 'rxjs';
 import type { ZodType } from 'zod';
 import type { RouteContract } from '@fsm/contracts';
@@ -61,6 +61,17 @@ export class ContractInterceptor implements NestInterceptor {
 
     const responseSchema =
       route.responses[successStatus(route) as keyof RouteContract['responses']];
+    if (route.produces === 'text/csv') {
+      const res = ctx.switchToHttp().getResponse<Response>();
+      return next.handle().pipe(
+        map((result: { filename: string; body: string }) => {
+          res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+          res.setHeader('Content-Disposition', `attachment; filename="${result.filename}"`);
+          res.setHeader('Cache-Control', 'no-store');
+          return parseResponse(route, responseSchema, result.body);
+        }),
+      );
+    }
     return next.handle().pipe(map((result) => parseResponse(route, responseSchema, result)));
   }
 }

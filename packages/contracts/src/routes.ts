@@ -1,4 +1,5 @@
 import { auditRoutes } from './audit.js';
+import { customerRoutes } from './customers.js';
 import { healthRoutes } from './health.js';
 import { invitationRoutes } from './invitations.js';
 import { meRoutes } from './me.js';
@@ -16,4 +17,5 @@ export const ROUTES: readonly RouteContract[] = [
   ...Object.values(invitationRoutes),
   ...Object.values(settingsRoutes),
   ...Object.values(auditRoutes),
+  ...Object.values(customerRoutes),
 ];
