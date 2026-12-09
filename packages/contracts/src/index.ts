@@ -8,5 +8,7 @@ export * from './invitations.js';
 export * from './settings.js';
 export * from './audit.js';
 export * from './customers.js';
+export * from './catalog.js';
+export * from './requests.js';
 export * from './routes.js';
 export { buildOpenApiDocument } from './openapi.js';

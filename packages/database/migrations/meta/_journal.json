@@ -71,6 +71,13 @@
       "when": 1796851955260,
       "tag": "0009_branding",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796852674588,
+      "tag": "0010_requests_and_catalog",
+      "breakpoints": true
     }
   ]
 }
