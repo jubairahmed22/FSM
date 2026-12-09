@@ -15,7 +15,7 @@ Maps every PRD v1.0 requirement to its epic, target sprint, migration and requir
 | ORG-001      | Create organization with locale/currency/tz         | EPIC-01       | S2     | 0001–0004 | U I E   | Auth + RLS: ADR-0003               | Done        |
 | ORG-002      | Business hours, working week, preferences           | EPIC-01       | S2     | 0006      | U I E   | Persisted S2; use in S6/S8/S10     | In progress |
 | ORG-003      | Invite user by email with role                      | EPIC-01       | S2     | 0005      | U I E S | Token handling: ADR-0003           | Done        |
-| ORG-004      | Branding basics + document snapshots                | EPIC-03       | S3     | 0002      | I E     | Snapshot clause verified in S6/S10 | Planned     |
+| ORG-004      | Branding basics + document snapshots                | EPIC-03       | S3     | 0009      | U I E   | Snapshot clause verified in S6/S10 | In progress |
 | CRM-001      | Customer records + duplicate warning                | EPIC-04       | S3     | 0007      | U I E   |                                    | Done        |
 | CRM-002      | Multiple contacts and service locations             | EPIC-04       | S3     | 0007      | I E     |                                    | Done        |
 | CRM-003      | Customer profile with related history               | EPIC-04       | S3→S10 | 0007      | I E S   | Tabs complete as epics land        | In progress |
@@ -64,7 +64,7 @@ Maps every PRD v1.0 requirement to its epic, target sprint, migration and requir
 | NOT-002      | Preferences and consent enforced                    | EPIC-11       | S11    | 0015      | U I     |                                    | Planned     |
 | REP-001      | Dashboard metrics reconciled to records             | EPIC-12       | S12    | 0016      | I E     |                                    | Planned     |
 | REP-002      | Date-filtered reports + export                      | EPIC-12       | S12    | 0016      | I E S   |                                    | Planned     |
-| CFG-001      | Currency/locale/tz/format/invoice prefix            | EPIC-01/04    | S2/S3  | 0006      | U I E   | Formats S2; invoice prefix S3      | In progress |
+| CFG-001      | Currency/locale/tz/format/invoice prefix            | EPIC-01/04    | S2/S3  | 0006/0008 | U I E   | Applied to documents in S5/S10     | In progress |
 
 ## P1 — next release
 

@@ -4,16 +4,19 @@ import { useRouter } from 'next/navigation';
 import { Building2, LogOut } from 'lucide-react';
 import type { Me } from '@fsm/contracts';
 import { sendJson, setActiveOrganization } from '@/lib/client-api';
+import { QuickCreate } from './quick-create';
 
 /** Organization switcher and account actions (PRD 4.3 top bar). */
 export function TopBar({
   me,
   activeOrganizationId,
   roleName,
+  permissions,
 }: {
   me: Me;
   activeOrganizationId: string;
   roleName: string;
+  permissions: readonly string[];
 }) {
   const router = useRouter();
 
@@ -53,6 +56,7 @@ export function TopBar({
         </select>
       </label>
       <div className="ml-auto flex items-center gap-3">
+        <QuickCreate permissions={permissions} />
         <p className="hidden text-right text-label leading-tight sm:block">
           <span className="block font-medium" data-testid="user-name">
             {me.user.name}

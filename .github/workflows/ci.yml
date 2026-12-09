@@ -44,7 +44,22 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
+      - name: Start object storage
+        # Service containers cannot take a command, so start SeaweedFS (S3 API) directly.
+        run: |
+          docker run -d --name storage -p 8333:8333 \
+            -v "$PWD/infrastructure/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro" \
+            chrislusf/seaweedfs:3.97 server -dir=/data -s3 -s3.port=8333 \
+            -s3.config=/etc/seaweedfs/s3.json -master.volumeSizeLimitMB=64 -volume.max=8
       - run: pnpm install --frozen-lockfile
+      - name: Wait for object storage
+        run: |
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8333/ || true)
+            [ "$code" = 403 ] && exit 0
+            sleep 1
+          done
+          docker logs storage; exit 1
 
       - name: Format
         run: pnpm format:check

@@ -49,6 +49,7 @@ export default async function TeamPage() {
       <div className="grid gap-6">
         {canInvite ? (
           <section
+            id="invite"
             aria-labelledby="invite-heading"
             className="rounded-lg border border-border bg-surface p-4"
           >

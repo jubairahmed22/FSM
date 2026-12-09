@@ -1,5 +1,8 @@
 import {
   branches,
+  DEFAULT_PREFIXES,
+  DOCUMENT_TYPES,
+  documentSequences,
   enqueueOutboxEvent,
   eq,
   memberships,
@@ -68,6 +71,14 @@ export async function provisionOrganization(
       await tx
         .insert(organizationSettings)
         .values({ organizationId, businessHours: DEFAULT_BUSINESS_HOURS.map((d) => ({ ...d })) });
+
+      await tx.insert(documentSequences).values(
+        DOCUMENT_TYPES.map((documentType) => ({
+          organizationId,
+          documentType,
+          prefix: DEFAULT_PREFIXES[documentType],
+        })),
+      );
 
       const [branch] = await tx
         .insert(branches)

@@ -30,6 +30,26 @@ test.describe('[PLAT-003] office app shell', () => {
     await expect(quotes).toContainText('not available yet');
   });
 
+  test('[UI-01] quick-create opens by keyboard, lists permitted actions and closes on Escape', async ({
+    page,
+  }) => {
+    await page.goto('/app/overview');
+    const button = page.getByRole('button', { name: 'New' });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    const menu = page.getByRole('list', { name: 'Create new' });
+    await expect(menu.getByRole('link', { name: 'Customer' })).toBeFocused();
+    await expect(menu.getByRole('link', { name: 'Invite teammate' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+
+    await button.click();
+    await menu.getByRole('link', { name: 'Customer' }).click();
+    await expect(page).toHaveURL(/\/app\/customers\/new$/);
+  });
+
   test('remembers the collapsed navigation preference', async ({ page }) => {
     await page.goto('/app/overview');
     const nav = page.getByRole('navigation', { name: 'Main' });

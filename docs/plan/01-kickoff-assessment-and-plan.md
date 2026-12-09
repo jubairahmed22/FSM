@@ -4,7 +4,7 @@
 | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Source of truth | [`docs/prd/fsm-prd-v1.0.md`](../prd/fsm-prd-v1.0.md) (PRD v1.0, original `.docx` alongside)                                 |
 | Responds to     | PRD Appendix A.4 kickoff prompt: planning deliverables **before** broad feature coding                                      |
-| Status          | **Sprints 1 and 2 delivered** — see §7.1 and §7.2 for what shipped and deviations                                           |
+| Status          | **Sprints 1–3 delivered** — see §7.1, §7.2 and §7.3 for what shipped and deviations                                         |
 | Companion docs  | [Requirements traceability](02-requirements-traceability.md) · [ADR-0001](../adr/0001-modular-monolith-and-api-boundary.md) |
 
 Labels used below: **[ASSUMPTION]** = reversible default taken so work can proceed; **[DECISION NEEDED]** = owner input required; **[VERIFIED]** = checked in this environment on 2026-12-09.
@@ -266,7 +266,7 @@ Delivered on branch `claude/tender-cori-lu153g`. Every ticket above has passing 
 | PLAT-002 | ADR-0001 accepted; ADR-0002 records toolchain deviations (TypeScript 6.0.3, own contract layer instead of `@nestjs/swagger`/`nestjs-zod`, ESM)                                                                                                                                                     |
 | PLAT-003 | Done. Office shell (grouped, collapsible, remembered nav; unavailable items disabled with an explanation), field Today screen with bottom nav, tokens with light/dark, axe-clean                                                                                                                   |
 | PLAT-004 | Done, plus: contract-bound handlers, response schemas that strip undeclared fields, deny-by-default guard, boot-time contract coverage check, Swagger UI at `/api/docs`                                                                                                                            |
-| PLAT-005 | Done for Postgres + Valkey. **MinIO and Mailpit moved** to the sprints that first need them (Mailpit: added in Sprint 2B for invitations; MinIO: Sprint 3 logo upload). Migrations 0000–0002                                                                                                       |
+| PLAT-005 | Done for Postgres + Valkey. **MinIO and Mailpit moved** to the sprints that first need them (Mailpit: added in Sprint 2B for invitations; S3 storage: SeaweedFS in Sprint 3 for logo upload). Migrations 0000–0002                                                                                 |
 | PLAT-006 | Done: tenant root, branches (one default per org), roles, role permissions, memberships with composite tenant FKs; transactional organization provisioning (ORG-001 core, endpoint in Sprint 2). **`organization_settings` moved to Sprint 2** with ID-06 so its shape follows the settings screen |
 | PLAT-008 | Done (pulled forward): append-only `audit_events` (privileges revoked + trigger for every role), secret-key guard on metadata; transactional outbox + relay worker publishing to BullMQ with idempotent job ids; idempotency-key table                                                             |
 | PLAT-009 | Done: two `DEMO` organizations, one user per role; idempotent; refuses production                                                                                                                                                                                                                  |
@@ -318,6 +318,20 @@ Delivered on branch `claude/tender-cori-lu153g` in three slices (2A auth and ten
 | NUM-01 | §8.2           | `document_sequences` + per-org prefixes (CFG-001)                                                                                                                                               |
 
 **Exit:** CRM-001/002/004 done to the Definition of Done. CRM-003 is partially done, and the remaining tabs are tracked against EPIC-05 to EPIC-10.
+
+### 7.3 Sprint 3 delivery record
+
+Delivered in three slices: 3A CRM backend, 3B CRM screens, 3C numbering, branding and shared UI. Automated tests: 244 unit/integration (domain 23, contracts 9, database 35, worker 6, API 171) and 24 Playwright E2E, with axe checks on every new screen.
+
+| Ticket | Outcome and deviations                                                                                                                                                                                                                                                                                      |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| UI-01  | Done. Toasts (polite live region; errors stay until dismissed) and an accessible confirm dialog (native `<dialog>`, focus returns to the opener) replace every `window.confirm`. Permission-aware **New** menu in the top bar. The responsive table fallback lands with the first wide table that needs it. |
+| UI-02  | Done. Logo upload through a presigned PUT bound to content type and length; the API then checks size and **file signature** (PNG/JPEG/WebP; SVG refused). Document preview on the settings page. **Deviation:** local S3 is SeaweedFS, not MinIO (MinIO no longer publishes a community image).             |
+| CRM-01 | Done. Duplicate warning on email/phone digits with a required, audited override reason.                                                                                                                                                                                                                     |
+| CRM-02 | Done. Contacts with one primary; service locations with access instructions, time zone and active flag.                                                                                                                                                                                                     |
+| CRM-03 | Done. Trigram search, filters, sort, keyset pagination; CSV export needs `data.export`, neutralises formula injection and is audited.                                                                                                                                                                       |
+| CRM-04 | Partial as planned: profile with activity timeline and notes; related-record tabs show empty states until their epics land.                                                                                                                                                                                 |
+| NUM-01 | Done. `document_sequences` (migration 0008) per organization and type; numbers are allocated by a row-locked increment inside the document's transaction, so a rollback returns the number and concurrent allocations never collide. Prefixes are edited on the settings page.                              |
 
 Sprints 4–14 follow PRD §18.1 phases. They are mapped per requirement in the [traceability matrix](02-requirements-traceability.md).
 

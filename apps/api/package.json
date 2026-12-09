@@ -13,6 +13,8 @@
     "seed": "node --env-file-if-exists=.env dist/scripts/seed.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1188.0",
+    "@aws-sdk/s3-request-presigner": "^3.1188.0",
     "@fsm/contracts": "workspace:*",
     "@fsm/database": "workspace:*",
     "@fsm/domain": "workspace:*",
@@ -32,13 +34,13 @@
   },
   "devDependencies": {
     "@nestjs/testing": "12.6.3",
-    "pg": "8.23.1",
-    "@types/pg": "8.23.1",
     "@swc/core": "1.16.30",
     "@types/express": "5.0.6",
     "@types/node": "22.20.7",
+    "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
     "concurrently": "10.1.0",
+    "pg": "8.23.1",
     "supertest": "7.3.2",
     "typescript": "6.0.3",
     "unplugin-swc": "2.0.0",

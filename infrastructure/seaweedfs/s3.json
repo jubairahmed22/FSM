@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "fsm-local",
+      "credentials": [
+        { "accessKey": "fsm-local-access", "secretKey": "fsm-local-secret-not-for-production" }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

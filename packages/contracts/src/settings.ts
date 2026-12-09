@@ -50,6 +50,23 @@ export const PostalAddressSchema = z
   })
   .meta({ id: 'PostalAddress' });
 
+/** Letters, digits and hyphens, starting with a letter or digit, e.g. "INV-" (CFG-001). */
+const DocumentPrefixSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,11}$/, 'Up to 12 letters, digits or hyphens');
+
+export const DOCUMENT_TYPES = ['request', 'quote', 'job', 'invoice'] as const;
+
+export const DocumentPrefixesSchema = z
+  .object({
+    request: DocumentPrefixSchema,
+    quote: DocumentPrefixSchema,
+    job: DocumentPrefixSchema,
+    invoice: DocumentPrefixSchema,
+  })
+  .meta({ id: 'DocumentPrefixes' });
+
 const SettingsFields = {
   organization: CreateOrganizationSchema.omit({ slug: true }),
   businessHours: BusinessHoursSchema,
@@ -62,12 +79,24 @@ const SettingsFields = {
   dateFormat: z.enum(['locale', 'dmy', 'mdy', 'ymd']),
   timeFormat: z.enum(['locale', '12h', '24h']),
   defaultVisitMinutes: z.int().min(5).max(1440),
+  /** Changing a prefix affects new documents only; numbering continues from the current value. */
+  documentPrefixes: DocumentPrefixesSchema,
+  documentFooter: optionalText(1000),
 };
 
 export const BusinessSettingsSchema = z
   .object({
     ...SettingsFields,
     organization: SettingsFields.organization.extend({ slug: z.string() }),
+    /** What the next document of each type will be numbered, e.g. "INV-0042". */
+    nextDocumentNumbers: z.object({
+      request: z.string(),
+      quote: z.string(),
+      job: z.string(),
+      invoice: z.string(),
+    }),
+    /** Short-lived URL of the current logo, or null. Changed through the logo routes. */
+    logoUrl: z.string().nullable(),
     /** Increments on every save; send it back to detect concurrent edits. */
     version: z.int(),
     updatedAt: z.iso.datetime({ offset: true }),
@@ -77,6 +106,38 @@ export const BusinessSettingsSchema = z
 export const UpdateBusinessSettingsSchema = z
   .object({ ...SettingsFields, version: z.int().min(1) })
   .meta({ id: 'UpdateBusinessSettings' });
+
+export const LOGO_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+export const LogoUploadRequestSchema = z
+  .object({
+    // SVG is excluded: it can carry script and is rendered inside documents and emails.
+    contentType: z.enum(LOGO_CONTENT_TYPES),
+    sizeBytes: z
+      .int()
+      .min(1)
+      .max(LOGO_MAX_BYTES, `Logos can be up to ${LOGO_MAX_BYTES / 1024 / 1024} MB`),
+  })
+  .meta({ id: 'LogoUploadRequest' });
+
+export const PresignedUploadSchema = z
+  .object({
+    /** PUT the file here with exactly these headers. */
+    uploadUrl: z.string(),
+    method: z.literal('PUT'),
+    headers: z.record(z.string(), z.string()),
+    /** Pass back to confirm the upload. */
+    uploadKey: z.string(),
+    expiresAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: 'PresignedUpload' });
+
+export const ConfirmLogoSchema = z
+  .object({ uploadKey: z.string().min(1).max(300) })
+  .meta({ id: 'ConfirmLogo' });
+
+export const LogoSchema = z.object({ logoUrl: z.string() }).meta({ id: 'Logo' });
 
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 export type UpdateBusinessSettingsInput = z.output<typeof UpdateBusinessSettingsSchema>;
@@ -102,5 +163,34 @@ export const settingsRoutes = {
     request: { body: UpdateBusinessSettingsSchema },
     responses: { 200: BusinessSettingsSchema },
     errors: [409],
+  }),
+  presignLogo: defineRoute({
+    operationId: 'presignLogoUpload',
+    method: 'post',
+    path: '/settings/branding/logo/upload-url',
+    summary: 'Presigned URL for uploading a logo (PNG, JPEG or WebP, up to 2 MB) (ORG-004)',
+    tags: ['Settings'],
+    access: { kind: 'organization', permission: 'organization.settings.manage' },
+    request: { body: LogoUploadRequestSchema },
+    responses: { 201: PresignedUploadSchema },
+  }),
+  confirmLogo: defineRoute({
+    operationId: 'setLogo',
+    method: 'put',
+    path: '/settings/branding/logo',
+    summary: 'Use an uploaded file as the logo after checking its size, type and content',
+    tags: ['Settings'],
+    access: { kind: 'organization', permission: 'organization.settings.manage' },
+    request: { body: ConfirmLogoSchema },
+    responses: { 200: LogoSchema },
+  }),
+  removeLogo: defineRoute({
+    operationId: 'removeLogo',
+    method: 'delete',
+    path: '/settings/branding/logo',
+    summary: 'Remove the logo; issued documents keep their own copy',
+    tags: ['Settings'],
+    access: { kind: 'organization', permission: 'organization.settings.manage' },
+    responses: { 204: null },
   }),
 } as const;

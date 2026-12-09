@@ -57,6 +57,20 @@
       "when": 1796851058656,
       "tag": "0007_crm",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796851765071,
+      "tag": "0008_document_sequences",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796851955260,
+      "tag": "0009_branding",
+      "breakpoints": true
     }
   ]
 }

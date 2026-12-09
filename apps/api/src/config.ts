@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 // Development-only secret; production must set AUTH_SECRET from the secrets manager.
 const DEV_AUTH_SECRET = 'fsm-local-development-secret-not-for-production';
+// Matches infrastructure/seaweedfs/s3.json; development and test only.
+const LOCAL_STORAGE = {
+  endpoint: 'http://localhost:8333',
+  accessKeyId: 'fsm-local-access',
+  secretAccessKey: 'fsm-local-secret-not-for-production',
+};
 const LOCAL_DATABASE_URL = 'postgres://fsm_app:fsm_app_dev@localhost:5432/fsm';
 
 const EnvSchema = z
@@ -20,6 +26,15 @@ const EnvSchema = z
     /** Public origin users reach the app on; the web app proxies /api/* here (ADR-0003). */
     PUBLIC_URL: z.url().optional(),
     AUTH_RATE_LIMIT_ENABLED: z.stringbool().optional(),
+    /** S3-compatible object storage the API talks to (local: SeaweedFS from Compose). */
+    STORAGE_ENDPOINT: z.url().optional(),
+    /** Endpoint browsers use for presigned URLs, if different from STORAGE_ENDPOINT. */
+    STORAGE_PUBLIC_ENDPOINT: z.url().optional(),
+    STORAGE_REGION: z.string().default('us-east-1'),
+    STORAGE_BUCKET: z.string().min(3).default('fsm-local'),
+    STORAGE_ACCESS_KEY: z.string().min(1).optional(),
+    STORAGE_SECRET_KEY: z.string().min(1).optional(),
+    STORAGE_FORCE_PATH_STYLE: z.stringbool().default(true),
   })
   .transform((env, ctx) => {
     const databaseUrl =
@@ -34,7 +49,26 @@ const EnvSchema = z
       ctx.addIssue({ code: 'custom', path: ['AUTH_SECRET'], message: 'Required in production' });
       return z.NEVER;
     }
+    const production = env.NODE_ENV === 'production';
+    for (const key of ['STORAGE_ENDPOINT', 'STORAGE_ACCESS_KEY', 'STORAGE_SECRET_KEY'] as const) {
+      if (production && !env[key]) {
+        ctx.addIssue({ code: 'custom', path: [key], message: 'Required in production' });
+        return z.NEVER;
+      }
+    }
+    const storageEndpoint = env.STORAGE_ENDPOINT ?? LOCAL_STORAGE.endpoint;
     return {
+      storage: {
+        endpoint: storageEndpoint,
+        publicEndpoint: env.STORAGE_PUBLIC_ENDPOINT ?? storageEndpoint,
+        region: env.STORAGE_REGION,
+        bucket: env.STORAGE_BUCKET,
+        accessKeyId: env.STORAGE_ACCESS_KEY ?? LOCAL_STORAGE.accessKeyId,
+        secretAccessKey: env.STORAGE_SECRET_KEY ?? LOCAL_STORAGE.secretAccessKey,
+        forcePathStyle: env.STORAGE_FORCE_PATH_STYLE,
+        /** Local stores start empty; create the bucket on boot outside production. */
+        createBucket: !production,
+      },
       nodeEnv: env.NODE_ENV,
       authSecret,
       publicUrl: env.PUBLIC_URL ?? env.WEB_ORIGIN,

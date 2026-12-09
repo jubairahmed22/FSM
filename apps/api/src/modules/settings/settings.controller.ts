@@ -1,12 +1,17 @@
 import { Controller, Inject } from '@nestjs/common';
 import {
+  LOGO_MAX_BYTES,
   settingsRoutes,
   type BusinessSettings,
   type UpdateBusinessSettingsInput,
 } from '@fsm/contracts';
 import {
   and,
+  DOCUMENT_TYPES,
+  documentSequences,
   eq,
+  formatDocumentNumber,
+  newId,
   organizationSettings,
   organizations,
   recordAuditEvent,
@@ -21,14 +26,23 @@ import { Input } from '../../common/contract.interceptor.js';
 import { Tenant, type TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
+import { ObjectStorage, STORAGE } from '../../storage/storage.js';
+import { isOwnUploadKey, sniffImageType, uploadPrefix } from './branding-rules.js';
+
+type Settings = Omit<BusinessSettings, 'logoUrl'> & { logoKey: string | null };
 
 @Controller()
 export class SettingsController {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: DatabaseHandle,
+    @Inject(STORAGE) private readonly storage: ObjectStorage,
+  ) {}
 
   @Contract(settingsRoutes.getBusiness)
-  getBusiness(@Tenant() tenant: TenantContext): Promise<BusinessSettings> {
-    return withTenant(this.database.db, tenant, (tx) => load(tx, tenant.organizationId));
+  async getBusiness(@Tenant() tenant: TenantContext): Promise<BusinessSettings> {
+    return this.present(
+      await withTenant(this.database.db, tenant, (tx) => load(tx, tenant.organizationId)),
+    );
   }
 
   /**
@@ -36,11 +50,11 @@ export class SettingsController {
    * values; issued documents keep their own snapshots (EPIC-06/10).
    */
   @Contract(settingsRoutes.updateBusiness)
-  updateBusiness(
+  async updateBusiness(
     @Tenant() tenant: TenantContext,
     @Input('body') body: UpdateBusinessSettingsInput,
   ): Promise<BusinessSettings> {
-    return withTenant(this.database.db, tenant, async (tx) => {
+    const saved = await withTenant(this.database.db, tenant, async (tx) => {
       const before = await load(tx, tenant.organizationId, true);
       if (before.version !== body.version) {
         throw new ApiError(
@@ -49,7 +63,18 @@ export class SettingsController {
           'Someone else saved these settings while you were editing. Reload to see their changes.',
         );
       }
-      const { organization, version: _version, ...settings } = body;
+      const { organization, documentPrefixes, version: _version, ...settings } = body;
+      for (const documentType of DOCUMENT_TYPES) {
+        await tx
+          .update(documentSequences)
+          .set({ prefix: documentPrefixes[documentType] })
+          .where(
+            and(
+              eq(documentSequences.organizationId, tenant.organizationId),
+              eq(documentSequences.documentType, documentType),
+            ),
+          );
+      }
       await tx
         .update(organizations)
         .set(organization)
@@ -79,10 +104,108 @@ export class SettingsController {
       }
       return after;
     });
+    return this.present(saved);
+  }
+
+  /** ORG-004: step 1 of a logo change. The browser uploads straight to storage. */
+  @Contract(settingsRoutes.presignLogo)
+  async presignLogo(
+    @Tenant() tenant: TenantContext,
+    @Input('body') body: { contentType: string; sizeBytes: number },
+  ) {
+    const uploadKey = `${uploadPrefix(tenant.organizationId)}${newId()}`;
+    const expiresIn = 300;
+    const uploadUrl = await this.storage.presignUpload(
+      uploadKey,
+      body.contentType,
+      body.sizeBytes,
+      expiresIn,
+    );
+    return {
+      uploadUrl,
+      method: 'PUT' as const,
+      headers: { 'Content-Type': body.contentType },
+      uploadKey,
+      expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(),
+    };
+  }
+
+  /** ORG-004: step 2. Checks what actually arrived before it can appear on documents. */
+  @Contract(settingsRoutes.confirmLogo)
+  async confirmLogo(
+    @Tenant() tenant: TenantContext,
+    @Input('body') body: { uploadKey: string },
+  ): Promise<{ logoUrl: string }> {
+    const key = body.uploadKey;
+    if (!isOwnUploadKey(tenant.organizationId, key)) {
+      throw invalidLogo('This upload does not belong to your organization.');
+    }
+    const object = await this.storage.head(key);
+    if (!object) throw invalidLogo('The upload was not found. Try uploading the file again.');
+    if (object.size > LOGO_MAX_BYTES) {
+      await this.storage.delete(key);
+      throw invalidLogo('Logos can be up to 2 MB.');
+    }
+    const sniffed = sniffImageType(await this.storage.readPrefix(key, 16));
+    if (!sniffed || sniffed !== object.contentType) {
+      await this.storage.delete(key);
+      throw invalidLogo('The file is not a PNG, JPEG or WebP image.');
+    }
+
+    const previous = await withTenant(this.database.db, tenant, async (tx) => {
+      const before = await load(tx, tenant.organizationId, true);
+      await tx
+        .update(organizationSettings)
+        .set({ logoKey: key })
+        .where(eq(organizationSettings.organizationId, tenant.organizationId));
+      await recordAuditEvent(tx, {
+        organizationId: tenant.organizationId,
+        actor: { type: 'user', userId: tenant.userId },
+        action: 'organization.logo_updated',
+        entityType: 'organization',
+        entityId: tenant.organizationId,
+        request: currentRequestContext(),
+        metadata: { contentType: sniffed, sizeBytes: object.size },
+      });
+      return before.logoKey;
+    });
+    if (previous && previous !== key) await this.storage.delete(previous).catch(() => undefined);
+    return { logoUrl: await this.storage.presignDownload(key) };
+  }
+
+  @Contract(settingsRoutes.removeLogo)
+  async removeLogo(@Tenant() tenant: TenantContext): Promise<void> {
+    const previous = await withTenant(this.database.db, tenant, async (tx) => {
+      const before = await load(tx, tenant.organizationId, true);
+      if (!before.logoKey) return null;
+      await tx
+        .update(organizationSettings)
+        .set({ logoKey: null })
+        .where(eq(organizationSettings.organizationId, tenant.organizationId));
+      await recordAuditEvent(tx, {
+        organizationId: tenant.organizationId,
+        actor: { type: 'user', userId: tenant.userId },
+        action: 'organization.logo_removed',
+        entityType: 'organization',
+        entityId: tenant.organizationId,
+        request: currentRequestContext(),
+      });
+      return before.logoKey;
+    });
+    if (previous) await this.storage.delete(previous).catch(() => undefined);
+  }
+
+  private async present({ logoKey, ...settings }: Settings): Promise<BusinessSettings> {
+    return {
+      ...settings,
+      logoUrl: logoKey ? await this.storage.presignDownload(logoKey) : null,
+    };
   }
 }
 
-async function load(tx: Transaction, organizationId: string, forUpdate = false) {
+const invalidLogo = (detail: string) => new ApiError(422, 'invalid_logo', detail);
+
+async function load(tx: Transaction, organizationId: string, forUpdate = false): Promise<Settings> {
   const query = tx
     .select({ organization: organizations, settings: organizationSettings })
     .from(organizationSettings)
@@ -91,6 +214,16 @@ async function load(tx: Transaction, organizationId: string, forUpdate = false) 
   const [row] = await (forUpdate ? query.for('update', { of: organizationSettings }) : query);
   if (!row) throw new ApiError(404, 'settings_not_found', 'Settings not found.');
   const { organization: o, settings: s } = row;
+  const sequences = await tx
+    .select()
+    .from(documentSequences)
+    .where(eq(documentSequences.organizationId, organizationId));
+  const prefixes = {} as BusinessSettings['documentPrefixes'];
+  const next = {} as BusinessSettings['nextDocumentNumbers'];
+  for (const seq of sequences) {
+    prefixes[seq.documentType] = seq.prefix;
+    next[seq.documentType] = formatDocumentNumber(seq.prefix, seq.nextValue, seq.padding);
+  }
   return {
     organization: {
       name: o.name,
@@ -111,21 +244,31 @@ async function load(tx: Transaction, organizationId: string, forUpdate = false) 
     dateFormat: s.dateFormat,
     timeFormat: s.timeFormat,
     defaultVisitMinutes: s.defaultVisitMinutes,
+    documentPrefixes: prefixes,
+    documentFooter: s.documentFooter ?? null,
+    nextDocumentNumbers: next,
+    logoKey: s.logoKey ?? null,
     version: s.version,
     updatedAt: s.updatedAt.toISOString(),
-  } satisfies BusinessSettings;
+  };
 }
 
+const UNAUDITED = new Set([
+  'organization',
+  'version',
+  'updatedAt',
+  'nextDocumentNumbers',
+  'logoKey',
+]);
+
 /** Names of changed settings, e.g. ["organization.timezone", "businessHours"]. Values are not copied. */
-function changedFields(before: BusinessSettings, after: BusinessSettings): string[] {
+function changedFields(before: Settings, after: Settings): string[] {
   const changed: string[] = [];
-  for (const key of Object.keys(
-    before.organization,
-  ) as (keyof BusinessSettings['organization'])[]) {
+  for (const key of Object.keys(before.organization) as (keyof Settings['organization'])[]) {
     if (before.organization[key] !== after.organization[key]) changed.push(`organization.${key}`);
   }
-  for (const key of Object.keys(before) as (keyof BusinessSettings)[]) {
-    if (key === 'organization' || key === 'version' || key === 'updatedAt') continue;
+  for (const key of Object.keys(before) as (keyof Settings)[]) {
+    if (UNAUDITED.has(key)) continue;
     if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) changed.push(key);
   }
   return changed;

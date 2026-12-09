@@ -4,6 +4,7 @@ import { AccessGuard } from './common/access.guard.js';
 import { ContractInterceptor } from './common/contract.interceptor.js';
 import { APP_CONFIG, type AppConfig } from './config.js';
 import { DatabaseModule } from './database/database.module.js';
+import { StorageModule } from './storage/storage.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
@@ -22,6 +23,7 @@ export class AppModule {
       imports: [
         DiscoveryModule,
         DatabaseModule,
+        StorageModule,
         IdentityModule,
         OrganizationsModule,
         TeamModule,

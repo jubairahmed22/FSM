@@ -28,5 +28,17 @@ services:
     # Catches all outgoing email locally: SMTP on 1025, inbox UI on http://localhost:8025.
     image: axllent/mailpit:v1.27
     ports: ['1025:1025', '8025:8025']
+  storage:
+    # S3-compatible object storage for uploads (logos, attachments): API on http://localhost:8333.
+    # The first start takes ~20 s while it elects a leader. Credentials: seaweedfs/s3.json.
+    image: chrislusf/seaweedfs:3.97
+    command: >-
+      server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+      -master.volumeSizeLimitMB=64 -volume.max=8
+    ports: ['8333:8333']
+    volumes:
+      - storagedata:/data
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
 volumes:
   pgdata:
+  storagedata:

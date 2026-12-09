@@ -217,6 +217,10 @@ export const organizationSettings = pgTable(
       .notNull()
       .default('locale'),
     defaultVisitMinutes: integer().notNull().default(60),
+    /** Printed at the bottom of quotes and invoices (ORG-004); snapshotted when a document is issued. */
+    documentFooter: text(),
+    /** Object-storage key of the current logo (ORG-004), under organizations/<id>/. */
+    logoKey: text(),
     version: integer().notNull().default(1),
     ...timestamps(),
   },
@@ -232,6 +236,14 @@ export const organizationSettings = pgTable(
     check(
       'organization_settings_time_format_check',
       sql`${t.timeFormat} in ('locale', '12h', '24h')`,
+    ),
+    check(
+      'organization_settings_footer_length_check',
+      sql`char_length(${t.documentFooter}) <= 1000`,
+    ),
+    check(
+      'organization_settings_logo_key_check',
+      sql`${t.logoKey} like 'organizations/' || ${t.organizationId}::text || '/%'`,
     ),
     check(
       'organization_settings_visit_minutes_check',

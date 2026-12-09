@@ -18,7 +18,7 @@ pnpm install
 pnpm db:up
 ```
 
-`db:up` starts PostgreSQL 18, Valkey and Mailpit from `infrastructure/docker-compose.yml`. On its first start, Postgres creates the `fsm` database and three development roles:
+`db:up` starts PostgreSQL 18, Valkey, Mailpit and SeaweedFS (S3-compatible storage) from `infrastructure/docker-compose.yml`. On its first start, Postgres creates the `fsm` database and three development roles:
 
 | Role           | Used by           | Can                                                |
 | -------------- | ----------------- | -------------------------------------------------- |
@@ -57,10 +57,13 @@ pnpm dev
 | API docs | http://localhost:4000/api/docs                          |
 | Worker   | No HTTP port; logs to the terminal                      |
 | Mailpit  | http://localhost:8025 (every email the worker sends)    |
+| Storage  | http://localhost:8333 (S3 API; bucket `fsm-local`)      |
 
 Each app reads an optional `.env` file; see the `.env.example` next to it. The defaults already point at the Compose stack.
 
-The browser only talks to the web origin: Next.js proxies `/api/*` to the API, so the session cookie (`fsm.session_token`) is first-party. Outside development, set `AUTH_SECRET` (32+ random characters) and `PUBLIC_URL` on the API; the API will not start in production without it.
+The browser only talks to the web origin: Next.js proxies `/api/*` to the API, so the session cookie (`fsm.session_token`) is first-party. Uploads go straight from the browser to storage through presigned URLs; in development the API creates the `fsm-local` bucket and its CORS rule on start (storage takes about 20 seconds to become ready on first start). In production, provision the bucket with a CORS rule allowing `GET` and `PUT` with `content-type` from the web origin, and set `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY` and `STORAGE_SECRET_KEY` (and `STORAGE_PUBLIC_ENDPOINT` if browsers reach storage on a different host). Add a lifecycle rule expiring `organizations/*/uploads/` objects that were never confirmed.
+
+Outside development, set `AUTH_SECRET` (32+ random characters) and `PUBLIC_URL` on the API; the API will not start in production without it.
 
 ## Checks
 

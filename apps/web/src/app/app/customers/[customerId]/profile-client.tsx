@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import type { CustomerContact, ServiceLocation } from '@fsm/contracts';
+import { useFeedback } from '@/components/feedback';
 import { Field, FormAlert, PrimaryButton, TextInput } from '@/components/form';
 import { fieldErrors, sendJson } from '@/lib/client-api';
 
@@ -39,18 +40,22 @@ export function ArchiveButton({
   archived: boolean;
 }) {
   const { busy, error, run } = useAction();
+  const { confirm } = useFeedback();
   return (
     <div>
       <button
         type="button"
         disabled={busy}
         className={`${secondary} h-10 px-4 ${archived ? '' : 'text-danger'}`}
-        onClick={() => {
+        onClick={async () => {
           if (
             !archived &&
-            !window.confirm(
-              'Archive this customer? Their history is kept and you can restore them.',
-            )
+            !(await confirm({
+              title: 'Archive this customer?',
+              body: 'Their history is kept and you can restore them at any time.',
+              confirmLabel: 'Archive',
+              destructive: true,
+            }))
           )
             return;
           void run(
@@ -81,6 +86,7 @@ export function ContactActions({
   contact: CustomerContact;
 }) {
   const { busy, error, run } = useAction();
+  const { confirm } = useFeedback();
   const base = `/api/v1/customers/${customerId}/contacts/${contact.id}`;
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -98,8 +104,14 @@ export function ContactActions({
         type="button"
         disabled={busy}
         className={`${secondary} text-danger`}
-        onClick={() => {
-          if (window.confirm(`Remove ${contact.name}?`))
+        onClick={async () => {
+          if (
+            await confirm({
+              title: `Remove ${contact.name}?`,
+              confirmLabel: 'Remove',
+              destructive: true,
+            })
+          )
             void run(base, undefined, { method: 'DELETE', organizationId });
         }}
       >

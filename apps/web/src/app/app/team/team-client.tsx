@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import type { Invitation, Member } from '@fsm/contracts';
+import { useFeedback } from '@/components/feedback';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
 import { fieldErrors, sendJson } from '@/lib/client-api';
 
@@ -82,11 +83,20 @@ export function InvitationActions({
   invitation: Invitation;
 }) {
   const router = useRouter();
+  const { confirm } = useFeedback();
   const [busy, setBusy] = useState<'resend' | 'revoke' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   async function act(action: 'resend' | 'revoke') {
-    if (action === 'revoke' && !window.confirm(`Revoke the invitation to ${invitation.email}?`))
+    if (
+      action === 'revoke' &&
+      !(await confirm({
+        title: 'Revoke invitation?',
+        body: `The link sent to ${invitation.email} will stop working.`,
+        confirmLabel: 'Revoke',
+        destructive: true,
+      }))
+    )
       return;
     setBusy(action);
     const result = await sendJson(
@@ -144,15 +154,19 @@ export function MemberActions({
   roles: { id: string; name: string }[];
 }) {
   const router = useRouter();
+  const { confirm } = useFeedback();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   async function update(change: { roleId?: string; status?: 'active' | 'deactivated' }) {
     if (
       change.status === 'deactivated' &&
-      !window.confirm(
-        `Deactivate ${member.user.name}? They lose access to this organization immediately.`,
-      )
+      !(await confirm({
+        title: `Deactivate ${member.user.name}?`,
+        body: 'They lose access to this organization immediately. You can reactivate them later.',
+        confirmLabel: 'Deactivate',
+        destructive: true,
+      }))
     ) {
       return;
     }

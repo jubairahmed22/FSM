@@ -25,10 +25,14 @@ describe('[ORG-002][CFG-001] business settings', () => {
   const editable = (s: Record<string, unknown>) => {
     const {
       updatedAt: _u,
+      nextDocumentNumbers: _n,
+      logoUrl: _l,
       organization,
       ...rest
     } = s as {
       updatedAt: string;
+      nextDocumentNumbers: unknown;
+      logoUrl: unknown;
       organization: Record<string, unknown>;
     };
     const { slug: _s, ...org } = organization;
@@ -176,5 +180,163 @@ describe('[ORG-002][CFG-001] business settings', () => {
       .send(editable(current.body))
       .expect(403);
     expect(denied.body.code).toBe('forbidden');
+  });
+
+  it('[CFG-001] document prefixes and footer apply to new numbers', async () => {
+    const owner = await ownerWithOrg();
+    const current = await owner.agent
+      .get('/api/v1/settings/business')
+      .set('X-Organization-Id', owner.organizationId)
+      .expect(200);
+    expect(current.body.documentPrefixes).toEqual({
+      request: 'REQ-',
+      quote: 'Q-',
+      job: 'J-',
+      invoice: 'INV-',
+    });
+    expect(current.body.nextDocumentNumbers.invoice).toBe('INV-0001');
+
+    const body = editable(current.body) as Record<string, unknown>;
+    const saved = await owner.agent
+      .put('/api/v1/settings/business')
+      .set('X-Organization-Id', owner.organizationId)
+      .send({
+        ...body,
+        documentPrefixes: { request: 'R', quote: 'EST-', job: 'WO-', invoice: 'ACME-INV-' },
+        documentFooter: 'Thank you for your business. Bank: 00-00-00 12345678',
+      })
+      .expect(200);
+    expect(saved.body.nextDocumentNumbers).toMatchObject({
+      invoice: 'ACME-INV-0001',
+      quote: 'EST-0001',
+    });
+    expect(saved.body.documentFooter).toContain('Thank you');
+
+    const bad = await owner.agent
+      .put('/api/v1/settings/business')
+      .set('X-Organization-Id', owner.organizationId)
+      .send({
+        ...editable(saved.body),
+        documentPrefixes: { ...saved.body.documentPrefixes, invoice: 'INV 2026/' },
+      })
+      .expect(422);
+    expect(bad.body.errors[0].path).toBe('body.documentPrefixes.invoice');
+  });
+
+  describe('[ORG-004] logo upload', () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+
+    async function upload(
+      owner: Awaited<ReturnType<typeof ownerWithOrg>>,
+      bytes: Buffer,
+      contentType: string,
+    ) {
+      const presign = await owner.agent
+        .post('/api/v1/settings/branding/logo/upload-url')
+        .set('X-Organization-Id', owner.organizationId)
+        .send({ contentType, sizeBytes: bytes.length })
+        .expect(201);
+      const put = await fetch(presign.body.uploadUrl, {
+        method: 'PUT',
+        headers: presign.body.headers,
+        body: bytes,
+      });
+      expect(put.status).toBe(200);
+      return presign.body.uploadKey as string;
+    }
+
+    it('uploads, confirms, serves and removes a logo', async () => {
+      const owner = await ownerWithOrg();
+      const key = await upload(owner, png, 'image/png');
+      const confirmed = await owner.agent
+        .put('/api/v1/settings/branding/logo')
+        .set('X-Organization-Id', owner.organizationId)
+        .send({ uploadKey: key })
+        .expect(200);
+      const image = await fetch(confirmed.body.logoUrl);
+      expect(image.status).toBe(200);
+      expect(Buffer.from(await image.arrayBuffer()).equals(png)).toBe(true);
+
+      const settings = await owner.agent
+        .get('/api/v1/settings/business')
+        .set('X-Organization-Id', owner.organizationId)
+        .expect(200);
+      expect(settings.body.logoUrl).toContain(key);
+
+      await owner.agent
+        .delete('/api/v1/settings/branding/logo')
+        .set('X-Organization-Id', owner.organizationId)
+        .expect(204);
+      const after = await owner.agent
+        .get('/api/v1/settings/business')
+        .set('X-Organization-Id', owner.organizationId)
+        .expect(200);
+      expect(after.body.logoUrl).toBeNull();
+      const audit = await sql.query(
+        `select action from audit_events where organization_id = $1 and action like 'organization.logo%' order by id`,
+        [owner.organizationId],
+      );
+      expect(audit.rows.map((r) => r.action)).toEqual([
+        'organization.logo_updated',
+        'organization.logo_removed',
+      ]);
+    });
+
+    it('rejects SVG, oversize files and content that is not the declared image', async () => {
+      const owner = await ownerWithOrg();
+      const presign = (body: object) =>
+        owner.agent
+          .post('/api/v1/settings/branding/logo/upload-url')
+          .set('X-Organization-Id', owner.organizationId)
+          .send(body);
+      expect((await presign({ contentType: 'image/svg+xml', sizeBytes: 100 })).status).toBe(422);
+      expect((await presign({ contentType: 'image/png', sizeBytes: 3 * 1024 * 1024 })).status).toBe(
+        422,
+      );
+
+      const fake = Buffer.from('<html><script>alert(1)</script></html>');
+      const key = await upload(owner, fake, 'image/png');
+      const res = await owner.agent
+        .put('/api/v1/settings/branding/logo')
+        .set('X-Organization-Id', owner.organizationId)
+        .send({ uploadKey: key })
+        .expect(422);
+      expect(res.body.code).toBe('invalid_logo');
+    });
+
+    it('cannot claim another organization’s upload, and technicians cannot upload', async () => {
+      const a = await ownerWithOrg();
+      const b = await ownerWithOrg();
+      const key = await upload(a, png, 'image/png');
+      await b.agent
+        .put('/api/v1/settings/branding/logo')
+        .set('X-Organization-Id', b.organizationId)
+        .send({ uploadKey: key })
+        .expect(422);
+      const tech = await a.addMember('technician');
+      await tech.agent
+        .post('/api/v1/settings/branding/logo/upload-url')
+        .set('X-Organization-Id', a.organizationId)
+        .send({ contentType: 'image/png', sizeBytes: 10 })
+        .expect(403);
+    });
+
+    it('a presigned URL only accepts the declared length', async () => {
+      const owner = await ownerWithOrg();
+      const presign = await owner.agent
+        .post('/api/v1/settings/branding/logo/upload-url')
+        .set('X-Organization-Id', owner.organizationId)
+        .send({ contentType: 'image/png', sizeBytes: png.length })
+        .expect(201);
+      const put = await fetch(presign.body.uploadUrl, {
+        method: 'PUT',
+        headers: presign.body.headers,
+        body: Buffer.concat([png, Buffer.alloc(1024)]),
+      });
+      expect(put.status).toBeGreaterThanOrEqual(400);
+    });
   });
 });

@@ -4,11 +4,20 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState, type FormEvent } from 'react';
 import type { BusinessSettings } from '@fsm/contracts';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
+import { useFeedback } from '@/components/feedback';
 import { fieldErrors, sendJson } from '@/lib/client-api';
+import { DocumentPreview, LogoUploader } from './branding';
+
+const DOCUMENT_LABELS = {
+  request: 'Requests',
+  quote: 'Quotes',
+  job: 'Jobs',
+  invoice: 'Invoices',
+} as const;
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-type Draft = Omit<BusinessSettings, 'updatedAt'>;
+type Draft = Omit<BusinessSettings, 'updatedAt' | 'logoUrl' | 'nextDocumentNumbers'>;
 type SaveState =
   | { kind: 'idle' }
   | { kind: 'saving' }
@@ -63,10 +72,16 @@ export function BusinessSettingsForm({
   canManage: boolean;
 }) {
   const router = useRouter();
-  const [draft, setDraft] = useState<Draft>(() => {
-    const { updatedAt: _updatedAt, ...rest } = initial;
-    return rest;
-  });
+  const { toast } = useFeedback();
+  const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
+  const [logoUrl, setLogoUrl] = useState(initial.logoUrl);
+  const [nextNumbers, setNextNumbers] = useState(() => ({
+    numbers: initial.nextDocumentNumbers,
+    prefixes: initial.documentPrefixes,
+  }));
+  /** The saved counter with the prefix being typed, e.g. "ACME-0042". */
+  const nextNumber = (type: keyof typeof DOCUMENT_LABELS) =>
+    `${draft.documentPrefixes[type]}${nextNumbers.numbers[type].slice(nextNumbers.prefixes[type].length)}`;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [state, setState] = useState<SaveState>({ kind: 'idle' });
   const timeZones = useMemo(() => Intl.supportedValuesOf('timeZone'), []);
@@ -104,9 +119,13 @@ export function BusinessSettingsForm({
       { method: 'PUT', organizationId },
     );
     if (result.ok) {
-      const { updatedAt, ...saved } = result.data;
-      setDraft(saved);
-      setState({ kind: 'saved', at: new Date(updatedAt).toLocaleTimeString() });
+      setDraft(toDraft(result.data));
+      setNextNumbers({
+        numbers: result.data.nextDocumentNumbers,
+        prefixes: result.data.documentPrefixes,
+      });
+      setState({ kind: 'saved', at: new Date(result.data.updatedAt).toLocaleTimeString() });
+      toast('Settings saved.');
       router.refresh();
       return;
     }
@@ -453,6 +472,78 @@ export function BusinessSettingsForm({
             <span data-testid="format-preview">{formatPreview(draft)}</span>
           </p>
         </section>
+
+        <section aria-labelledby="documents-heading" className={section}>
+          <div>
+            <h2 id="documents-heading" className="text-title-sm font-semibold">
+              Documents and branding
+            </h2>
+            <p className="text-label text-secondary">
+              Used on new quotes and invoices. Documents already sent keep what they were issued
+              with.
+            </p>
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="grid content-start gap-4">
+              <LogoUploader
+                organizationId={organizationId}
+                logoUrl={logoUrl}
+                onChange={setLogoUrl}
+                disabled={!canManage}
+              />
+              <div className="grid gap-4 sm:grid-cols-2">
+                {(Object.keys(DOCUMENT_LABELS) as (keyof typeof DOCUMENT_LABELS)[]).map((type) => (
+                  <Field
+                    key={type}
+                    id={`prefix-${type}`}
+                    label={`${DOCUMENT_LABELS[type]} prefix`}
+                    hint={`Next: ${nextNumber(type)}`}
+                    error={e(`documentPrefixes.${type}`)}
+                  >
+                    <TextInput
+                      id={`prefix-${type}`}
+                      maxLength={12}
+                      value={draft.documentPrefixes[type]}
+                      onChange={(ev) =>
+                        set('documentPrefixes', {
+                          ...draft.documentPrefixes,
+                          [type]: ev.target.value,
+                        })
+                      }
+                      hint={`Next: ${nextNumber(type)}`}
+                      error={e(`documentPrefixes.${type}`)}
+                    />
+                  </Field>
+                ))}
+              </div>
+              <Field
+                id="documentFooter"
+                label="Document footer"
+                hint="Payment details, terms or a thank-you note. Up to 1,000 characters."
+                error={e('documentFooter')}
+              >
+                <textarea
+                  id="documentFooter"
+                  name="documentFooter"
+                  rows={4}
+                  maxLength={1000}
+                  value={draft.documentFooter ?? ''}
+                  onChange={(ev) => set('documentFooter', ev.target.value)}
+                  aria-invalid={e('documentFooter') ? true : undefined}
+                  aria-describedby={
+                    e('documentFooter') ? 'documentFooter-error' : 'documentFooter-hint'
+                  }
+                  className="rounded-md border border-border-strong bg-surface px-3 py-2 text-body text-primary"
+                />
+              </Field>
+            </div>
+            <DocumentPreview
+              settings={{ ...draft, serviceAddress: address.line1 ? address : null }}
+              logoUrl={logoUrl}
+              invoiceNumber={nextNumber('invoice')}
+            />
+          </div>
+        </section>
       </fieldset>
 
       {canManage ? (
@@ -467,4 +558,9 @@ export function BusinessSettingsForm({
       ) : null}
     </form>
   );
+}
+
+function toDraft(settings: BusinessSettings): Draft {
+  const { updatedAt: _u, logoUrl: _l, nextDocumentNumbers: _n, ...draft } = settings;
+  return draft;
 }

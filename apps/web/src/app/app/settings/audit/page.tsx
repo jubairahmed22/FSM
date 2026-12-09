@@ -10,6 +10,8 @@ export const metadata: Metadata = { title: 'Audit log' };
 const ACTION_LABELS: Record<string, string> = {
   'organization.created': 'Created the organization',
   'organization.settings_updated': 'Changed business settings',
+  'organization.logo_updated': 'Changed the logo',
+  'organization.logo_removed': 'Removed the logo',
   'invitation.created': 'Invited a team member',
   'invitation.resent': 'Resent an invitation',
   'invitation.revoked': 'Revoked an invitation',

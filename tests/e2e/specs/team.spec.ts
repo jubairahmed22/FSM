@@ -68,8 +68,8 @@ test.describe('[ORG-003] team invitations', () => {
     const row = page.getByTestId('invitation-row').filter({ hasText: email });
     await expect(row).toBeVisible();
 
-    page.once('dialog', (dialog) => void dialog.accept());
     await row.getByRole('button', { name: /Revoke/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click();
     await expect(row).toHaveCount(0);
 
     const hash = await invitationLinkFor(email);
@@ -113,8 +113,8 @@ test.describe('[PRD 5.3] team access changes', () => {
         .nth(1),
     ).toHaveText('Dispatcher');
 
-    ownerPage.once('dialog', (dialog) => void dialog.accept());
     await ownerPage.getByRole('button', { name: 'Deactivate Mo Member' }).click();
+    await ownerPage.getByRole('dialog').getByRole('button', { name: 'Deactivate' }).click();
     await expect(ownerPage.getByRole('row', { name: /Mo Member/ })).toContainText('Deactivated');
 
     // The member's next page load no longer has the workspace.
