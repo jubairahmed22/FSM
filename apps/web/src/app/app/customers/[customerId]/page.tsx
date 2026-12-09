@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Building2, MapPin, Pencil, User } from 'lucide-react';
-import type { Customer, TimelineEntry } from '@fsm/contracts';
+import { Building2, ClipboardList, MapPin, Pencil, Plus, User } from 'lucide-react';
+import type { Customer, RequestSummary, TimelineEntry } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { RequestStatusBadge } from '../../requests/status';
 import {
   AddContactForm,
   AddLocationForm,
@@ -19,7 +20,7 @@ export const metadata: Metadata = { title: 'Customer' };
 const TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'activity', label: 'Activity' },
-  { key: 'requests', label: 'Requests', epic: 'EPIC-05' },
+  { key: 'requests', label: 'Requests' },
   { key: 'quotes', label: 'Quotes', epic: 'EPIC-06' },
   { key: 'jobs', label: 'Jobs', epic: 'EPIC-07' },
   { key: 'invoices', label: 'Invoices and payments', epic: 'EPIC-10' },
@@ -38,6 +39,11 @@ const EVENT_LABELS: Record<string, string> = {
   'location.updated': 'Edited a service location',
   'location.deactivated': 'Deactivated a service location',
   'location.reactivated': 'Reactivated a service location',
+  'request.created': 'Logged a request',
+  'request.updated': 'Edited a request',
+  'request.assigned': 'Assigned a request',
+  'request.status_changed': 'Changed a request status',
+  'request.reopened': 'Reopened a request',
 };
 
 export default async function CustomerPage({
@@ -99,6 +105,15 @@ export default async function CustomerPage({
               >
                 <Pencil aria-hidden="true" className="size-4" />
                 Edit
+              </Link>
+            ) : null}
+            {can('request.create') && customer.status === 'active' ? (
+              <Link
+                href={`/app/requests/new?customerId=${customer.id}`}
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface px-4 font-medium hover:bg-surface-muted"
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                New request
               </Link>
             ) : null}
             {can('customer.archive') ? (
@@ -308,6 +323,12 @@ export default async function CustomerPage({
             </ol>
           )}
         </div>
+      ) : tab.key === 'requests' ? (
+        <CustomerRequests
+          organizationId={organization.id}
+          customerId={customer.id}
+          canRead={can('request.read')}
+        />
       ) : (
         <EmptyState
           icon={<MapPin className="size-8" />}
@@ -318,5 +339,48 @@ export default async function CustomerPage({
         </EmptyState>
       )}
     </>
+  );
+}
+
+async function CustomerRequests({
+  organizationId,
+  customerId,
+  canRead,
+}: {
+  organizationId: string;
+  customerId: string;
+  canRead: boolean;
+}) {
+  if (!canRead) {
+    return <p className="text-secondary">You do not have access to requests.</p>;
+  }
+  const { body } = await apiGet<{ data: RequestSummary[] }>(
+    `/requests?customerId=${customerId}&status=all&limit=50`,
+    organizationId,
+  );
+  if (!body)
+    return (
+      <p role="alert" className="text-danger">
+        Requests could not be loaded.
+      </p>
+    );
+  if (body.data.length === 0) {
+    return (
+      <EmptyState icon={<ClipboardList className="size-8" />} title="No requests yet">
+        Requests logged for this customer appear here.
+      </EmptyState>
+    );
+  }
+  return (
+    <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+      {body.data.map((r) => (
+        <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <Link href={`/app/requests/${r.id}`} className="font-medium text-brand hover:underline">
+            {r.number} · {r.title}
+          </Link>
+          <RequestStatusBadge status={r.status} />
+        </li>
+      ))}
+    </ul>
   );
 }

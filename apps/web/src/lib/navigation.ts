@@ -47,7 +47,13 @@ export const OFFICE_NAV: NavGroup[] = [
   {
     label: 'Work',
     items: [
-      { label: 'Requests', href: '/app/requests', icon: ClipboardList, epic: 'EPIC-05' },
+      {
+        label: 'Requests',
+        href: '/app/requests',
+        icon: ClipboardList,
+        epic: 'EPIC-05',
+        available: true,
+      },
       { label: 'Jobs', href: '/app/jobs', icon: Briefcase, epic: 'EPIC-07' },
       { label: 'Schedule', href: '/app/schedule', icon: CalendarDays, epic: 'EPIC-08' },
     ],
@@ -79,7 +85,9 @@ export const OFFICE_NAV: NavGroup[] = [
   },
   {
     label: 'Services',
-    items: [{ label: 'Services', href: '/app/services', icon: Wrench, epic: 'EPIC-05' }],
+    items: [
+      { label: 'Services', href: '/app/services', icon: Wrench, epic: 'EPIC-05', available: true },
+    ],
   },
   {
     label: 'Reports',

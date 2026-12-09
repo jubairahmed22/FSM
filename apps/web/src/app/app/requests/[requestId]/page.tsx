@@ -1,0 +1,122 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { Pencil } from 'lucide-react';
+import type { Request } from '@fsm/contracts';
+import { PageHeader } from '@fsm/design-system';
+import { secondaryButton } from '@/components/ui';
+import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { REQUEST_SOURCE_LABELS, RequestStatusBadge, WINDOW_LABELS } from '../status';
+import { StatusActions } from './status-actions';
+
+export const metadata: Metadata = { title: 'Request' };
+
+export default async function RequestPage({ params }: { params: Promise<{ requestId: string }> }) {
+  const { requestId } = await params;
+  const me = await requireMe(`/app/requests/${requestId}`);
+  const organization = await requireActiveOrganization(me);
+  const { body: r } = await apiGet<Request>(`/requests/${requestId}`, organization.id);
+  if (!r) notFound();
+  const permissions = organization.membership.permissions;
+  const canUpdate = permissions.includes('request.update');
+  const fmt = (iso: string) =>
+    new Intl.DateTimeFormat(organization.locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: organization.timezone,
+    }).format(new Date(iso));
+  const preferred = r.preferredDate
+    ? new Intl.DateTimeFormat(organization.locale, { dateStyle: 'full', timeZone: 'UTC' }).format(
+        new Date(`${r.preferredDate}T00:00:00Z`),
+      )
+    : null;
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className="mb-2 text-label">
+        <Link href="/app/requests" className="text-brand underline">
+          Requests
+        </Link>
+      </nav>
+      <PageHeader
+        title={`${r.number} · ${r.title}`}
+        actions={
+          canUpdate && r.status !== 'converted' ? (
+            <Link href={`/app/requests/${r.id}/edit`} className={secondaryButton}>
+              <Pencil aria-hidden="true" className="size-4" />
+              Edit
+            </Link>
+          ) : null
+        }
+      />
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <span data-testid="request-status">
+          <RequestStatusBadge status={r.status} />
+        </span>
+        <span className="text-label text-secondary">since {fmt(r.statusChangedAt)}</span>
+      </div>
+      {canUpdate ? (
+        <section aria-label="Status actions" className="mb-6">
+          <StatusActions
+            organizationId={organization.id}
+            request={r}
+            canReopen={permissions.includes('request.reopen')}
+          />
+          {r.status === 'qualified' ? (
+            <p className="mt-2 text-label text-secondary">
+              Creating a quote or job from this request arrives with quotes and jobs.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <section
+          aria-labelledby="details-heading"
+          className="rounded-lg border border-border bg-surface p-4"
+        >
+          <h2 id="details-heading" className="mb-2 text-title-sm font-semibold">
+            Details
+          </h2>
+          <p className="whitespace-pre-line text-body">
+            {r.description || <span className="text-secondary">No details yet.</span>}
+          </p>
+          {r.serviceLocation ? (
+            <div className="mt-4 border-t border-border pt-3 text-body">
+              <h3 className="text-label font-medium text-secondary">Service location</h3>
+              <p>{r.serviceLocation.label}</p>
+              {r.serviceLocation.accessInstructions ? (
+                <p className="mt-1 text-label">Access: {r.serviceLocation.accessInstructions}</p>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+        <dl className="grid content-start grid-cols-[8rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
+          <dt className="text-secondary">Customer</dt>
+          <dd>
+            <Link
+              href={`/app/customers/${r.customer.id}`}
+              className="font-medium text-brand underline"
+            >
+              {r.customer.name}
+            </Link>
+          </dd>
+          <dt className="text-secondary">Assigned to</dt>
+          <dd data-testid="request-assignee">{r.assignee?.name ?? 'Unassigned'}</dd>
+          <dt className="text-secondary">Category</dt>
+          <dd>{r.serviceCategory?.name ?? '—'}</dd>
+          <dt className="text-secondary">Preferred</dt>
+          <dd>
+            {preferred ?? 'No date'} · {WINDOW_LABELS[r.preferredWindow]}
+          </dd>
+          <dt className="text-secondary">Source</dt>
+          <dd>{REQUEST_SOURCE_LABELS[r.source]}</dd>
+          <dt className="text-secondary">Received</dt>
+          <dd>
+            {fmt(r.createdAt)}
+            {r.createdBy ? ` by ${r.createdBy.name}` : ''}
+          </dd>
+        </dl>
+      </div>
+    </>
+  );
+}

@@ -20,13 +20,13 @@ Maps every PRD v1.0 requirement to its epic, target sprint, migration and requir
 | CRM-002      | Multiple contacts and service locations             | EPIC-04       | S3     | 0007      | I E     |                                    | Done        |
 | CRM-003      | Customer profile with related history               | EPIC-04       | S3→S10 | 0007      | I E S   | Tabs complete as epics land        | In progress |
 | CRM-004      | Search/filter/sort/paginate/export                  | EPIC-04       | S3     | 0007      | I E S   |                                    | Done        |
-| REQ-001      | Manual request creation, human number               | EPIC-05       | S4     | 0009      | U I E   |                                    | Planned     |
-| REQ-002      | Request status + assignee, validated transitions    | EPIC-05       | S4     | 0009      | U I     | C-5                                | Planned     |
+| REQ-001      | Manual request creation, human number               | EPIC-05       | S4     | 0010      | U I E   |                                    | Done        |
+| REQ-002      | Request status + assignee, validated transitions    | EPIC-05       | S4     | 0010      | U I E   | C-5; dashboard counts with EPIC-12 | Done        |
 | REQ-003      | Convert request → quote / job                       | EPIC-05       | S5/S7  | 0009      | I E     | Quote path S5, job path S7         | Planned     |
-| REQ-004      | Public request form endpoint                        | EPIC-05       | S4     | 0009      | I S R   | C-9                                | Planned     |
-| CAT-001      | Service categories + items                          | EPIC-05       | S4     | 0008      | I E     |                                    | Planned     |
-| CAT-002      | Line item types                                     | EPIC-05       | S4     | 0008      | U       | C-6                                | Planned     |
-| CAT-003      | Unit/qty/price/tax/internal cost, decimal-safe      | EPIC-05       | S4     | 0008      | U I S   | C-11, D-1                          | Planned     |
+| REQ-004      | Public request form endpoint                        | EPIC-05       | S4     | 0011      | I S R   | C-9                                | Planned     |
+| CAT-001      | Service categories + items                          | EPIC-05       | S4     | 0010      | I E     | Use on quotes/jobs in S5/S7        | In progress |
+| CAT-002      | Line item types                                     | EPIC-05       | S4     | 0010      | U I E   | C-6; preview behaviour with S5     | In progress |
+| CAT-003      | Unit/qty/price/tax/internal cost, decimal-safe      | EPIC-05       | S4     | 0010      | U I S   | C-11; tax rates pending D-1        | In progress |
 | QUO-001      | Quote linked to customer/location/request           | EPIC-06       | S5     | 0010      | I E     |                                    | Planned     |
 | QUO-002      | Line editing, server-authoritative totals           | EPIC-06       | S5     | 0010      | U I E   |                                    | Planned     |
 | QUO-003      | Preview, PDF/email, secure link                     | EPIC-06       | S6     | 0010      | I E S   |                                    | Planned     |

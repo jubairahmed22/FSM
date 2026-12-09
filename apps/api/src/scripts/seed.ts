@@ -3,13 +3,18 @@
  * per system role, using the same provisioning code path as production. Idempotent: existing demo
  * organizations are left untouched. Refuses to run in production.
  *
- * Extended as epics land: customers with service locations (Sprint 3); jobs come with EPIC-07.
+ * Extended as epics land: customers with service locations (Sprint 3), a service catalog and
+ * requests (Sprint 4); jobs come with EPIC-07.
  */
 import { hashPassword } from 'better-auth/crypto';
 import {
   accounts,
+  allocateDocumentNumber,
   and,
   branches,
+  catalogItems,
+  requests,
+  serviceCategories,
   createDatabase,
   customers,
   eq,
@@ -233,6 +238,128 @@ async function ensureDemoCustomers(organizationId: string, demo: (typeof DEMO_OR
   });
 }
 
+const DEMO_CATALOG = [
+  {
+    category: 'Repairs',
+    items: [
+      {
+        itemType: 'service',
+        name: 'Diagnostic visit',
+        unit: 'each',
+        unitPrice: '95',
+        internalCost: '40',
+        defaultDurationMinutes: 60,
+      },
+      {
+        itemType: 'service',
+        name: 'Labour',
+        unit: 'hour',
+        unitPrice: '78.5',
+        internalCost: '32',
+        defaultDurationMinutes: 60,
+      },
+      {
+        itemType: 'material',
+        name: 'Compression fitting 15mm',
+        unit: 'each',
+        unitPrice: '3.85',
+        internalCost: '1.2',
+      },
+    ],
+  },
+  {
+    category: 'Maintenance',
+    items: [
+      {
+        itemType: 'service',
+        name: 'Annual service',
+        unit: 'each',
+        unitPrice: '119',
+        internalCost: '45',
+        defaultDurationMinutes: 90,
+      },
+      {
+        itemType: 'fee',
+        name: 'Out-of-hours call-out',
+        unit: 'each',
+        unitPrice: '65',
+        taxTreatment: 'exempt',
+      },
+      { itemType: 'discount', name: 'Service plan discount', unit: 'each', unitPrice: '15' },
+    ],
+  },
+] as const;
+
+const DEMO_REQUESTS = [
+  {
+    title: 'No hot water',
+    description: 'Boiler shows error E119 since this morning.',
+    source: 'phone',
+    preferredWindow: 'morning',
+  },
+  {
+    title: 'Dripping kitchen tap',
+    description: 'Constant drip; customer is home after 2pm.',
+    source: 'email',
+    preferredWindow: 'afternoon',
+  },
+  {
+    title: 'Annual boiler service',
+    description: 'Booked last year; wants the same technician.',
+    source: 'website',
+    preferredWindow: 'any',
+  },
+] as const;
+
+/** Adds a small catalog and a few open requests when the organization has none. */
+async function ensureDemoCatalogAndRequests(organizationId: string, dispatcherEmail: string) {
+  await withTenant(db, { organizationId }, async (tx) => {
+    const [{ count: itemCount }] = (await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(catalogItems)) as [{ count: number }];
+    if (itemCount === 0) {
+      for (const group of DEMO_CATALOG) {
+        const [category] = await tx
+          .insert(serviceCategories)
+          .values({ organizationId, name: group.category })
+          .returning({ id: serviceCategories.id });
+        await tx
+          .insert(catalogItems)
+          .values(
+            group.items.map((item) => ({ organizationId, categoryId: category!.id, ...item })),
+          );
+      }
+      console.log('    + demo service catalog');
+    }
+
+    const [{ count: requestCount }] = (await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(requests)) as [{ count: number }];
+    if (requestCount > 0) return;
+    const demoCustomers = await tx
+      .select({ id: customers.id, branchId: customers.branchId })
+      .from(customers)
+      .orderBy(customers.displayName)
+      .limit(DEMO_REQUESTS.length);
+    const [dispatcher] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, dispatcherEmail));
+    for (const [i, r] of DEMO_REQUESTS.entries()) {
+      const customer = demoCustomers[i % demoCustomers.length]!;
+      await tx.insert(requests).values({
+        organizationId,
+        branchId: customer.branchId,
+        customerId: customer.id,
+        number: await allocateDocumentNumber(tx, organizationId, 'request'),
+        ...r,
+        assigneeUserId: i === 0 ? (dispatcher?.id ?? null) : null,
+      });
+    }
+    console.log(`    + ${DEMO_REQUESTS.length} demo requests`);
+  });
+}
+
 try {
   for (const demo of DEMO_ORGS) {
     const ownerId = await ensureUser(emailFor(demo.key, 'owner'), `DEMO ${demo.key} Owner`);
@@ -249,6 +376,7 @@ try {
       }
       console.log(`= ${demo.organization.displayName} already exists (${existing.id})`);
       await ensureDemoCustomers(existing.id, demo);
+      await ensureDemoCatalogAndRequests(existing.id, emailFor(demo.key, 'dispatcher'));
       continue;
     }
 
@@ -269,6 +397,7 @@ try {
 
     console.log(`+ ${demo.organization.displayName} (${organizationId})`);
     await ensureDemoCustomers(organizationId, demo);
+    await ensureDemoCatalogAndRequests(organizationId, emailFor(demo.key, 'dispatcher'));
     for (const role of SYSTEM_ROLE_KEYS)
       console.log(`    ${role.padEnd(10)} ${emailFor(demo.key, role)}`);
   }

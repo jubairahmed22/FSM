@@ -39,7 +39,7 @@ test.describe('[PLAT-003] office app shell', () => {
     await page.keyboard.press('Enter');
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     const menu = page.getByRole('list', { name: 'Create new' });
-    await expect(menu.getByRole('link', { name: 'Customer' })).toBeFocused();
+    await expect(menu.getByRole('link', { name: 'Request' })).toBeFocused();
     await expect(menu.getByRole('link', { name: 'Invite teammate' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
