@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import type { Invitation } from '@fsm/contracts';
+import type { Invitation, Member } from '@fsm/contracts';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
 import { fieldErrors, sendJson } from '@/lib/client-api';
 
@@ -130,6 +130,81 @@ export function InvitationActions({
         {busy === 'revoke' ? 'Revoking…' : 'Revoke'}
         <span className="sr-only"> invitation to {invitation.email}</span>
       </button>
+    </div>
+  );
+}
+
+export function MemberActions({
+  organizationId,
+  member,
+  roles,
+}: {
+  organizationId: string;
+  member: Member;
+  roles: { id: string; name: string }[];
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function update(change: { roleId?: string; status?: 'active' | 'deactivated' }) {
+    if (
+      change.status === 'deactivated' &&
+      !window.confirm(
+        `Deactivate ${member.user.name}? They lose access to this organization immediately.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    const result = await sendJson<Member>(`/api/v1/members/${member.id}`, change, {
+      method: 'PATCH',
+      organizationId,
+    });
+    setBusy(false);
+    if (!result.ok) setMessage(result.problem.detail ?? 'The change was not saved.');
+    router.refresh();
+  }
+
+  const roleChoices = roles.some((r) => r.id === member.role.id)
+    ? roles
+    : [{ id: member.role.id, name: member.role.name }, ...roles];
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="sr-only" htmlFor={`role-${member.id}`}>
+        Role for {member.user.name}
+      </label>
+      <select
+        id={`role-${member.id}`}
+        value={member.role.id}
+        disabled={busy}
+        onChange={(e) => update({ roleId: e.target.value })}
+        className="h-9 rounded-md border border-border bg-surface px-2 text-label"
+      >
+        {roleChoices.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => update({ status: member.status === 'active' ? 'deactivated' : 'active' })}
+        className={`inline-flex h-9 items-center rounded-md border border-border px-3 text-label font-medium hover:bg-surface-muted disabled:opacity-60 ${
+          member.status === 'active' ? 'text-danger' : ''
+        }`}
+      >
+        {member.status === 'active' ? 'Deactivate' : 'Reactivate'}
+        <span className="sr-only"> {member.user.name}</span>
+      </button>
+      {message ? (
+        <p role="alert" className="w-full text-caption font-medium text-danger">
+          {message}
+        </p>
+      ) : null}
     </div>
   );
 }

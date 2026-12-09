@@ -2,7 +2,7 @@
 
 Multi-tenant, web-first FSM SaaS for small and midsize field-service businesses: requests → quotes → jobs and visits → technician PWA → invoices and payments → reporting.
 
-**Status:** Sprint 1 (platform foundation) delivered. Sprint 2 in progress: sign-up, sign-in, workspace onboarding, row-level tenant isolation, permission checks and email invitations are in; settings, role changes and the audit viewer are next. Getting started: [local setup](docs/runbooks/local-setup.md).
+**Status:** Sprints 1 and 2 delivered: platform foundation, sign-up and sign-in, workspace onboarding, row-level tenant isolation, permission checks, email invitations, team access management, business settings and the audit log. Sprint 3 (app shell and customers) is next. Getting started: [local setup](docs/runbooks/local-setup.md).
 
 ## Documents
 

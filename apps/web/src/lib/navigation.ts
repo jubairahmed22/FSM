@@ -79,7 +79,15 @@ export const OFFICE_NAV: NavGroup[] = [
   },
   {
     label: 'Settings',
-    items: [{ label: 'Settings', href: '/app/settings/business', icon: Settings, epic: 'EPIC-01' }],
+    items: [
+      {
+        label: 'Settings',
+        href: '/app/settings/business',
+        icon: Settings,
+        epic: 'EPIC-01',
+        available: true,
+      },
+    ],
   },
 ];
 

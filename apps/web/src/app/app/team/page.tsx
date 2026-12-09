@@ -3,7 +3,7 @@ import { CircleCheck, CircleMinus, Clock, ShieldAlert } from 'lucide-react';
 import type { Invitation, Member, RoleSummary } from '@fsm/contracts';
 import { EmptyState, PageHeader, StatusBadge } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
-import { InvitationActions, InviteForm } from './team-client';
+import { InvitationActions, InviteForm, MemberActions } from './team-client';
 
 export const metadata: Metadata = { title: 'Team' };
 
@@ -36,6 +36,7 @@ export default async function TeamPage() {
     apiGet<{ data: RoleSummary[] }>('/roles', orgId),
   ]);
   const canInvite = permissions.has('users.invite');
+  const canManage = permissions.has('users.manage');
   // Offer only roles the inviter could grant; the API enforces the same rule.
   const grantableRoles = (roles.body?.data ?? []).filter((r) =>
     r.permissions.every((p) => permissions.has(p)),
@@ -89,6 +90,11 @@ export default async function TeamPage() {
                 <th scope="col" className="px-4 py-2 font-medium">
                   Status
                 </th>
+                {canManage ? (
+                  <th scope="col" className="px-4 py-2 font-medium">
+                    Change access
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -121,6 +127,19 @@ export default async function TeamPage() {
                       {m.status === 'active' ? 'Active' : 'Deactivated'}
                     </StatusBadge>
                   </td>
+                  {canManage ? (
+                    <td className="px-4 py-2">
+                      {m.user.id === me.user.id ? (
+                        <span className="text-label text-secondary">—</span>
+                      ) : (
+                        <MemberActions
+                          organizationId={orgId}
+                          member={m}
+                          roles={grantableRoles.map(({ id, name }) => ({ id, name }))}
+                        />
+                      )}
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

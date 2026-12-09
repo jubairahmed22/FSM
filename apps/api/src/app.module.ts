@@ -7,6 +7,8 @@ import { DatabaseModule } from './database/database.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
+import { AuditModule } from './modules/audit/audit.module.js';
+import { SettingsModule } from './modules/settings/settings.module.js';
 import { TeamModule } from './modules/team/team.module.js';
 
 @Module({})
@@ -16,7 +18,15 @@ export class AppModule {
     return {
       module: AppModule,
       global: true,
-      imports: [DiscoveryModule, DatabaseModule, IdentityModule, OrganizationsModule, TeamModule],
+      imports: [
+        DiscoveryModule,
+        DatabaseModule,
+        IdentityModule,
+        OrganizationsModule,
+        TeamModule,
+        SettingsModule,
+        AuditModule,
+      ],
       controllers: [HealthController, ...extraControllers],
       providers: [
         { provide: APP_CONFIG, useValue: config },

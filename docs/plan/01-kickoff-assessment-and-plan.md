@@ -4,7 +4,7 @@
 | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Source of truth | [`docs/prd/fsm-prd-v1.0.md`](../prd/fsm-prd-v1.0.md) (PRD v1.0, original `.docx` alongside)                                 |
 | Responds to     | PRD Appendix A.4 kickoff prompt: planning deliverables **before** broad feature coding                                      |
-| Status          | **Sprint 1 delivered** — see §7.1 for what shipped and deviations                                                           |
+| Status          | **Sprints 1 and 2 delivered** — see §7.1 and §7.2 for what shipped and deviations                                           |
 | Companion docs  | [Requirements traceability](02-requirements-traceability.md) · [ADR-0001](../adr/0001-modular-monolith-and-api-boundary.md) |
 
 Labels used below: **[ASSUMPTION]** = reversible default taken so work can proceed; **[DECISION NEEDED]** = owner input required; **[VERIFIED]** = checked in this environment on 2026-12-09.
@@ -288,6 +288,22 @@ This is the slice the PRD kickoff names as the first one to build after review.
 | ID-08  | §17.2 #1                | Tenant-escape suite scaffold generated from the route registry; passing for all Sprint 2 routes                                                                                                                |
 
 **Exit:** ORG-001, ORG-002 (settings persistence), ORG-003 and PLAT-006/007/008 meet their acceptance criteria with unit, integration and E2E tests. UI includes loading, empty, error and permission-denied states.
+
+### 7.2 Sprint 2 delivery record
+
+Delivered on branch `claude/tender-cori-lu153g` in three slices (2A auth and tenancy, 2B invitations, 2C settings, team and audit). Automated tests: 158 unit/integration (domain 23, contracts 9, database 28, worker 6, API 92) and 19 Playwright E2E, including axe accessibility checks on every new screen.
+
+| Ticket | Outcome and deviations                                                                                                                                                                                                               |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ID-01  | Done. Better Auth (ADR-0003); the web app proxies `/api/*` so the session cookie is first-party.                                                                                                                                     |
+| ID-02  | Done. Onboarding prefills region defaults from the browser; provisioning also creates default business settings.                                                                                                                     |
+| ID-03  | Done. Implemented as `access: { kind, permission }` on route contracts rather than a `@RequirePermission` decorator, so the OpenAPI document shows each route's permission.                                                          |
+| ID-04  | Done. RLS landed as migration 0004 (not 0005). There is no scoped repository base class: every query runs inside `withTenant`, and RLS fails closed if one does not.                                                                 |
+| ID-05  | Done. Migration 0005. Token in the URL fragment; Mailpit added to Compose; worker sends via SMTP with redelivery dedupe. Inviters cannot grant permissions they lack.                                                                |
+| ID-06  | Done for persistence and the settings screen (migration 0006). Use by scheduling, documents and number formatting lands with those epics (traceability ORG-002/CFG-001). Optimistic concurrency via `version` (409 `edit_conflict`). |
+| ID-07  | Done. `GET /audit-events` with keyset pagination and action/entity filters; viewer under Settings → Audit log.                                                                                                                       |
+| ID-08  | Done. `test/tenant-escape.test.ts` iterates the route registry: anonymous → 401 on every non-public route; foreign or non-existent organization → identical 404 on every organization route.                                         |
+| Extra  | Team page: role change and deactivate/reactivate (`users.manage`) with last-owner and no-self-change guards, audited.                                                                                                                |
 
 ### Sprint 3 — App shell + CRM (EPIC-03 + EPIC-04)
 

@@ -57,7 +57,9 @@ export function Sidebar() {
             <ul>
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const current = pathname === item.href || pathname.startsWith(`${item.href}/`);
+                // A section stays highlighted on its sub-pages, e.g. Settings on /app/settings/audit.
+                const section = item.href.split('/').slice(0, 3).join('/');
+                const current = pathname === section || pathname.startsWith(`${section}/`);
                 const base = 'flex h-9 items-center gap-3 rounded-md px-2 text-label font-medium';
                 if (!item.available) {
                   return (

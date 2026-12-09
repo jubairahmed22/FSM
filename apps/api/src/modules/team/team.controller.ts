@@ -7,17 +7,9 @@ import {
   type InvitationPreview,
   type Member,
   type RoleSummary,
+  type UpdateMemberInput,
 } from '@fsm/contracts';
-import {
-  asc,
-  eq,
-  memberships,
-  rolePermissions,
-  roles,
-  users,
-  withTenant,
-  type DatabaseHandle,
-} from '@fsm/database';
+import { asc, rolePermissions, roles, withTenant, type DatabaseHandle } from '@fsm/database';
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
 import {
@@ -28,44 +20,28 @@ import {
 } from '../../common/request-auth.js';
 import { DATABASE } from '../../database/database.module.js';
 import { InvitationsService } from './invitations.service.js';
+import { MembersService } from './members.service.js';
 
 @Controller()
 export class TeamController {
   constructor(
     @Inject(DATABASE) private readonly database: DatabaseHandle,
     @Inject(InvitationsService) private readonly invitations: InvitationsService,
+    @Inject(MembersService) private readonly members: MembersService,
   ) {}
 
   @Contract(teamRoutes.listMembers)
   async listMembers(@Tenant() tenant: TenantContext): Promise<{ data: Member[] }> {
-    const rows = await withTenant(this.database.db, tenant, (tx) =>
-      tx
-        .select({
-          id: memberships.id,
-          status: memberships.status,
-          joinedAt: memberships.createdAt,
-          userId: users.id,
-          userName: users.name,
-          userEmail: users.email,
-          roleId: roles.id,
-          roleName: roles.name,
-          roleSystemKey: roles.systemKey,
-        })
-        .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
-        .innerJoin(roles, eq(roles.id, memberships.roleId))
-        .where(eq(memberships.organizationId, tenant.organizationId))
-        .orderBy(asc(users.name)),
-    );
-    return {
-      data: rows.map((r) => ({
-        id: r.id,
-        status: r.status,
-        joinedAt: r.joinedAt.toISOString(),
-        user: { id: r.userId, name: r.userName, email: r.userEmail },
-        role: { id: r.roleId, name: r.roleName, systemKey: r.roleSystemKey },
-      })),
-    };
+    return { data: await this.members.list(tenant) };
+  }
+
+  @Contract(teamRoutes.updateMember)
+  updateMember(
+    @Tenant() tenant: TenantContext,
+    @Input('params') params: { membershipId: string },
+    @Input('body') body: UpdateMemberInput,
+  ): Promise<Member> {
+    return this.members.update(tenant, params.membershipId, body);
   }
 
   @Contract(teamRoutes.listRoles)

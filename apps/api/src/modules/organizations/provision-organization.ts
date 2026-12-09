@@ -4,6 +4,7 @@ import {
   eq,
   memberships,
   newId,
+  organizationSettings,
   organizations,
   recordAuditEvent,
   rolePermissions,
@@ -14,7 +15,12 @@ import {
   type RequestContext,
 } from '@fsm/database';
 import { CreateOrganizationSchema, type CreateOrganizationInput } from '@fsm/contracts';
-import { ROLE_TEMPLATES, SYSTEM_ROLE_KEYS, type SystemRoleKey } from '@fsm/domain';
+import {
+  DEFAULT_BUSINESS_HOURS,
+  ROLE_TEMPLATES,
+  SYSTEM_ROLE_KEYS,
+  type SystemRoleKey,
+} from '@fsm/domain';
 import { ApiError, pgErrorOf } from '../../common/api-error.js';
 
 export interface ProvisionOrganizationInput {
@@ -58,6 +64,10 @@ export async function provisionOrganization(
       }
 
       await tx.insert(organizations).values({ ...org, id: organizationId });
+
+      await tx
+        .insert(organizationSettings)
+        .values({ organizationId, businessHours: DEFAULT_BUSINESS_HOURS.map((d) => ({ ...d })) });
 
       const [branch] = await tx
         .insert(branches)

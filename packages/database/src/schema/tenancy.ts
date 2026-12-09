@@ -5,6 +5,8 @@ import {
   check,
   foreignKey,
   index,
+  integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -176,5 +178,64 @@ export const invitations = pgTable(
     }),
     check('invitations_status_check', sql`${t.status} in ('pending', 'accepted', 'revoked')`),
     check('invitations_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
+export interface PostalAddress {
+  line1: string;
+  line2?: string;
+  city: string;
+  region?: string;
+  postalCode?: string;
+  countryCode: string;
+}
+
+/**
+ * Business settings, one row per organization (ORG-002, CFG-001). Created with defaults at
+ * provisioning. `version` supports optimistic concurrency between two people editing at once.
+ */
+export const organizationSettings = pgTable(
+  'organization_settings',
+  {
+    organizationId: uuid()
+      .primaryKey()
+      .references(() => organizations.id),
+    /** Seven entries, Monday to Sunday; validated by @fsm/domain businessHoursProblems. */
+    businessHours: jsonb()
+      .$type<{ day: number; open: boolean; start: string; end: string }[]>()
+      .notNull(),
+    serviceAddress: jsonb().$type<PostalAddress>(),
+    contactEmail: citext(),
+    contactPhone: text(),
+    invoiceEmail: citext(),
+    invoicePhone: text(),
+    taxRegistrationNumber: text(),
+    dateFormat: text({ enum: ['locale', 'dmy', 'mdy', 'ymd'] })
+      .notNull()
+      .default('locale'),
+    timeFormat: text({ enum: ['locale', '12h', '24h'] })
+      .notNull()
+      .default('locale'),
+    defaultVisitMinutes: integer().notNull().default(60),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    check(
+      'organization_settings_business_hours_check',
+      sql`jsonb_array_length(${t.businessHours}) = 7`,
+    ),
+    check(
+      'organization_settings_date_format_check',
+      sql`${t.dateFormat} in ('locale', 'dmy', 'mdy', 'ymd')`,
+    ),
+    check(
+      'organization_settings_time_format_check',
+      sql`${t.timeFormat} in ('locale', '12h', '24h')`,
+    ),
+    check(
+      'organization_settings_visit_minutes_check',
+      sql`${t.defaultVisitMinutes} between 5 and 1440`,
+    ),
   ],
 );

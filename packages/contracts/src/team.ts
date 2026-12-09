@@ -21,6 +21,15 @@ export const MemberSchema = z
   })
   .meta({ id: 'Member' });
 
+export const UpdateMemberSchema = z
+  .object({
+    roleId: z.uuid().optional(),
+    status: z.enum(['active', 'deactivated']).optional(),
+  })
+  .refine((v) => v.roleId !== undefined || v.status !== undefined, 'Change the role or the status')
+  .meta({ id: 'UpdateMember' });
+
+export type UpdateMemberInput = z.infer<typeof UpdateMemberSchema>;
 export type RoleSummary = z.infer<typeof RoleSummarySchema>;
 export type Member = z.infer<typeof MemberSchema>;
 
@@ -33,6 +42,17 @@ export const teamRoutes = {
     tags: ['Team'],
     access: { kind: 'organization', permission: 'users.read' },
     responses: { 200: z.object({ data: z.array(MemberSchema) }) },
+  }),
+  updateMember: defineRoute({
+    operationId: 'updateMember',
+    method: 'patch',
+    path: '/members/{membershipId}',
+    summary: 'Change a member’s role or deactivate/reactivate them',
+    tags: ['Team'],
+    access: { kind: 'organization', permission: 'users.manage' },
+    request: { params: z.object({ membershipId: z.uuid() }), body: UpdateMemberSchema },
+    responses: { 200: MemberSchema },
+    errors: [404, 409],
   }),
   listRoles: defineRoute({
     operationId: 'listRoles',

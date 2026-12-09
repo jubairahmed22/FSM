@@ -9,62 +9,62 @@ Maps every PRD v1.0 requirement to its epic, target sprint, migration and requir
 
 ## P0 — paid MVP launch
 
-| ID           | Requirement (short)                                 | Epic          | Sprint | Migration | Tests   | Note                               | Status  |
-| ------------ | --------------------------------------------------- | ------------- | ------ | --------- | ------- | ---------------------------------- | ------- |
-| PLAT-001…010 | First-sprint platform backlog                       | EPIC-01/03/13 | S1     | 0001–0003 | U I     |                                    | Done    |
-| ORG-001      | Create organization with locale/currency/tz         | EPIC-01       | S2     | 0001–0004 | U I E   | Auth + RLS: ADR-0003               | Done    |
-| ORG-002      | Business hours, working week, preferences           | EPIC-01       | S2     | 0002      | I E     | Scheduling use verified in S8      | Planned |
-| ORG-003      | Invite user by email with role                      | EPIC-01       | S2     | 0005      | U I E S | Token handling: ADR-0003           | Done    |
-| ORG-004      | Branding basics + document snapshots                | EPIC-03       | S3     | 0002      | I E     | Snapshot clause verified in S6/S10 | Planned |
-| CRM-001      | Customer records + duplicate warning                | EPIC-04       | S3     | 0007      | U I E   |                                    | Planned |
-| CRM-002      | Multiple contacts and service locations             | EPIC-04       | S3     | 0007      | I E     |                                    | Planned |
-| CRM-003      | Customer profile with related history               | EPIC-04       | S3→S10 | 0007      | I E S   | Tabs complete as epics land        | Planned |
-| CRM-004      | Search/filter/sort/paginate/export                  | EPIC-04       | S3     | 0007      | I E S   |                                    | Planned |
-| REQ-001      | Manual request creation, human number               | EPIC-05       | S4     | 0009      | U I E   |                                    | Planned |
-| REQ-002      | Request status + assignee, validated transitions    | EPIC-05       | S4     | 0009      | U I     | C-5                                | Planned |
-| REQ-003      | Convert request → quote / job                       | EPIC-05       | S5/S7  | 0009      | I E     | Quote path S5, job path S7         | Planned |
-| REQ-004      | Public request form endpoint                        | EPIC-05       | S4     | 0009      | I S R   | C-9                                | Planned |
-| CAT-001      | Service categories + items                          | EPIC-05       | S4     | 0008      | I E     |                                    | Planned |
-| CAT-002      | Line item types                                     | EPIC-05       | S4     | 0008      | U       | C-6                                | Planned |
-| CAT-003      | Unit/qty/price/tax/internal cost, decimal-safe      | EPIC-05       | S4     | 0008      | U I S   | C-11, D-1                          | Planned |
-| QUO-001      | Quote linked to customer/location/request           | EPIC-06       | S5     | 0010      | I E     |                                    | Planned |
-| QUO-002      | Line editing, server-authoritative totals           | EPIC-06       | S5     | 0010      | U I E   |                                    | Planned |
-| QUO-003      | Preview, PDF/email, secure link                     | EPIC-06       | S6     | 0010      | I E S   |                                    | Planned |
-| QUO-004      | Customer approve / request changes                  | EPIC-06       | S6     | 0010      | I E S   | C-1                                | Planned |
-| QUO-005      | Convert approved quote → job (idempotent)           | EPIC-06/07    | S7     | 0011      | I E R   |                                    | Planned |
-| JOB-001      | Create job from request/quote/direct                | EPIC-07       | S7     | 0011      | I E     |                                    | Planned |
-| JOB-002      | Job fields, internal instructions hidden externally | EPIC-07       | S7     | 0011      | I S     |                                    | Planned |
-| JOB-003      | Multiple visits, multiple technicians               | EPIC-07       | S7     | 0011      | I E     | §17.2 scenario 3                   | Planned |
-| JOB-004      | Timeline, notes, attachments, checklists            | EPIC-07       | S8     | 0012      | I E S   |                                    | Planned |
-| JOB-005      | Completion requirements + audited override          | EPIC-07       | S9     | 0012      | U I E   |                                    | Planned |
-| JOB-006      | Invoice by job or visit                             | EPIC-10       | S10    | 0014      | I E     |                                    | Planned |
-| SCH-001      | Day/week calendar, tz-aware, unscheduled lane       | EPIC-08       | S8     | 0013      | I E     |                                    | Planned |
-| SCH-002      | Create/edit/reschedule/cancel visit atomically      | EPIC-08       | S8     | 0013      | I E R   |                                    | Planned |
-| SCH-003      | Conflict detection + audited override               | EPIC-08       | S8     | 0013      | U I E   |                                    | Planned |
-| SCH-004      | Unassigned queue; nothing hidden                    | EPIC-08       | S8     | 0013      | I E     |                                    | Planned |
-| SCH-005      | Working hours, time off, blocks                     | EPIC-08       | S8     | 0013      | U I     | DST tests                          | Planned |
-| TEC-001      | Technician today list, assigned only                | EPIC-09       | S9     | —         | I E S   |                                    | Planned |
-| TEC-002      | Visit detail, limited sensitive data                | EPIC-09       | S9     | —         | I S     |                                    | Planned |
-| TEC-003      | Status, notes, photos, checklist; dedup             | EPIC-09       | S9     | 0012      | I E R   |                                    | Planned |
-| TEC-004      | Time entries with audit                             | EPIC-09       | S9     | 0012      | U I     |                                    | Planned |
-| TEC-005      | Customer signature                                  | EPIC-09       | S9     | 0012      | I E     | Legal review                       | Planned |
-| TEC-006      | Installable PWA, sync state, no silent loss         | EPIC-09       | S9     | —         | E R     | C-2                                | Planned |
-| FIN-001      | Create invoice from job/visit/manual                | EPIC-10       | S10    | 0014      | I E     |                                    | Planned |
-| FIN-002      | Issue (immutable) + secure link                     | EPIC-10       | S10    | 0014      | I E S   |                                    | Planned |
-| FIN-003      | Record manual payment                               | EPIC-10       | S10    | 0014      | U I E   |                                    | Planned |
-| FIN-004      | Derived invoice states                              | EPIC-10       | S10    | 0014      | U I     | C-3                                | Planned |
-| FIN-005      | Partial payments, allocation invariant              | EPIC-10       | S10    | 0014      | U I     |                                    | Planned |
-| FIN-006      | Payment provider integration + webhooks             | EPIC-10       | S11    | 0014      | C I R   | C-7, D-4                           | Planned |
-| CUS-001      | Public quote view/approve                           | EPIC-06       | S6     | 0009/0010 | E S     |                                    | Planned |
-| CUS-002      | Public invoice view                                 | EPIC-10       | S10    | 0014      | E S     |                                    | Planned |
-| CUS-003      | Payment link; redirect ≠ proof                      | EPIC-10       | S11    | 0014      | C R S   | D-4                                | Planned |
-| TEAM-001     | Employee profiles, skills, active state             | EPIC-08       | S8     | 0013      | I E     |                                    | Planned |
-| TEAM-002     | Working hours and availability                      | EPIC-08       | S8     | 0013      | U I     |                                    | Planned |
-| NOT-001      | Essential email notifications, queued               | EPIC-11       | S11    | 0015      | I R     | D-6                                | Planned |
-| NOT-002      | Preferences and consent enforced                    | EPIC-11       | S11    | 0015      | U I     |                                    | Planned |
-| REP-001      | Dashboard metrics reconciled to records             | EPIC-12       | S12    | 0016      | I E     |                                    | Planned |
-| REP-002      | Date-filtered reports + export                      | EPIC-12       | S12    | 0016      | I E S   |                                    | Planned |
-| CFG-001      | Currency/locale/tz/format/invoice prefix            | EPIC-01/04    | S2/S3  | 0002/0006 | U I     |                                    | Planned |
+| ID           | Requirement (short)                                 | Epic          | Sprint | Migration | Tests   | Note                               | Status      |
+| ------------ | --------------------------------------------------- | ------------- | ------ | --------- | ------- | ---------------------------------- | ----------- |
+| PLAT-001…010 | First-sprint platform backlog                       | EPIC-01/03/13 | S1     | 0001–0003 | U I     |                                    | Done        |
+| ORG-001      | Create organization with locale/currency/tz         | EPIC-01       | S2     | 0001–0004 | U I E   | Auth + RLS: ADR-0003               | Done        |
+| ORG-002      | Business hours, working week, preferences           | EPIC-01       | S2     | 0006      | U I E   | Persisted S2; use in S6/S8/S10     | In progress |
+| ORG-003      | Invite user by email with role                      | EPIC-01       | S2     | 0005      | U I E S | Token handling: ADR-0003           | Done        |
+| ORG-004      | Branding basics + document snapshots                | EPIC-03       | S3     | 0002      | I E     | Snapshot clause verified in S6/S10 | Planned     |
+| CRM-001      | Customer records + duplicate warning                | EPIC-04       | S3     | 0007      | U I E   |                                    | Planned     |
+| CRM-002      | Multiple contacts and service locations             | EPIC-04       | S3     | 0007      | I E     |                                    | Planned     |
+| CRM-003      | Customer profile with related history               | EPIC-04       | S3→S10 | 0007      | I E S   | Tabs complete as epics land        | Planned     |
+| CRM-004      | Search/filter/sort/paginate/export                  | EPIC-04       | S3     | 0007      | I E S   |                                    | Planned     |
+| REQ-001      | Manual request creation, human number               | EPIC-05       | S4     | 0009      | U I E   |                                    | Planned     |
+| REQ-002      | Request status + assignee, validated transitions    | EPIC-05       | S4     | 0009      | U I     | C-5                                | Planned     |
+| REQ-003      | Convert request → quote / job                       | EPIC-05       | S5/S7  | 0009      | I E     | Quote path S5, job path S7         | Planned     |
+| REQ-004      | Public request form endpoint                        | EPIC-05       | S4     | 0009      | I S R   | C-9                                | Planned     |
+| CAT-001      | Service categories + items                          | EPIC-05       | S4     | 0008      | I E     |                                    | Planned     |
+| CAT-002      | Line item types                                     | EPIC-05       | S4     | 0008      | U       | C-6                                | Planned     |
+| CAT-003      | Unit/qty/price/tax/internal cost, decimal-safe      | EPIC-05       | S4     | 0008      | U I S   | C-11, D-1                          | Planned     |
+| QUO-001      | Quote linked to customer/location/request           | EPIC-06       | S5     | 0010      | I E     |                                    | Planned     |
+| QUO-002      | Line editing, server-authoritative totals           | EPIC-06       | S5     | 0010      | U I E   |                                    | Planned     |
+| QUO-003      | Preview, PDF/email, secure link                     | EPIC-06       | S6     | 0010      | I E S   |                                    | Planned     |
+| QUO-004      | Customer approve / request changes                  | EPIC-06       | S6     | 0010      | I E S   | C-1                                | Planned     |
+| QUO-005      | Convert approved quote → job (idempotent)           | EPIC-06/07    | S7     | 0011      | I E R   |                                    | Planned     |
+| JOB-001      | Create job from request/quote/direct                | EPIC-07       | S7     | 0011      | I E     |                                    | Planned     |
+| JOB-002      | Job fields, internal instructions hidden externally | EPIC-07       | S7     | 0011      | I S     |                                    | Planned     |
+| JOB-003      | Multiple visits, multiple technicians               | EPIC-07       | S7     | 0011      | I E     | §17.2 scenario 3                   | Planned     |
+| JOB-004      | Timeline, notes, attachments, checklists            | EPIC-07       | S8     | 0012      | I E S   |                                    | Planned     |
+| JOB-005      | Completion requirements + audited override          | EPIC-07       | S9     | 0012      | U I E   |                                    | Planned     |
+| JOB-006      | Invoice by job or visit                             | EPIC-10       | S10    | 0014      | I E     |                                    | Planned     |
+| SCH-001      | Day/week calendar, tz-aware, unscheduled lane       | EPIC-08       | S8     | 0013      | I E     |                                    | Planned     |
+| SCH-002      | Create/edit/reschedule/cancel visit atomically      | EPIC-08       | S8     | 0013      | I E R   |                                    | Planned     |
+| SCH-003      | Conflict detection + audited override               | EPIC-08       | S8     | 0013      | U I E   |                                    | Planned     |
+| SCH-004      | Unassigned queue; nothing hidden                    | EPIC-08       | S8     | 0013      | I E     |                                    | Planned     |
+| SCH-005      | Working hours, time off, blocks                     | EPIC-08       | S8     | 0013      | U I     | DST tests                          | Planned     |
+| TEC-001      | Technician today list, assigned only                | EPIC-09       | S9     | —         | I E S   |                                    | Planned     |
+| TEC-002      | Visit detail, limited sensitive data                | EPIC-09       | S9     | —         | I S     |                                    | Planned     |
+| TEC-003      | Status, notes, photos, checklist; dedup             | EPIC-09       | S9     | 0012      | I E R   |                                    | Planned     |
+| TEC-004      | Time entries with audit                             | EPIC-09       | S9     | 0012      | U I     |                                    | Planned     |
+| TEC-005      | Customer signature                                  | EPIC-09       | S9     | 0012      | I E     | Legal review                       | Planned     |
+| TEC-006      | Installable PWA, sync state, no silent loss         | EPIC-09       | S9     | —         | E R     | C-2                                | Planned     |
+| FIN-001      | Create invoice from job/visit/manual                | EPIC-10       | S10    | 0014      | I E     |                                    | Planned     |
+| FIN-002      | Issue (immutable) + secure link                     | EPIC-10       | S10    | 0014      | I E S   |                                    | Planned     |
+| FIN-003      | Record manual payment                               | EPIC-10       | S10    | 0014      | U I E   |                                    | Planned     |
+| FIN-004      | Derived invoice states                              | EPIC-10       | S10    | 0014      | U I     | C-3                                | Planned     |
+| FIN-005      | Partial payments, allocation invariant              | EPIC-10       | S10    | 0014      | U I     |                                    | Planned     |
+| FIN-006      | Payment provider integration + webhooks             | EPIC-10       | S11    | 0014      | C I R   | C-7, D-4                           | Planned     |
+| CUS-001      | Public quote view/approve                           | EPIC-06       | S6     | 0009/0010 | E S     |                                    | Planned     |
+| CUS-002      | Public invoice view                                 | EPIC-10       | S10    | 0014      | E S     |                                    | Planned     |
+| CUS-003      | Payment link; redirect ≠ proof                      | EPIC-10       | S11    | 0014      | C R S   | D-4                                | Planned     |
+| TEAM-001     | Employee profiles, skills, active state             | EPIC-08       | S8     | 0013      | I E     |                                    | Planned     |
+| TEAM-002     | Working hours and availability                      | EPIC-08       | S8     | 0013      | U I     |                                    | Planned     |
+| NOT-001      | Essential email notifications, queued               | EPIC-11       | S11    | 0015      | I R     | D-6                                | Planned     |
+| NOT-002      | Preferences and consent enforced                    | EPIC-11       | S11    | 0015      | U I     |                                    | Planned     |
+| REP-001      | Dashboard metrics reconciled to records             | EPIC-12       | S12    | 0016      | I E     |                                    | Planned     |
+| REP-002      | Date-filtered reports + export                      | EPIC-12       | S12    | 0016      | I E S   |                                    | Planned     |
+| CFG-001      | Currency/locale/tz/format/invoice prefix            | EPIC-01/04    | S2/S3  | 0006      | U I E   | Formats S2; invoice prefix S3      | In progress |
 
 ## P1 — next release
 
