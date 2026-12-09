@@ -3,22 +3,27 @@
  * per system role, using the same provisioning code path as production. Idempotent: existing demo
  * organizations are left untouched. Refuses to run in production.
  *
- * Extended as epics land (customers in Sprint 3, jobs in EPIC-07).
+ * Extended as epics land: customers with service locations (Sprint 3); jobs come with EPIC-07.
  */
 import { hashPassword } from 'better-auth/crypto';
 import {
   accounts,
   and,
+  branches,
   createDatabase,
+  customers,
   eq,
   memberships,
   organizations,
+  serviceLocations,
+  sql,
   users,
   withTenant,
   withUser,
 } from '@fsm/database';
 import { SYSTEM_ROLE_KEYS, ROLE_TEMPLATES, type SystemRoleKey } from '@fsm/domain';
 import { loadConfig } from '../config.js';
+import { displayNameOf, phoneDigitsOf } from '../modules/customers/customer-rules.js';
 import { provisionOrganization } from '../modules/organizations/provision-organization.js';
 
 const config = loadConfig();
@@ -84,6 +89,150 @@ async function ensureUser(email: string, name: string): Promise<string> {
   return userId;
 }
 
+type DemoCustomer = {
+  customerType: 'individual' | 'business';
+  firstName?: string;
+  lastName?: string;
+  companyName?: string;
+  email: string;
+  phone: string;
+  tags: string[];
+  location: { name?: string; line1: string; city: string; region?: string; postalCode: string };
+};
+
+const DEMO_CUSTOMERS: Record<(typeof DEMO_ORGS)[number]['key'], DemoCustomer[]> = {
+  northwind: [
+    {
+      customerType: 'individual',
+      firstName: 'Maria',
+      lastName: 'Lopez',
+      email: 'maria.lopez@customers.demo.fsm.test',
+      phone: '+1 312 555 0101',
+      tags: ['residential'],
+      location: {
+        name: 'Home',
+        line1: '418 W Belden Ave',
+        city: 'Chicago',
+        region: 'IL',
+        postalCode: '60614',
+      },
+    },
+    {
+      customerType: 'business',
+      companyName: 'DEMO Lakeview Property Group',
+      firstName: 'Sam',
+      lastName: 'Patel',
+      email: 'facilities@lakeview.demo.fsm.test',
+      phone: '+1 312 555 0102',
+      tags: ['commercial', 'property-manager'],
+      location: {
+        name: 'Tower A',
+        line1: '3100 N Lake Shore Dr',
+        city: 'Chicago',
+        region: 'IL',
+        postalCode: '60657',
+      },
+    },
+    {
+      customerType: 'individual',
+      firstName: 'James',
+      lastName: 'Okafor',
+      email: 'james.okafor@customers.demo.fsm.test',
+      phone: '+1 773 555 0103',
+      tags: ['residential', 'vip'],
+      location: { line1: '2207 W Cortland St', city: 'Chicago', region: 'IL', postalCode: '60647' },
+    },
+    {
+      customerType: 'business',
+      companyName: 'DEMO Midway Diner',
+      email: 'owner@midwaydiner.demo.fsm.test',
+      phone: '+1 773 555 0104',
+      tags: ['commercial', 'restaurant'],
+      location: { line1: '5700 S Cicero Ave', city: 'Chicago', region: 'IL', postalCode: '60638' },
+    },
+  ],
+  brightside: [
+    {
+      customerType: 'individual',
+      firstName: 'Olivia',
+      lastName: 'Hughes',
+      email: 'olivia.hughes@customers.demo.fsm.test',
+      phone: '+44 20 7946 0101',
+      tags: ['domestic'],
+      location: {
+        name: 'Flat',
+        line1: '12 Albert Embankment',
+        city: 'London',
+        postalCode: 'SE1 7SP',
+      },
+    },
+    {
+      customerType: 'business',
+      companyName: 'DEMO Thames Office Suites',
+      firstName: 'Priya',
+      lastName: 'Shah',
+      email: 'facilities@thames.demo.fsm.test',
+      phone: '+44 20 7946 0102',
+      tags: ['commercial'],
+      location: {
+        name: 'Main office',
+        line1: '1 Canada Square',
+        city: 'London',
+        postalCode: 'E14 5AB',
+      },
+    },
+    {
+      customerType: 'individual',
+      firstName: 'George',
+      lastName: 'Evans',
+      email: 'george.evans@customers.demo.fsm.test',
+      phone: '+44 161 496 0103',
+      tags: ['domestic', 'end-of-tenancy'],
+      location: { line1: '8 Deansgate', city: 'Manchester', postalCode: 'M3 2BW' },
+    },
+  ],
+};
+
+/** Adds demo customers to a demo organization that has none (safe to run repeatedly). */
+async function ensureDemoCustomers(organizationId: string, demo: (typeof DEMO_ORGS)[number]) {
+  await withTenant(db, { organizationId }, async (tx) => {
+    const [{ count }] = (await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(customers)) as [{ count: number }];
+    if (count > 0) return;
+    const [branch] = await tx
+      .select({ id: branches.id })
+      .from(branches)
+      .where(eq(branches.isDefault, true));
+    for (const c of DEMO_CUSTOMERS[demo.key]) {
+      const [row] = await tx
+        .insert(customers)
+        .values({
+          organizationId,
+          branchId: branch!.id,
+          customerType: c.customerType,
+          displayName: displayNameOf(c),
+          firstName: c.firstName ?? null,
+          lastName: c.lastName ?? null,
+          companyName: c.companyName ?? null,
+          email: c.email,
+          phone: c.phone,
+          phoneDigits: phoneDigitsOf(c.phone),
+          tags: c.tags,
+        })
+        .returning({ id: customers.id });
+      await tx.insert(serviceLocations).values({
+        organizationId,
+        customerId: row!.id,
+        ...c.location,
+        countryCode: demo.organization.countryCode,
+        timezone: demo.organization.timezone,
+      });
+    }
+    console.log(`    + ${DEMO_CUSTOMERS[demo.key].length} demo customers`);
+  });
+}
+
 try {
   for (const demo of DEMO_ORGS) {
     const ownerId = await ensureUser(emailFor(demo.key, 'owner'), `DEMO ${demo.key} Owner`);
@@ -99,6 +248,7 @@ try {
         await ensureUser(emailFor(demo.key, role), `DEMO ${demo.key} ${ROLE_TEMPLATES[role].name}`);
       }
       console.log(`= ${demo.organization.displayName} already exists (${existing.id})`);
+      await ensureDemoCustomers(existing.id, demo);
       continue;
     }
 
@@ -118,6 +268,7 @@ try {
     }
 
     console.log(`+ ${demo.organization.displayName} (${organizationId})`);
+    await ensureDemoCustomers(organizationId, demo);
     for (const role of SYSTEM_ROLE_KEYS)
       console.log(`    ${role.padEnd(10)} ${emailFor(demo.key, role)}`);
   }

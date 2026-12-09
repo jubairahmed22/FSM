@@ -16,10 +16,10 @@ Maps every PRD v1.0 requirement to its epic, target sprint, migration and requir
 | ORG-002      | Business hours, working week, preferences           | EPIC-01       | S2     | 0006      | U I E   | Persisted S2; use in S6/S8/S10     | In progress |
 | ORG-003      | Invite user by email with role                      | EPIC-01       | S2     | 0005      | U I E S | Token handling: ADR-0003           | Done        |
 | ORG-004      | Branding basics + document snapshots                | EPIC-03       | S3     | 0002      | I E     | Snapshot clause verified in S6/S10 | Planned     |
-| CRM-001      | Customer records + duplicate warning                | EPIC-04       | S3     | 0007      | U I E   |                                    | Planned     |
-| CRM-002      | Multiple contacts and service locations             | EPIC-04       | S3     | 0007      | I E     |                                    | Planned     |
-| CRM-003      | Customer profile with related history               | EPIC-04       | S3→S10 | 0007      | I E S   | Tabs complete as epics land        | Planned     |
-| CRM-004      | Search/filter/sort/paginate/export                  | EPIC-04       | S3     | 0007      | I E S   |                                    | Planned     |
+| CRM-001      | Customer records + duplicate warning                | EPIC-04       | S3     | 0007      | U I E   |                                    | Done        |
+| CRM-002      | Multiple contacts and service locations             | EPIC-04       | S3     | 0007      | I E     |                                    | Done        |
+| CRM-003      | Customer profile with related history               | EPIC-04       | S3→S10 | 0007      | I E S   | Tabs complete as epics land        | In progress |
+| CRM-004      | Search/filter/sort/paginate/export                  | EPIC-04       | S3     | 0007      | I E S   |                                    | Done        |
 | REQ-001      | Manual request creation, human number               | EPIC-05       | S4     | 0009      | U I E   |                                    | Planned     |
 | REQ-002      | Request status + assignee, validated transitions    | EPIC-05       | S4     | 0009      | U I     | C-5                                | Planned     |
 | REQ-003      | Convert request → quote / job                       | EPIC-05       | S5/S7  | 0009      | I E     | Quote path S5, job path S7         | Planned     |

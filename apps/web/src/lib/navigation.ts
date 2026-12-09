@@ -54,7 +54,15 @@ export const OFFICE_NAV: NavGroup[] = [
   },
   {
     label: 'Customers',
-    items: [{ label: 'Customers', href: '/app/customers', icon: Users, epic: 'EPIC-04' }],
+    items: [
+      {
+        label: 'Customers',
+        href: '/app/customers',
+        icon: Users,
+        epic: 'EPIC-04',
+        available: true,
+      },
+    ],
   },
   {
     label: 'Sales',

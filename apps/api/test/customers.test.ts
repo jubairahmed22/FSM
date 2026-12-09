@@ -256,6 +256,16 @@ describe('[CRM-001..004] customers, contacts and service locations', () => {
     const desc = await api.get('/customers?sort=-created&limit=1').expect(200);
     expect(desc.body.data[0].displayName).toBe('Echo Ltd');
 
+    await api
+      .post('/customers', {
+        customerType: 'individual',
+        firstName: 'Located',
+        location: { line1: '1 Elm St', city: 'Springfield', countryCode: 'US' },
+      })
+      .expect(201);
+    const located = await api.get('/customers?q=Located').expect(200);
+    expect(located.body.data[0].primaryCity).toBe('Springfield');
+
     const search = await api.get('/customers?q=bravo').expect(200);
     expect(search.body.data.map((c: { displayName: string }) => c.displayName)).toEqual([
       'Bravo Inc',

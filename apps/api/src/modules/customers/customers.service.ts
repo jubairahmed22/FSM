@@ -119,7 +119,7 @@ export class CustomersService {
         createdAt: customers.createdAt,
         primaryCity: sql<string | null>`(
           select l.city from ${serviceLocations} l
-          where l.customer_id = ${customers.id} and l.status = 'active'
+          where l.customer_id = "customers"."id" and l.status = 'active'
           order by l.created_at, l.id limit 1)`,
       })
       .from(customers)

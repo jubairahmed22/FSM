@@ -16,10 +16,10 @@ export async function sendJson<T>(
     const res = await fetch(path, {
       method: init.method ?? 'POST',
       headers: {
-        'content-type': 'application/json',
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         ...(init.organizationId ? { 'x-organization-id': init.organizationId } : {}),
       },
-      body: JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     const data = res.status === 204 ? null : await res.json().catch(() => null);
     return res.ok
@@ -32,6 +32,11 @@ export async function sendJson<T>(
       problem: { detail: 'Network error. Check your connection and try again.' },
     };
   }
+}
+
+/** GET from this origin with the organization header. */
+export function getJson<T>(path: string, organizationId?: string) {
+  return sendJson<T>(path, undefined, { method: 'GET', organizationId });
 }
 
 /** Maps 422 problem field paths ("body.slug") to form field names ("slug"). */

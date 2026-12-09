@@ -1,0 +1,322 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { Building2, MapPin, Pencil, User } from 'lucide-react';
+import type { Customer, TimelineEntry } from '@fsm/contracts';
+import { EmptyState, PageHeader } from '@fsm/design-system';
+import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import {
+  AddContactForm,
+  AddLocationForm,
+  ArchiveButton,
+  ContactActions,
+  LocationStatusButton,
+  NoteForm,
+} from './profile-client';
+
+export const metadata: Metadata = { title: 'Customer' };
+
+const TABS = [
+  { key: 'overview', label: 'Overview' },
+  { key: 'activity', label: 'Activity' },
+  { key: 'requests', label: 'Requests', epic: 'EPIC-05' },
+  { key: 'quotes', label: 'Quotes', epic: 'EPIC-06' },
+  { key: 'jobs', label: 'Jobs', epic: 'EPIC-07' },
+  { key: 'invoices', label: 'Invoices and payments', epic: 'EPIC-10' },
+] as const;
+
+/** Readable label for a timeline event's audit action. */
+const EVENT_LABELS: Record<string, string> = {
+  'customer.created': 'Created the customer',
+  'customer.updated': 'Edited customer details',
+  'customer.archived': 'Archived the customer',
+  'customer.restored': 'Restored the customer',
+  'customer.contact_added': 'Added a contact',
+  'customer.contact_updated': 'Edited a contact',
+  'customer.contact_removed': 'Removed a contact',
+  'location.created': 'Added a service location',
+  'location.updated': 'Edited a service location',
+  'location.deactivated': 'Deactivated a service location',
+  'location.reactivated': 'Reactivated a service location',
+};
+
+export default async function CustomerPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ customerId: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { customerId } = await params;
+  const { tab: requestedTab } = await searchParams;
+  const tab = TABS.find((t) => t.key === requestedTab) ?? TABS[0];
+  const me = await requireMe(`/app/customers/${customerId}`);
+  const organization = await requireActiveOrganization(me);
+  const can = (p: string) => organization.membership.permissions.includes(p);
+  const { body: customer } = await apiGet<Customer>(
+    `/customers/${encodeURIComponent(customerId)}`,
+    organization.id,
+  );
+  if (!customer) notFound();
+  const timeline =
+    tab.key === 'activity'
+      ? (
+          await apiGet<{ data: TimelineEntry[] }>(
+            `/customers/${customer.id}/timeline`,
+            organization.id,
+          )
+        ).body
+      : null;
+  const fmt = new Intl.DateTimeFormat(organization.locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: organization.timezone,
+  });
+  const card = 'rounded-lg border border-border bg-surface p-4';
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className="mb-2 text-label">
+        <Link href="/app/customers" className="text-brand underline">
+          Customers
+        </Link>
+      </nav>
+      <PageHeader
+        title={customer.displayName}
+        description={[
+          customer.customerType === 'business' ? 'Business' : 'Person',
+          customer.status === 'archived' ? 'Archived' : null,
+          customer.tags.length ? customer.tags.join(', ') : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+        actions={
+          <>
+            {can('customer.update') ? (
+              <Link
+                href={`/app/customers/${customer.id}/edit`}
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface px-4 font-medium hover:bg-surface-muted"
+              >
+                <Pencil aria-hidden="true" className="size-4" />
+                Edit
+              </Link>
+            ) : null}
+            {can('customer.archive') ? (
+              <ArchiveButton
+                organizationId={organization.id}
+                customerId={customer.id}
+                archived={customer.status === 'archived'}
+              />
+            ) : null}
+          </>
+        }
+      />
+
+      <nav
+        aria-label="Customer sections"
+        className="mb-6 flex flex-wrap gap-1 border-b border-border"
+      >
+        {TABS.map((t) => (
+          <Link
+            key={t.key}
+            href={`/app/customers/${customer.id}${t.key === 'overview' ? '' : `?tab=${t.key}`}`}
+            aria-current={t.key === tab.key ? 'page' : undefined}
+            className={`-mb-px border-b-2 px-3 py-2 text-label font-medium ${
+              t.key === tab.key
+                ? 'border-brand text-brand'
+                : 'border-transparent text-secondary hover:text-primary'
+            }`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+
+      {tab.key === 'overview' ? (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section aria-labelledby="details-heading" className={card}>
+            <h2
+              id="details-heading"
+              className="mb-3 flex items-center gap-2 text-title-sm font-semibold"
+            >
+              {customer.customerType === 'business' ? (
+                <Building2 aria-hidden="true" className="size-4" />
+              ) : (
+                <User aria-hidden="true" className="size-4" />
+              )}
+              Details
+            </h2>
+            <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-2 text-body">
+              {customer.customerType === 'business' && (customer.firstName || customer.lastName) ? (
+                <>
+                  <dt className="text-secondary">Contact</dt>
+                  <dd>{[customer.firstName, customer.lastName].filter(Boolean).join(' ')}</dd>
+                </>
+              ) : null}
+              <dt className="text-secondary">Email</dt>
+              <dd>
+                {customer.email ? (
+                  <a className="text-brand underline" href={`mailto:${customer.email}`}>
+                    {customer.email}
+                  </a>
+                ) : (
+                  '—'
+                )}
+              </dd>
+              <dt className="text-secondary">Phone</dt>
+              <dd>
+                {customer.phone ? (
+                  <a className="text-brand underline" href={`tel:${customer.phone}`}>
+                    {customer.phone}
+                  </a>
+                ) : (
+                  '—'
+                )}
+              </dd>
+              <dt className="text-secondary">Customer since</dt>
+              <dd>{fmt.format(new Date(customer.createdAt))}</dd>
+            </dl>
+            {customer.internalNotes ? (
+              <div className="mt-4 rounded-md bg-surface-muted p-3">
+                <p className="text-caption font-medium uppercase tracking-wide text-secondary">
+                  Internal notes
+                </p>
+                <p className="whitespace-pre-wrap text-body">{customer.internalNotes}</p>
+              </div>
+            ) : null}
+          </section>
+
+          <section aria-labelledby="contacts-heading" className={card}>
+            <h2 id="contacts-heading" className="mb-3 text-title-sm font-semibold">
+              Contacts ({customer.contacts.length})
+            </h2>
+            {customer.contacts.length === 0 ? (
+              <p className="mb-3 text-body text-secondary">No additional contacts.</p>
+            ) : (
+              <ul className="mb-3 grid gap-2">
+                {customer.contacts.map((c) => (
+                  <li
+                    key={c.id}
+                    data-testid="contact-row"
+                    className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-2 last:border-b-0"
+                  >
+                    <div>
+                      <p className="font-medium">
+                        {c.name}
+                        {c.isPrimary ? (
+                          <span className="ml-2 rounded-sm bg-brand-subtle px-1.5 text-caption text-brand">
+                            Primary
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-label text-secondary">
+                        {[c.jobTitle, c.email, c.phone].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    {can('customer.update') ? (
+                      <ContactActions
+                        organizationId={organization.id}
+                        customerId={customer.id}
+                        contact={c}
+                      />
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {can('customer.update') ? (
+              <AddContactForm organizationId={organization.id} customerId={customer.id} />
+            ) : null}
+          </section>
+
+          <section aria-labelledby="locations-heading" className={`${card} lg:col-span-2`}>
+            <h2 id="locations-heading" className="mb-3 text-title-sm font-semibold">
+              Service locations ({customer.locations.length})
+            </h2>
+            {customer.locations.length === 0 ? (
+              <p className="mb-3 text-body text-secondary">
+                No service locations yet. Jobs need one.
+              </p>
+            ) : (
+              <ul className="mb-3 grid gap-3 md:grid-cols-2">
+                {customer.locations.map((l) => (
+                  <li
+                    key={l.id}
+                    data-testid="location-row"
+                    className={`rounded-md border border-border p-3 ${l.status === 'inactive' ? 'opacity-70' : ''}`}
+                  >
+                    <p className="flex items-center gap-2 font-medium">
+                      <MapPin aria-hidden="true" className="size-4" />
+                      {l.name ?? l.line1}
+                      {l.status === 'inactive' ? (
+                        <span className="text-caption text-secondary">(inactive)</span>
+                      ) : null}
+                    </p>
+                    <address className="text-label not-italic text-secondary">
+                      {[l.line1, l.line2, l.city, l.region, l.postalCode, l.countryCode]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </address>
+                    <p className="text-caption text-secondary">Time zone: {l.timezone}</p>
+                    {l.accessInstructions ? (
+                      <p className="mt-1 text-label">Access: {l.accessInstructions}</p>
+                    ) : null}
+                    {can('customer.update') ? (
+                      <LocationStatusButton organizationId={organization.id} location={l} />
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {can('customer.update') ? (
+              <AddLocationForm
+                organizationId={organization.id}
+                customerId={customer.id}
+                defaultCountry={organization.countryCode}
+              />
+            ) : null}
+          </section>
+        </div>
+      ) : tab.key === 'activity' ? (
+        <div className="grid max-w-3xl gap-4">
+          {can('customer.note.create') ? (
+            <NoteForm organizationId={organization.id} customerId={customer.id} />
+          ) : null}
+          {!timeline || timeline.data.length === 0 ? (
+            <p className="text-secondary">No activity yet.</p>
+          ) : (
+            <ol className="grid gap-3" aria-label="Activity, newest first">
+              {timeline.data.map((entry) => (
+                <li
+                  key={entry.id}
+                  data-testid="timeline-entry"
+                  className="rounded-md border border-border bg-surface p-3"
+                >
+                  <p className="text-label text-secondary">
+                    <time dateTime={entry.occurredAt}>
+                      {fmt.format(new Date(entry.occurredAt))}
+                    </time>{' '}
+                    · {entry.actor.name ?? 'System'}
+                  </p>
+                  {entry.kind === 'note' ? (
+                    <p className="whitespace-pre-wrap text-body">{entry.body}</p>
+                  ) : (
+                    <p className="text-body">{EVENT_LABELS[entry.body] ?? entry.body}</p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      ) : (
+        <EmptyState
+          icon={<MapPin className="size-8" />}
+          title={`No ${tab.label.toLowerCase()} yet`}
+        >
+          {tab.label} for this customer will appear here once that part of the product ships
+          {'epic' in tab ? ` (${tab.epic})` : ''}.
+        </EmptyState>
+      )}
+    </>
+  );
+}
