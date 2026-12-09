@@ -1,6 +1,7 @@
 import 'server-only';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 import type { CurrentOrganization, Me } from '@fsm/contracts';
 
 /** Base URL the Next.js server uses to reach the API (never exposed to the browser). */
@@ -38,18 +39,21 @@ export async function apiGet<T>(
   return { status: res.status, body: res.ok ? ((await res.json()) as T) : null };
 }
 
+/** The signed-in user, or null. Cached per request so layouts and pages share one call. */
+export const getMe = cache(async (): Promise<Me | null> => (await apiGet<Me>('/me')).body);
+
 /** The signed-in user, or a redirect to sign-in. */
 export async function requireMe(next: string): Promise<Me> {
-  const { status, body } = await apiGet<Me>('/me');
-  if (status === 401 || !body) redirect(`/sign-in?next=${encodeURIComponent(next)}`);
-  return body;
+  const me = await getMe();
+  if (!me) redirect(`/sign-in?next=${encodeURIComponent(next)}`);
+  return me;
 }
 
 /**
  * The organization the user is working in: the remembered choice if they still belong to it,
  * otherwise their first organization. The API re-verifies membership on every call.
  */
-export async function requireActiveOrganization(me: Me): Promise<CurrentOrganization> {
+export const requireActiveOrganization = cache(async (me: Me): Promise<CurrentOrganization> => {
   if (me.memberships.length === 0) redirect('/onboarding');
   const remembered = (await cookies()).get(ACTIVE_ORG_COOKIE)?.value;
   const membership =
@@ -60,4 +64,4 @@ export async function requireActiveOrganization(me: Me): Promise<CurrentOrganiza
   );
   if (!body) redirect('/onboarding');
   return body;
-}
+});

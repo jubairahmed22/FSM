@@ -18,7 +18,7 @@ pnpm install
 pnpm db:up
 ```
 
-`db:up` starts PostgreSQL 18 and Valkey from `infrastructure/docker-compose.yml`. On its first start, Postgres creates the `fsm` database and three development roles:
+`db:up` starts PostgreSQL 18, Valkey and Mailpit from `infrastructure/docker-compose.yml`. On its first start, Postgres creates the `fsm` database and three development roles:
 
 | Role           | Used by           | Can                                                |
 | -------------- | ----------------- | -------------------------------------------------- |
@@ -56,6 +56,7 @@ pnpm dev
 | API      | http://localhost:4000/api/v1/health/ready               |
 | API docs | http://localhost:4000/api/docs                          |
 | Worker   | No HTTP port; logs to the terminal                      |
+| Mailpit  | http://localhost:8025 (every email the worker sends)    |
 
 Each app reads an optional `.env` file; see the `.env.example` next to it. The defaults already point at the Compose stack.
 

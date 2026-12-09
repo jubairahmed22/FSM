@@ -8,11 +8,12 @@ import {
   pgTable,
   primaryKey,
   text,
+  timestamp,
   unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { id, organizationId, timestamps } from './columns.js';
+import { citext, id, organizationId, timestamps } from './columns.js';
 import { users } from './identity.js';
 
 /** Tenant root. All business records belong to an organization (PRD 8.1). */
@@ -135,5 +136,45 @@ export const memberships = pgTable(
       foreignColumns: [roles.organizationId, roles.id],
     }),
     check('memberships_status_check', sql`${t.status} in ('active', 'deactivated')`),
+  ],
+);
+
+/**
+ * Email invitations to join an organization with a role (ORG-003). Only a SHA-256 hash of the
+ * single-use token is stored; the raw token exists only in the emailed link.
+ */
+export const invitations = pgTable(
+  'invitations',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    email: citext().notNull(),
+    roleId: uuid().notNull(),
+    invitedByUserId: uuid()
+      .notNull()
+      .references(() => users.id),
+    tokenHash: text().notNull().unique(),
+    status: text({ enum: ['pending', 'accepted', 'revoked'] })
+      .notNull()
+      .default('pending'),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    acceptedAt: timestamp({ withTimezone: true }),
+    acceptedByUserId: uuid().references(() => users.id),
+    revokedAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('invitations_org_id_unique').on(t.organizationId, t.id),
+    // One open invitation per address per organization; re-inviting replaces it.
+    uniqueIndex('invitations_one_pending_per_email')
+      .on(t.organizationId, t.email)
+      .where(sql`${t.status} = 'pending'`),
+    foreignKey({
+      name: 'invitations_role_fk',
+      columns: [t.organizationId, t.roleId],
+      foreignColumns: [roles.organizationId, roles.id],
+    }),
+    check('invitations_status_check', sql`${t.status} in ('pending', 'accepted', 'revoked')`),
+    check('invitations_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
   ],
 );

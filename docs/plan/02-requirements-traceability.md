@@ -14,7 +14,7 @@ Maps every PRD v1.0 requirement to its epic, target sprint, migration and requir
 | PLAT-001…010 | First-sprint platform backlog                       | EPIC-01/03/13 | S1     | 0001–0003 | U I     |                                    | Done    |
 | ORG-001      | Create organization with locale/currency/tz         | EPIC-01       | S2     | 0001–0004 | U I E   | Auth + RLS: ADR-0003               | Done    |
 | ORG-002      | Business hours, working week, preferences           | EPIC-01       | S2     | 0002      | I E     | Scheduling use verified in S8      | Planned |
-| ORG-003      | Invite user by email with role                      | EPIC-01       | S2     | 0004      | U I E S |                                    | Planned |
+| ORG-003      | Invite user by email with role                      | EPIC-01       | S2     | 0005      | U I E S | Token handling: ADR-0003           | Done    |
 | ORG-004      | Branding basics + document snapshots                | EPIC-03       | S3     | 0002      | I E     | Snapshot clause verified in S6/S10 | Planned |
 | CRM-001      | Customer records + duplicate warning                | EPIC-04       | S3     | 0007      | U I E   |                                    | Planned |
 | CRM-002      | Multiple contacts and service locations             | EPIC-04       | S3     | 0007      | I E     |                                    | Planned |

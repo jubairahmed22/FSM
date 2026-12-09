@@ -29,10 +29,18 @@ D-A (self-hosted auth library vs managed identity provider) had no owner ruling 
 
 ### Row-level security (defence in depth, PRD §11.2)
 
-- Every tenant table has RLS enabled and forced. The `fsm_app` policy is `organization_id = app.org_id`. `organizations` and `memberships` also let a user see their own memberships through `app.user_id`, which the organization switcher needs.
+- Every tenant table has RLS enabled (not forced: the schema owner `fsm_migrator` is not a runtime role and bypasses it). The `fsm_app` policy is `organization_id = app.org_id`. `organizations` and `memberships` also let a user see their own memberships through `app.user_id`, which the organization switcher needs.
 - `withTenant(db, ctx, fn)` opens a transaction and sets `app.org_id` / `app.user_id` with `set_config(..., true)` (transaction-local, safe with pooling). A query run without it sees **no tenant rows** (fail-closed).
 - `fsm_worker` has its own policy on `outbox_events` (the relay reads every tenant's events). Worker consumers set tenant context before touching tenant data.
 - Global tables (`users`, `sessions`, `accounts`, `verifications`) have no RLS. Only the API's identity module reads them.
+
+### Invitations (ORG-003, Sprint 2B)
+
+- An invitee is not a member yet, so RLS hides the invitation from them. A `SECURITY DEFINER` function, `invitation_organization_id(token_hash)`, returns only the organization id for an exact token hash; the API then reads and accepts the invitation inside that organization's tenant context. Only `fsm_app` may execute it.
+- Tokens are 32 random bytes (base64url). Only the SHA-256 hash is stored. The link carries the token in the URL **fragment** (`/invite#…`), which browsers never send to servers or in `Referer`, so it stays out of access logs. While the invitee signs in, the web app keeps it in `sessionStorage`, never in a query string.
+- Links expire after 7 days and work once. Re-inviting or resending replaces the token, so only the newest link works.
+- The signed-in email must match the invited address. An inviter can only grant a role whose permissions they hold themselves (no privilege escalation).
+- The email is sent by the worker from an outbox event (`invitation.email_requested`). Its payload holds the link, because the raw token exists nowhere else; outbox rows and queue jobs are internal and never logged. A Valkey `SET NX` key per event stops a redelivered event from emailing twice.
 
 ## Consequences
 

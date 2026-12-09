@@ -13,7 +13,9 @@ function safeNext(value: string | null) {
 
 export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
   const router = useRouter();
-  const next = safeNext(useSearchParams().get('next'));
+  const searchParams = useSearchParams();
+  const next = safeNext(searchParams.get('next'));
+  const suggestedEmail = searchParams.get('email') ?? undefined;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,7 +56,13 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
         </Field>
       ) : null}
       <Field id="email" label="Email">
-        <TextInput id="email" type="email" autoComplete="email" required />
+        <TextInput
+          id="email"
+          type="email"
+          autoComplete="email"
+          required
+          defaultValue={suggestedEmail}
+        />
       </Field>
       <Field
         id="password"

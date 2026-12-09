@@ -15,16 +15,18 @@
     "@fsm/database": "workspace:*",
     "bullmq": "6.7.13",
     "ioredis": "6.1.1",
+    "nodemailer": "10.6.6",
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "22.20.7",
+    "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
     "concurrently": "10.1.0",
     "pg": "8.23.1",
-    "uuid": "14.0.3",
     "typescript": "6.0.3",
+    "uuid": "14.0.3",
     "vitest": "5.1.2"
   }
 }

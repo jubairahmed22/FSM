@@ -10,6 +10,9 @@ const EnvSchema = z
       .default('info'),
     OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(100).default(1000),
     OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(100),
+    /** SMTP connection URL, e.g. smtp://user:pass@smtp.example.com:587. Mailpit locally. */
+    SMTP_URL: z.url().optional(),
+    MAIL_FROM: z.string().min(3).default('FSM <no-reply@fsm.test>'),
   })
   .transform((env, ctx) => {
     const dev = env.NODE_ENV !== 'production';
@@ -21,7 +24,10 @@ const EnvSchema = z
       ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'Required in production' });
     if (!redisUrl)
       ctx.addIssue({ code: 'custom', path: ['REDIS_URL'], message: 'Required in production' });
-    if (!databaseUrl || !redisUrl) return z.NEVER;
+    const smtpUrl = env.SMTP_URL ?? (dev ? 'smtp://localhost:1025' : undefined);
+    if (!smtpUrl)
+      ctx.addIssue({ code: 'custom', path: ['SMTP_URL'], message: 'Required in production' });
+    if (!databaseUrl || !redisUrl || !smtpUrl) return z.NEVER;
     return {
       nodeEnv: env.NODE_ENV,
       databaseUrl,
@@ -29,6 +35,8 @@ const EnvSchema = z
       logLevel: env.LOG_LEVEL,
       outboxPollIntervalMs: env.OUTBOX_POLL_INTERVAL_MS,
       outboxBatchSize: env.OUTBOX_BATCH_SIZE,
+      smtpUrl,
+      mailFrom: env.MAIL_FROM,
     };
   });
 

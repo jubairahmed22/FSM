@@ -1,0 +1,173 @@
+import type { Metadata } from 'next';
+import { CircleCheck, CircleMinus, Clock, ShieldAlert } from 'lucide-react';
+import type { Invitation, Member, RoleSummary } from '@fsm/contracts';
+import { EmptyState, PageHeader, StatusBadge } from '@fsm/design-system';
+import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { InvitationActions, InviteForm } from './team-client';
+
+export const metadata: Metadata = { title: 'Team' };
+
+const dateFormat = (locale: string, timeZone: string) =>
+  new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone });
+
+export default async function TeamPage() {
+  const me = await requireMe('/app/team');
+  const organization = await requireActiveOrganization(me);
+  const permissions = new Set(organization.membership.permissions);
+
+  if (!permissions.has('users.read')) {
+    return (
+      <>
+        <PageHeader title="Team" />
+        <EmptyState
+          icon={<ShieldAlert className="size-8" />}
+          title="You do not have access to the team list"
+        >
+          Ask an owner or admin if you need to see or invite team members.
+        </EmptyState>
+      </>
+    );
+  }
+
+  const orgId = organization.id;
+  const [members, invitations, roles] = await Promise.all([
+    apiGet<{ data: Member[] }>('/members', orgId),
+    apiGet<{ data: Invitation[] }>('/invitations', orgId),
+    apiGet<{ data: RoleSummary[] }>('/roles', orgId),
+  ]);
+  const canInvite = permissions.has('users.invite');
+  // Offer only roles the inviter could grant; the API enforces the same rule.
+  const grantableRoles = (roles.body?.data ?? []).filter((r) =>
+    r.permissions.every((p) => permissions.has(p)),
+  );
+  const fmt = dateFormat(organization.locale, organization.timezone);
+
+  return (
+    <>
+      <PageHeader title="Team" description={`People with access to ${organization.displayName}.`} />
+      <div className="grid gap-6">
+        {canInvite ? (
+          <section
+            aria-labelledby="invite-heading"
+            className="rounded-lg border border-border bg-surface p-4"
+          >
+            <h2 id="invite-heading" className="text-title-sm font-semibold">
+              Invite someone
+            </h2>
+            <p className="mb-3 text-label text-secondary">
+              They will get an email with a link that works once and expires in 7 days.
+            </p>
+            <InviteForm
+              organizationId={orgId}
+              roles={grantableRoles.map(({ id, name }) => ({ id, name }))}
+            />
+          </section>
+        ) : null}
+
+        <section
+          aria-labelledby="members-heading"
+          className="rounded-lg border border-border bg-surface"
+        >
+          <h2
+            id="members-heading"
+            className="border-b border-border px-4 py-3 text-title-sm font-semibold"
+          >
+            Members ({members.body?.data.length ?? 0})
+          </h2>
+          <table className="w-full text-left text-body">
+            <thead className="text-label text-secondary">
+              <tr>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Name
+                </th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Role
+                </th>
+                <th scope="col" className="hidden px-4 py-2 font-medium sm:table-cell">
+                  Joined
+                </th>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Status
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.body?.data.map((m) => (
+                <tr key={m.id} className="border-t border-border">
+                  <td className="px-4 py-2">
+                    <span className="block font-medium">
+                      {m.user.name}
+                      {m.user.id === me.user.id ? (
+                        <span className="text-secondary"> (you)</span>
+                      ) : null}
+                    </span>
+                    <span className="block text-label text-secondary">{m.user.email}</span>
+                  </td>
+                  <td className="px-4 py-2">{m.role.name}</td>
+                  <td className="hidden px-4 py-2 sm:table-cell">
+                    {fmt.format(new Date(m.joinedAt))}
+                  </td>
+                  <td className="px-4 py-2">
+                    <StatusBadge
+                      tone={m.status === 'active' ? 'success' : 'neutral'}
+                      icon={
+                        m.status === 'active' ? (
+                          <CircleCheck className="size-3.5" />
+                        ) : (
+                          <CircleMinus className="size-3.5" />
+                        )
+                      }
+                    >
+                      {m.status === 'active' ? 'Active' : 'Deactivated'}
+                    </StatusBadge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section
+          aria-labelledby="invitations-heading"
+          className="rounded-lg border border-border bg-surface"
+        >
+          <h2
+            id="invitations-heading"
+            className="border-b border-border px-4 py-3 text-title-sm font-semibold"
+          >
+            Open invitations ({invitations.body?.data.length ?? 0})
+          </h2>
+          {invitations.body?.data.length ? (
+            <ul>
+              {invitations.body.data.map((inv) => (
+                <li
+                  key={inv.id}
+                  data-testid="invitation-row"
+                  className="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3 first:border-t-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{inv.email}</p>
+                    <p className="text-label text-secondary">
+                      {inv.role.name} · invited by {inv.invitedBy.name} ·{' '}
+                      {inv.status === 'expired'
+                        ? 'expired'
+                        : `expires ${fmt.format(new Date(inv.expiresAt))}`}
+                    </p>
+                  </div>
+                  {inv.status === 'expired' ? (
+                    <StatusBadge tone="warning" icon={<Clock className="size-3.5" />}>
+                      Expired
+                    </StatusBadge>
+                  ) : null}
+                  {canInvite ? <InvitationActions organizationId={orgId} invitation={inv} /> : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-4 py-3 text-body text-secondary">No open invitations.</p>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}

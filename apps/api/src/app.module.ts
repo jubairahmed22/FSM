@@ -7,6 +7,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { IdentityModule } from './modules/identity/identity.module.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
+import { TeamModule } from './modules/team/team.module.js';
 
 @Module({})
 export class AppModule {
@@ -15,7 +16,7 @@ export class AppModule {
     return {
       module: AppModule,
       global: true,
-      imports: [DiscoveryModule, DatabaseModule, IdentityModule, OrganizationsModule],
+      imports: [DiscoveryModule, DatabaseModule, IdentityModule, OrganizationsModule, TeamModule],
       controllers: [HealthController, ...extraControllers],
       providers: [
         { provide: APP_CONFIG, useValue: config },

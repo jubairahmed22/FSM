@@ -2,7 +2,8 @@ import { Queue, Worker } from 'bullmq';
 import { pino } from 'pino';
 import { createDatabase } from '@fsm/database';
 import { loadConfig } from './config.js';
-import { createDomainEventProcessor } from './consumers.js';
+import { createDomainEventProcessor, createHandlers } from './consumers.js';
+import { createSmtpMailer } from './email/mailer.js';
 import { runOutboxRelay } from './outbox-relay.js';
 import {
   createDomainEventPublisher,
@@ -21,10 +22,18 @@ const database = createDatabase({
 const redis = createRedis(config.redisUrl);
 
 const queue = new Queue<DomainEventJob>(DOMAIN_EVENTS_QUEUE, { connection: redis });
-const worker = new Worker<DomainEventJob>(DOMAIN_EVENTS_QUEUE, createDomainEventProcessor(logger), {
-  connection: createRedis(config.redisUrl),
-  concurrency: 10,
+const handlers = createHandlers({
+  mailer: createSmtpMailer(config.smtpUrl, config.mailFrom),
+  redis,
 });
+const worker = new Worker<DomainEventJob>(
+  DOMAIN_EVENTS_QUEUE,
+  createDomainEventProcessor(logger, handlers),
+  {
+    connection: createRedis(config.redisUrl),
+    concurrency: 10,
+  },
+);
 worker.on('failed', (job, err) => logger.warn({ jobId: job?.id, err }, 'domain event job failed'));
 
 const shutdown = new AbortController();
