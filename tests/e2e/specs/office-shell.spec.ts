@@ -25,9 +25,13 @@ test.describe('[PLAT-003] office app shell', () => {
       'aria-current',
       'page',
     );
-    const schedule = nav.getByRole('link', { name: /Schedule/ });
-    await expect(schedule).toHaveAttribute('aria-disabled', 'true');
-    await expect(schedule).toContainText('not available yet');
+    const invoices = nav.getByRole('link', { name: /Invoices/ });
+    await expect(invoices).toHaveAttribute('aria-disabled', 'true');
+    await expect(invoices).toContainText('not available yet');
+    await expect(nav.getByRole('link', { name: 'Schedule' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   test('[UI-01] quick-create opens by keyboard, lists permitted actions and closes on Escape', async ({

@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CalendarPlus, UserPlus, X } from 'lucide-react';
-import type { Assignee, Job, Visit } from '@fsm/contracts';
+import type { Assignee, Job, PersonConflicts, Visit } from '@fsm/contracts';
 import {
   checkVisitAction,
   instantToWallTime,
@@ -11,6 +11,7 @@ import {
   isVisitAssignable,
   wallTimeToInstant,
 } from '@fsm/domain';
+import { ConflictDialog } from '@/components/conflict-dialog';
 import { useFeedback } from '@/components/feedback';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { primaryButton, secondaryButton } from '@/components/ui';
@@ -31,6 +32,7 @@ export function VisitsPanel({
   job,
   canSchedule,
   canAssign,
+  canOverride,
   assignees,
 }: {
   organizationId: string;
@@ -39,6 +41,8 @@ export function VisitsPanel({
   job: Job;
   canSchedule: boolean;
   canAssign: boolean;
+  /** `schedule.override_conflict`: may book over conflicts with a reason (SCH-003). */
+  canOverride: boolean;
   assignees: Assignee[];
 }) {
   const router = useRouter();
@@ -48,7 +52,18 @@ export function VisitsPanel({
   const [busy, setBusy] = useState(false);
   const open = isJobEditable(job.status);
 
-  async function call(path: string, body: unknown, method = 'POST', done = 'Visit updated.') {
+  const [conflict, setConflict] = useState<{
+    people: PersonConflicts[];
+    retry: (reason: string) => Promise<boolean>;
+    resolve: (ok: boolean) => void;
+  } | null>(null);
+
+  async function call(
+    path: string,
+    body: unknown,
+    method = 'POST',
+    done = 'Visit updated.',
+  ): Promise<boolean> {
     setBusy(true);
     const result = await sendJson<Job>(path, body, { method, organizationId });
     setBusy(false);
@@ -56,6 +71,18 @@ export function VisitsPanel({
       toast(done);
       router.refresh();
       return true;
+    }
+    const conflicts = (result.problem as { conflicts?: PersonConflicts[] }).conflicts;
+    if (result.problem.code === 'schedule_conflict' && conflicts) {
+      // Resolves when the dispatcher books anyway or goes back.
+      return new Promise<boolean>((resolve) =>
+        setConflict({
+          people: conflicts,
+          resolve,
+          retry: (reason) =>
+            call(path, { ...(body as object), override: { reason } }, method, done),
+        }),
+      );
     }
     toast(result.problem.detail ?? result.problem.errors?.[0]?.message ?? 'Not saved.', 'error');
     if (result.status === 409) router.refresh();
@@ -141,6 +168,23 @@ export function VisitsPanel({
                     'Visit saved.',
                   );
             if (ok) setEditing(null);
+          }}
+        />
+      ) : null}
+      {conflict ? (
+        <ConflictDialog
+          people={conflict.people}
+          canOverride={canOverride}
+          onCancel={() => {
+            conflict.resolve(false);
+            setConflict(null);
+          }}
+          onOverride={async (reason) => {
+            const ok = await conflict.retry(reason);
+            if (ok) {
+              conflict.resolve(true);
+              setConflict(null);
+            }
           }}
         />
       ) : null}

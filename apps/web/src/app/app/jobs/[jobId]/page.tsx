@@ -91,6 +91,7 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
             organizationTimezone={organization.timezone}
             job={j}
             canSchedule={permissions.includes('schedule.manage')}
+            canOverride={permissions.includes('schedule.override_conflict')}
             canAssign={canAssign}
             assignees={assignees.body?.data ?? []}
           />

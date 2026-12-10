@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import { CircleCheck, CircleMinus, Clock, ShieldAlert } from 'lucide-react';
-import type { Invitation, Member, RoleSummary } from '@fsm/contracts';
+import type { BusinessSettings, Invitation, Member, RoleSummary } from '@fsm/contracts';
+import { DEFAULT_BUSINESS_HOURS, type BusinessDay } from '@fsm/domain';
 import { EmptyState, PageHeader, StatusBadge } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { ProfileButton } from './profile-dialog';
 import { InvitationActions, InviteForm, MemberActions } from './team-client';
 
 export const metadata: Metadata = { title: 'Team' };
@@ -30,11 +32,13 @@ export default async function TeamPage() {
   }
 
   const orgId = organization.id;
-  const [members, invitations, roles] = await Promise.all([
+  const [members, invitations, roles, settings] = await Promise.all([
     apiGet<{ data: Member[] }>('/members', orgId),
     apiGet<{ data: Invitation[] }>('/invitations', orgId),
     apiGet<{ data: RoleSummary[] }>('/roles', orgId),
+    apiGet<BusinessSettings>('/settings/business', orgId),
   ]);
+  const businessHours = (settings.body?.businessHours ?? DEFAULT_BUSINESS_HOURS) as BusinessDay[];
   const canInvite = permissions.has('users.invite');
   const canManage = permissions.has('users.manage');
   // Offer only roles the inviter could grant; the API enforces the same rule.
@@ -109,6 +113,27 @@ export default async function TeamPage() {
                       ) : null}
                     </span>
                     <span className="block text-label text-secondary">{m.user.email}</span>
+                    {m.jobTitle ? <span className="block text-label">{m.jobTitle}</span> : null}
+                    {m.skills.length > 0 ? (
+                      <ul
+                        aria-label={`${m.user.name}'s skills`}
+                        className="mt-1 flex flex-wrap gap-1"
+                      >
+                        {m.skills.map((skill) => (
+                          <li
+                            key={skill}
+                            className="rounded-full border border-border bg-surface-muted px-2 text-caption"
+                          >
+                            {skill}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {m.workingHours ? (
+                      <span className="block text-caption text-secondary">
+                        Personal working hours
+                      </span>
+                    ) : null}
                   </td>
                   <td className="px-4 py-2">{m.role.name}</td>
                   <td className="hidden px-4 py-2 sm:table-cell">
@@ -130,15 +155,20 @@ export default async function TeamPage() {
                   </td>
                   {canManage ? (
                     <td className="px-4 py-2">
-                      {m.user.id === me.user.id ? (
-                        <span className="text-label text-secondary">—</span>
-                      ) : (
-                        <MemberActions
+                      <div className="flex flex-wrap items-center gap-2">
+                        {m.user.id === me.user.id ? null : (
+                          <MemberActions
+                            organizationId={orgId}
+                            member={m}
+                            roles={grantableRoles.map(({ id, name }) => ({ id, name }))}
+                          />
+                        )}
+                        <ProfileButton
                           organizationId={orgId}
                           member={m}
-                          roles={grantableRoles.map(({ id, name }) => ({ id, name }))}
+                          businessHours={businessHours}
                         />
-                      )}
+                      </div>
                     </td>
                   ) : null}
                 </tr>

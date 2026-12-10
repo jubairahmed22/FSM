@@ -24,6 +24,10 @@ const ACTION_LABELS: Record<string, string> = {
   'membership.role_changed': 'Changed a role',
   'membership.deactivated': 'Deactivated a team member',
   'membership.reactivated': 'Reactivated a team member',
+  'membership.profile_updated': 'Changed a team member’s profile or hours',
+  'availability.created': 'Added time off or a schedule block',
+  'availability.cancelled': 'Cancelled time off or a schedule block',
+  'visit.conflict_overridden': 'Booked over a scheduling conflict',
 };
 
 const FILTERS = [
@@ -31,12 +35,15 @@ const FILTERS = [
   { value: 'organization', label: 'Organization and settings' },
   { value: 'invitation', label: 'Invitations' },
   { value: 'membership', label: 'Team access' },
+  { value: 'availability', label: 'Time off and blocks' },
 ];
 
 /** Readable one-line summary of the metadata the API recorded; values are already safe to show. */
 function details(event: AuditEvent): string {
   const m = event.metadata as Record<string, unknown>;
   if (Array.isArray(m.changed)) return `Changed: ${(m.changed as string[]).join(', ')}`;
+  if (typeof m.reason === 'string' && Array.isArray(m.conflicts)) return `Reason: ${m.reason}`;
+  if (typeof m.title === 'string' && typeof m.name === 'string') return `${m.name}: ${m.title}`;
   const parts: string[] = [];
   if (typeof m.email === 'string') parts.push(m.email);
   if (typeof m.roleName === 'string') parts.push(`as ${m.roleName}`);

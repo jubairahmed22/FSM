@@ -71,7 +71,13 @@ export const OFFICE_NAV: NavGroup[] = [
         epic: 'E-VIS-03',
         available: true,
       },
-      { label: 'Schedule', href: '/app/schedule', icon: CalendarDays, epic: 'EPIC-08' },
+      {
+        label: 'Schedule',
+        href: '/app/schedule',
+        icon: CalendarDays,
+        epic: 'EPIC-08',
+        available: true,
+      },
     ],
   },
   {

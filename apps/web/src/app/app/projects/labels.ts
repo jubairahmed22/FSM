@@ -47,6 +47,7 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   'visit.cancelled': 'Cancelled a visit',
   'visit.assigned': 'Assigned a technician',
   'visit.unassigned': 'Removed a technician',
+  'visit.conflict_overridden': 'Booked over a scheduling conflict',
 };
 
 export function formatBytes(bytes: number, locale: string) {
