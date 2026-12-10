@@ -4,6 +4,7 @@ export * from './outbox.js';
 export * from './tenant.js';
 export * from './ids.js';
 export * from './numbering.js';
+export * from './notifications.js';
 export { runMigrations, MIGRATIONS_FOLDER } from './migrate.js';
 export * as schema from './schema/index.js';
 export * from './schema/index.js';

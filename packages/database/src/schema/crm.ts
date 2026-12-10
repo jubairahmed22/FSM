@@ -42,6 +42,11 @@ export const customers = pgTable(
       .default(sql`'{}'::text[]`),
     /** Internal only; never shown on customer-facing pages (PRD 6.2). */
     internalNotes: text().notNull().default(''),
+    /**
+     * NOT-002 consent for automatic service emails (visit confirmations). Documents the team
+     * sends on purpose (quotes, invoices, shared reports) are transactional and not affected.
+     */
+    serviceEmails: boolean().notNull().default(true),
     status: text({ enum: ['active', 'archived'] })
       .notNull()
       .default('active'),

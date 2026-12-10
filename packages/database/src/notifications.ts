@@ -1,0 +1,93 @@
+import { and, eq } from 'drizzle-orm';
+import type { DbExecutor } from './client.js';
+import { enqueueOutboxEvent } from './outbox.js';
+import { customers } from './schema/crm.js';
+import {
+  notificationMessages,
+  notificationPreferences,
+  type NOTIFICATION_CATEGORIES,
+  type NOTIFICATION_SUPPRESS_REASONS,
+  type NOTIFICATION_TEMPLATES,
+} from './schema/notifications.js';
+
+export interface NotificationInput {
+  organizationId: string;
+  template: (typeof NOTIFICATION_TEMPLATES)[number];
+  /** The outbox event the worker handles, e.g. `quote.email_requested`. */
+  eventType: string;
+  aggregateType: string;
+  aggregateId: string;
+  recipient: {
+    email: string | null;
+    userId?: string | null;
+    customerId?: string | null;
+  };
+  /** Staff category the recipient may have turned off. */
+  category?: (typeof NOTIFICATION_CATEGORIES)[number];
+  /** Customer service emails respect the customer's consent flag. */
+  customerConsent?: boolean;
+  /** Set when the organization has turned this kind of message off. */
+  disabledByOrganization?: boolean;
+  entity?: { type: string; id: string };
+  /** Template data; the worker renders it. `to` and `messageId` are added here. */
+  payload: Record<string, unknown>;
+}
+
+/**
+ * NOT-001/NOT-002: records a message in the delivery log and, unless an opt-out or a missing
+ * address applies, queues it through the outbox in the caller's transaction, so it is sent only
+ * after the change commits and never blocks the request.
+ */
+export async function queueNotification(
+  tx: DbExecutor,
+  input: NotificationInput,
+): Promise<{ messageId: string; queued: boolean }> {
+  const org = input.organizationId;
+  let reason: (typeof NOTIFICATION_SUPPRESS_REASONS)[number] | null = null;
+  if (input.disabledByOrganization) reason = 'disabled_by_organization';
+  else if (!input.recipient.email) reason = 'no_address';
+  else if (input.category && input.recipient.userId) {
+    const [pref] = await tx
+      .select({ email: notificationPreferences.email })
+      .from(notificationPreferences)
+      .where(
+        and(
+          eq(notificationPreferences.organizationId, org),
+          eq(notificationPreferences.userId, input.recipient.userId),
+          eq(notificationPreferences.category, input.category),
+        ),
+      );
+    if (pref && !pref.email) reason = 'opted_out';
+  } else if (input.customerConsent && input.recipient.customerId) {
+    const [customer] = await tx
+      .select({ serviceEmails: customers.serviceEmails })
+      .from(customers)
+      .where(and(eq(customers.organizationId, org), eq(customers.id, input.recipient.customerId)));
+    if (customer && !customer.serviceEmails) reason = 'opted_out';
+  }
+  const [row] = await tx
+    .insert(notificationMessages)
+    .values({
+      organizationId: org,
+      template: input.template,
+      category: input.category ?? null,
+      recipientUserId: input.recipient.userId ?? null,
+      recipientCustomerId: input.recipient.customerId ?? null,
+      recipientEmail: input.recipient.email,
+      status: reason ? 'suppressed' : 'queued',
+      suppressReason: reason,
+      entityType: input.entity?.type ?? null,
+      entityId: input.entity?.id ?? null,
+    })
+    .returning({ id: notificationMessages.id });
+  if (!reason) {
+    await enqueueOutboxEvent(tx, {
+      organizationId: org,
+      eventType: input.eventType,
+      aggregateType: input.aggregateType,
+      aggregateId: input.aggregateId,
+      payload: { ...input.payload, to: input.recipient.email, messageId: row!.id },
+    });
+  }
+  return { messageId: row!.id, queued: !reason };
+}

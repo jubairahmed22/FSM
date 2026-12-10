@@ -243,6 +243,8 @@ export const organizationSettings = pgTable(
     quoteValidityDays: integer().notNull().default(30),
     /** Days from the issue date until a new invoice is due (FIN-001). */
     invoiceDueDays: integer().notNull().default(14),
+    /** NOT-002: email customers when a visit is booked, moved or cancelled (off until enabled). */
+    customerVisitEmails: boolean().notNull().default(false),
     /** Printed at the bottom of quotes and invoices (ORG-004); snapshotted when a document is issued. */
     documentFooter: text(),
     /** Object-storage key of the current logo (ORG-004), under organizations/<id>/. */
