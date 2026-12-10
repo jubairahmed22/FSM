@@ -26652,6 +26652,11 @@
                 "minimum": 1,
                 "maximum": 365
               },
+              "invoiceDueDays": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 365
+              },
               "nextDocumentNumbers": {
                 "type": "object",
                 "properties": {
@@ -26709,6 +26714,7 @@
               "documentFooter",
               "defaultTaxRate",
               "quoteValidityDays",
+              "invoiceDueDays",
               "nextDocumentNumbers",
               "logoUrl",
               "version",
@@ -41126,6 +41132,11 @@
               "quoteValidityDays": {
                 "type": "integer",
                 "minimum": 1,
+                "maximum": 365
+              },
+              "invoiceDueDays": {
+                "type": "integer",
+                "minimum": 0,
                 "maximum": 365
               },
               "version": {

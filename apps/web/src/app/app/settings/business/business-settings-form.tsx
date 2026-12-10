@@ -495,6 +495,22 @@ export function BusinessSettingsForm({
                 error={e('quoteValidityDays')}
               />
             </Field>
+            <Field
+              id="invoiceDueDays"
+              label="Invoices due after (days)"
+              hint="0 means due on receipt"
+              error={e('invoiceDueDays')}
+            >
+              <TextInput
+                id="invoiceDueDays"
+                type="number"
+                min={0}
+                max={365}
+                value={draft.invoiceDueDays}
+                onChange={(ev) => set('invoiceDueDays', Number(ev.target.value))}
+                error={e('invoiceDueDays')}
+              />
+            </Field>
           </div>
           <p className="text-label">
             <span className="text-secondary">Preview: </span>

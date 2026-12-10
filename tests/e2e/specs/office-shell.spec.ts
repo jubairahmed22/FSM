@@ -25,10 +25,10 @@ test.describe('[PLAT-003] office app shell', () => {
       'aria-current',
       'page',
     );
-    const invoices = nav.getByRole('link', { name: /Invoices/ });
-    await expect(invoices).toHaveAttribute('aria-disabled', 'true');
-    await expect(invoices).toContainText('not available yet');
-    await expect(nav.getByRole('link', { name: 'Schedule' })).not.toHaveAttribute(
+    const reports = nav.getByRole('link', { name: /Reports/ });
+    await expect(reports).toHaveAttribute('aria-disabled', 'true');
+    await expect(reports).toContainText('not available yet');
+    await expect(nav.getByRole('link', { name: 'Invoices' })).not.toHaveAttribute(
       'aria-disabled',
       'true',
     );

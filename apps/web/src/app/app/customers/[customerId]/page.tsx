@@ -6,6 +6,7 @@ import type { Customer, RequestSummary, TimelineEntry } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { LinkedJobs } from '../../jobs/linked-jobs';
+import { LinkedInvoices } from '../../invoices/linked-invoices';
 import { LinkedQuotes } from '../../quotes/linked-quotes';
 import { RequestStatusBadge } from '../../requests/status';
 import {
@@ -25,7 +26,7 @@ const TABS = [
   { key: 'requests', label: 'Requests' },
   { key: 'quotes', label: 'Quotes' },
   { key: 'jobs', label: 'Jobs' },
-  { key: 'invoices', label: 'Invoices and payments', epic: 'EPIC-10' },
+  { key: 'invoices', label: 'Invoices and payments' },
 ] as const;
 
 /** Readable label for a timeline event's audit action. */
@@ -69,6 +70,12 @@ const EVENT_LABELS: Record<string, string> = {
   'visit.unassigned': 'Removed a technician',
   'visit.conflict_overridden': 'Booked over a scheduling conflict',
   'project.created': 'Created a project',
+  'invoice.created': 'Created an invoice',
+  'invoice.updated': 'Edited an invoice',
+  'invoice.issued': 'Issued an invoice',
+  'invoice.viewed': 'Customer opened an invoice',
+  'invoice.voided': 'Voided an invoice',
+  'payment.recorded': 'Recorded a payment',
 };
 
 export default async function CustomerPage({
@@ -383,26 +390,40 @@ export default async function CustomerPage({
         ) : (
           <p className="text-secondary">You do not have access to quotes.</p>
         )
-      ) : tab.key === 'jobs' ? (
-        can('job.read') ? (
-          <LinkedJobs
-            organizationId={organization.id}
-            locale={organization.locale}
-            timezone={organization.timezone}
-            filter={{ customerId: customer.id }}
-            emptyText="Jobs for this customer appear here."
-          />
+      ) : tab.key === 'invoices' ? (
+        can('invoice.read') ? (
+          <div className="grid gap-3">
+            {can('invoice.create') && customer.status === 'active' ? (
+              <div>
+                <Link
+                  href={`/app/invoices/new?customerId=${customer.id}`}
+                  className="text-brand underline"
+                >
+                  New invoice for this customer
+                </Link>
+              </div>
+            ) : null}
+            <LinkedInvoices
+              organizationId={organization.id}
+              locale={organization.locale}
+              filter={{ customerId: customer.id }}
+              emptyText="Invoices for this customer appear here, with what they still owe."
+              showBalance
+            />
+          </div>
         ) : (
-          <p className="text-secondary">You do not have access to jobs.</p>
+          <p className="text-secondary">You do not have access to invoices.</p>
         )
+      ) : can('job.read') ? (
+        <LinkedJobs
+          organizationId={organization.id}
+          locale={organization.locale}
+          timezone={organization.timezone}
+          filter={{ customerId: customer.id }}
+          emptyText="Jobs for this customer appear here."
+        />
       ) : (
-        <EmptyState
-          icon={<MapPin className="size-8" />}
-          title={`No ${tab.label.toLowerCase()} yet`}
-        >
-          {tab.label} for this customer will appear here once that part of the product ships
-          {'epic' in tab ? ` (${tab.epic})` : ''}.
-        </EmptyState>
+        <p className="text-secondary">You do not have access to jobs.</p>
       )}
     </>
   );

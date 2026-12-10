@@ -87,6 +87,8 @@ const SettingsFields = {
   defaultTaxRate: TaxRateSchema,
   /** Days a new quote stays valid (QUO-001). */
   quoteValidityDays: z.int().min(1).max(365),
+  /** Days after issue that a new invoice is due (FIN-001). 0 means due on receipt. */
+  invoiceDueDays: z.int().min(0).max(365),
 };
 
 export const BusinessSettingsSchema = z
@@ -111,7 +113,7 @@ export const BusinessSettingsSchema = z
 export const UpdateBusinessSettingsSchema = z
   .object({ ...SettingsFields, version: z.int().min(1) })
   // Added in Sprint 5; older clients may omit them and keep the stored values.
-  .partial({ defaultTaxRate: true, quoteValidityDays: true })
+  .partial({ defaultTaxRate: true, quoteValidityDays: true, invoiceDueDays: true })
   .meta({ id: 'UpdateBusinessSettings' });
 
 export const LOGO_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;

@@ -17,6 +17,8 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS } from '../../services/labels';
 import { JobStatusBadge, PRIORITY_LABELS } from '../status';
 import { JobActions } from './job-actions';
+import { LinkedInvoices } from '../../invoices/linked-invoices';
+import { CreateInvoiceAction } from './create-invoice-action';
 import { RequirementsPanel } from './requirements-panel';
 import { VisitsPanel } from './visits-panel';
 
@@ -131,6 +133,36 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
             canManage={canUpdate}
             canException={permissions.includes('job.complete_override')}
           />
+          {permissions.includes('invoice.read') ? (
+            <section aria-labelledby="invoices-heading" className="grid gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="invoices-heading" className="text-title-sm font-semibold">
+                  Invoices
+                </h2>
+                {permissions.includes('invoice.create') &&
+                j.status !== 'draft' &&
+                j.status !== 'cancelled' ? (
+                  <CreateInvoiceAction
+                    organizationId={organization.id}
+                    jobId={j.id}
+                    visits={j.visits
+                      .map((v, i) => ({ v, label: `Visit ${i + 1}` }))
+                      .filter(({ v }) => v.status !== 'cancelled')
+                      .map(({ v, label }) => ({
+                        id: v.id,
+                        label: v.startAt ? `${label} · ${fmt(v.startAt)}` : label,
+                      }))}
+                  />
+                ) : null}
+              </div>
+              <LinkedInvoices
+                organizationId={organization.id}
+                locale={organization.locale}
+                filter={{ jobId: j.id }}
+                emptyText="Bill the whole job or one visit with Create invoice."
+              />
+            </section>
+          ) : null}
           {j.description ? (
             <section
               aria-labelledby="scope-heading"
