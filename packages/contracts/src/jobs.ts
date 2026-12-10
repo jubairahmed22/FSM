@@ -4,6 +4,7 @@ import {
   JOB_ACTIONS,
   JOB_PRIORITIES,
   JOB_STATUSES,
+  TIME_ENTRY_KINDS,
   VISIT_STATUSES,
 } from '@fsm/domain';
 import { TaxRateSchema } from './catalog.js';
@@ -115,6 +116,30 @@ export const AssignSchema = z
 
 export type AssignInput = z.output<typeof AssignSchema>;
 
+export const TimeEntrySchema = z
+  .object({
+    id: z.uuid(),
+    user: z.object({ id: z.uuid(), name: z.string() }),
+    kind: z.enum(TIME_ENTRY_KINDS),
+    startedAt: Instant,
+    /** Null while the clock is running. */
+    endedAt: Instant.nullable(),
+    source: z.enum(['field', 'office']),
+    /** Corrected after the fact; the change is in the audit log. */
+    edited: z.boolean(),
+    version: z.int(),
+  })
+  .meta({ id: 'TimeEntry' });
+
+export const UpdateTimeEntrySchema = z
+  .object({
+    startedAt: Instant,
+    endedAt: Instant.nullable(),
+    reason: z.string().trim().min(1, 'Give a reason').max(500),
+    version: z.int().min(1),
+  })
+  .meta({ id: 'UpdateTimeEntry' });
+
 export const VisitSchema = z
   .object({
     id: z.uuid(),
@@ -127,6 +152,8 @@ export const VisitSchema = z
     assignments: z.array(
       z.object({ userId: z.uuid(), name: z.string(), status: z.enum(ASSIGNMENT_STATUSES) }),
     ),
+    /** Travel and on-site time recorded against the visit (TEC-004). */
+    timeEntries: z.array(TimeEntrySchema),
     version: z.int(),
   })
   .meta({ id: 'Visit' });
@@ -198,6 +225,8 @@ export type JobListQuery = z.output<typeof JobListQuerySchema>;
 export type Job = z.infer<typeof JobSchema>;
 export type JobSummary = z.infer<typeof JobSummarySchema>;
 export type Visit = z.infer<typeof VisitSchema>;
+export type TimeEntryDto = z.infer<typeof TimeEntrySchema>;
+export type UpdateTimeEntryInput = z.output<typeof UpdateTimeEntrySchema>;
 export type Assignee = z.infer<typeof AssigneeSchema>;
 
 const read = {
@@ -333,6 +362,17 @@ export const jobRoutes = {
     access: { kind: 'organization', permission: 'job.assign' },
     request: { params: z.object({ visitId: z.uuid(), userId: z.uuid() }) },
     responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  updateTimeEntry: defineRoute({
+    operationId: 'updateTimeEntry',
+    method: 'patch',
+    path: '/time-entries/{timeEntryId}',
+    summary: 'Correct the times of a time entry with a reason; audited (TEC-004)',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'job.update' },
+    request: { params: z.object({ timeEntryId: z.uuid() }), body: UpdateTimeEntrySchema },
+    responses: { 200: TimeEntrySchema },
     errors: [404, 409],
   }),
   assignees: defineRoute({

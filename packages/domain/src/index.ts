@@ -9,3 +9,4 @@ export * from './job-status.js';
 export * from './zoned-time.js';
 export * from './media.js';
 export * from './scheduling.js';
+export * from './field.js';

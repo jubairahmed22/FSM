@@ -1342,73 +1342,77 @@ export class ProjectsService {
   }
 
   comment(tenant: TenantContext, projectId: string, input: CreateCommentInput): Promise<Comment> {
-    return this.tx(tenant, async (tx) => {
-      const org = tenant.organizationId;
-      const project = await this.project(tx, tenant, projectId);
-      if (project.archivedAt) throw archived();
-      let fileName: string | undefined;
-      if (input.mediaId) {
-        const [asset] = await tx
-          .select({ name: mediaAssets.originalFilename, status: mediaAssets.status })
-          .from(mediaAssets)
-          .where(
-            and(
-              eq(mediaAssets.organizationId, org),
-              eq(mediaAssets.id, input.mediaId),
-              eq(mediaAssets.projectId, projectId),
-            ),
-          );
-        if (!asset || asset.status === 'uploading') {
-          throw invalid('body.mediaId', 'invalid_media', 'Choose a photo or file in this project');
-        }
-        fileName = asset.name;
-      } else if (input.anchor) {
-        throw invalid(
-          'body.anchor',
-          'anchor_without_media',
-          'Only a photo comment can mark a point',
+    return this.tx(tenant, (tx) => this.commentIn(tx, tenant, projectId, input));
+  }
+
+  /** Adds a comment inside the caller's transaction (also used by field notes, TEC-003). */
+  async commentIn(
+    tx: Transaction,
+    tenant: TenantContext,
+    projectId: string,
+    input: CreateCommentInput,
+  ): Promise<Comment> {
+    const org = tenant.organizationId;
+    const project = await this.project(tx, tenant, projectId);
+    if (project.archivedAt) throw archived();
+    let fileName: string | undefined;
+    if (input.mediaId) {
+      const [asset] = await tx
+        .select({ name: mediaAssets.originalFilename, status: mediaAssets.status })
+        .from(mediaAssets)
+        .where(
+          and(
+            eq(mediaAssets.organizationId, org),
+            eq(mediaAssets.id, input.mediaId),
+            eq(mediaAssets.projectId, projectId),
+          ),
         );
+      if (!asset || asset.status === 'uploading') {
+        throw invalid('body.mediaId', 'invalid_media', 'Choose a photo or file in this project');
       }
-      // A pinned comment remembers the markup it was made against (C.5.3).
-      const [markup] =
-        input.mediaId && input.anchor
-          ? await tx
-              .select({ n: sql<number | null>`max(${mediaAnnotationRevisions.revision})::int` })
-              .from(mediaAnnotationRevisions)
-              .where(
-                and(
-                  eq(mediaAnnotationRevisions.organizationId, org),
-                  eq(mediaAnnotationRevisions.assetId, input.mediaId),
-                ),
-              )
-          : [];
-      const [row] = await tx
-        .insert(projectComments)
-        .values({
-          organizationId: org,
-          projectId,
-          assetId: input.mediaId,
-          body: input.body,
-          anchorX: input.anchor ? input.anchor.x.toFixed(4) : null,
-          anchorY: input.anchor ? input.anchor.y.toFixed(4) : null,
-          annotationRevision: markup?.n ?? null,
-          authorUserId: tenant.userId,
-        })
-        .returning();
-      await this.audit(
-        tx,
-        tenant,
-        'comment.created',
-        { type: 'comment', id: row!.id },
-        {
-          projectId,
-          mediaId: input.mediaId,
-          ...(fileName ? { fileName } : {}),
-          excerpt: input.body.length > 120 ? `${input.body.slice(0, 119)}…` : input.body,
-        },
-      );
-      return (await this.presentComments(tx, tenant, [row!]))[0]!;
-    });
+      fileName = asset.name;
+    } else if (input.anchor) {
+      throw invalid('body.anchor', 'anchor_without_media', 'Only a photo comment can mark a point');
+    }
+    // A pinned comment remembers the markup it was made against (C.5.3).
+    const [markup] =
+      input.mediaId && input.anchor
+        ? await tx
+            .select({ n: sql<number | null>`max(${mediaAnnotationRevisions.revision})::int` })
+            .from(mediaAnnotationRevisions)
+            .where(
+              and(
+                eq(mediaAnnotationRevisions.organizationId, org),
+                eq(mediaAnnotationRevisions.assetId, input.mediaId),
+              ),
+            )
+        : [];
+    const [row] = await tx
+      .insert(projectComments)
+      .values({
+        organizationId: org,
+        projectId,
+        assetId: input.mediaId,
+        body: input.body,
+        anchorX: input.anchor ? input.anchor.x.toFixed(4) : null,
+        anchorY: input.anchor ? input.anchor.y.toFixed(4) : null,
+        annotationRevision: markup?.n ?? null,
+        authorUserId: tenant.userId,
+      })
+      .returning();
+    await this.audit(
+      tx,
+      tenant,
+      'comment.created',
+      { type: 'comment', id: row!.id },
+      {
+        projectId,
+        mediaId: input.mediaId,
+        ...(fileName ? { fileName } : {}),
+        excerpt: input.body.length > 120 ? `${input.body.slice(0, 119)}…` : input.body,
+      },
+    );
+    return (await this.presentComments(tx, tenant, [row!]))[0]!;
   }
 
   withdrawComment(tenant: TenantContext, id: string): Promise<Comment> {

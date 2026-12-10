@@ -16,6 +16,7 @@ import { QuotesModule } from './modules/quotes/quotes.module.js';
 import { JobsModule } from './modules/jobs/jobs.module.js';
 import { ProjectsModule } from './modules/projects/projects.module.js';
 import { SchedulingModule } from './modules/scheduling/scheduling.module.js';
+import { FieldModule } from './modules/field/field.module.js';
 import { RequestFormsModule } from './modules/request-forms/request-forms.module.js';
 import { RateLimitModule } from './rate-limit/rate-limiter.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
@@ -46,6 +47,7 @@ export class AppModule {
         JobsModule,
         ProjectsModule,
         SchedulingModule,
+        FieldModule,
       ],
       controllers: [HealthController, ...extraControllers],
       providers: [

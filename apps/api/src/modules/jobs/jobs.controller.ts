@@ -2,6 +2,7 @@ import { Controller, Inject } from '@nestjs/common';
 import {
   jobRoutes,
   type AssignInput,
+  type UpdateTimeEntryInput,
   type CancelVisitInput,
   type ConvertQuoteInput,
   type CreateJobInput,
@@ -104,6 +105,15 @@ export class JobsController {
   @Contract(jobRoutes.unassign)
   unassign(@Tenant() t: TenantContext, @Input('params') p: VisitParams & { userId: string }) {
     return this.jobs.unassign(t, p.visitId, p.userId);
+  }
+
+  @Contract(jobRoutes.updateTimeEntry)
+  updateTimeEntry(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { timeEntryId: string },
+    @Input('body') body: UpdateTimeEntryInput,
+  ) {
+    return this.jobs.updateTimeEntry(t, p.timeEntryId, body);
   }
 
   @Contract(jobRoutes.assignees)

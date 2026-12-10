@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AssignInput,
+  TimeEntryDto,
+  UpdateTimeEntryInput,
   Assignee,
   CancelVisitInput,
   ConvertQuoteInput,
@@ -61,6 +63,7 @@ import {
   roles,
   serviceLocations,
   sql,
+  timeEntries,
   users,
   visitAssignments,
   withTenant,
@@ -75,6 +78,7 @@ import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { likeEscape } from '../customers/customer-rules.js';
 import { createJobProject } from '../projects/project-rules.js';
+import { presentTimeEntry, timeEntriesByVisit } from '../field/time-entries.js';
 import { enforceAvailability } from '../scheduling/availability.js';
 import { catalogCosts, totalsOrThrow, validateServiceLocation } from '../quotes/quotes.service.js';
 
@@ -245,6 +249,11 @@ export class JobsService {
               ),
             )
             .orderBy(asc(users.name));
+    const entries = await timeEntriesByVisit(
+      tx,
+      org,
+      visitRows.map((v) => v.id),
+    );
     const visits: Visit[] = visitRows.map((v) => ({
       id: v.id,
       status: v.status,
@@ -256,6 +265,7 @@ export class JobsService {
       assignments: assignmentRows
         .filter((a) => a.visitId === v.id)
         .map((a) => ({ userId: a.userId, name: a.name, status: a.status })),
+      timeEntries: entries.get(v.id) ?? [],
       version: v.version,
     }));
     const canSeeProject =
@@ -1092,6 +1102,78 @@ export class JobsService {
         { number: job.number, visitId, userId },
       );
       return this.load(tx, tenant, job.id);
+    });
+  }
+
+  /** TEC-004: office corrections keep the entry and record before and after in the audit log. */
+  updateTimeEntry(
+    tenant: TenantContext,
+    id: string,
+    input: UpdateTimeEntryInput,
+  ): Promise<TimeEntryDto> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const [entry] = await tx
+        .select()
+        .from(timeEntries)
+        .where(and(eq(timeEntries.organizationId, org), eq(timeEntries.id, id)))
+        .for('update');
+      if (!entry) throw new ApiError(404, 'time_entry_not_found', 'Time entry not found.');
+      if (entry.version !== input.version) throw conflict('time entry');
+      const startedAt = new Date(input.startedAt);
+      const endedAt = input.endedAt === null ? null : new Date(input.endedAt);
+      if (endedAt === null && entry.endedAt !== null) {
+        throw invalid('body.endedAt', 'cannot_reopen', 'A finished entry needs an end time');
+      }
+      if (endedAt && endedAt < startedAt) {
+        throw invalid('body.endedAt', 'end_before_start', 'End must be after the start');
+      }
+      if (startedAt.getTime() > Date.now() || (endedAt && endedAt.getTime() > Date.now())) {
+        throw invalid('body.startedAt', 'in_future', 'Times cannot be in the future');
+      }
+      const [updated] = await tx
+        .update(timeEntries)
+        .set({
+          startedAt,
+          endedAt,
+          editedAt: sql`now()`,
+          editedByUserId: tenant.userId,
+          version: sql`${timeEntries.version} + 1`,
+        })
+        .where(and(eq(timeEntries.organizationId, org), eq(timeEntries.id, id)))
+        .returning();
+      const [visit] = await tx
+        .select({ jobId: jobVisits.jobId, number: jobs.number, customerId: jobs.customerId })
+        .from(jobVisits)
+        .innerJoin(
+          jobs,
+          and(eq(jobs.organizationId, jobVisits.organizationId), eq(jobs.id, jobVisits.jobId)),
+        )
+        .where(and(eq(jobVisits.organizationId, org), eq(jobVisits.id, entry.visitId)));
+      await this.audit(
+        tx,
+        tenant,
+        'time_entry.edited',
+        { type: 'job', id: visit!.jobId, customerId: visit!.customerId },
+        {
+          number: visit!.number,
+          visitId: entry.visitId,
+          timeEntryId: id,
+          userId: entry.userId,
+          kind: entry.kind,
+          reason: input.reason,
+          from: {
+            startedAt: entry.startedAt.toISOString(),
+            endedAt: entry.endedAt?.toISOString() ?? null,
+          },
+          to: { startedAt: startedAt.toISOString(), endedAt: endedAt?.toISOString() ?? null },
+        },
+      );
+      const [user] = await tx
+        .select({ name: users.name })
+        .from(users)
+        .where(eq(users.id, entry.userId));
+      return presentTimeEntry(updated!, user!.name);
     });
   }
 }
