@@ -26,6 +26,9 @@ import { enqueue, sha256Hex } from '@/lib/field-queue';
 import { primaryButton, secondaryButton, textLink } from '@/components/ui';
 import { VisitStatusBadge, formatWindow } from '../../../app/jobs/status';
 import { useQueue } from '../../field-runtime';
+import { FieldChecklists, useChecklists } from './field-checklists';
+import { FieldTasks } from './field-tasks';
+import { SignaturePad } from './signature-pad';
 
 const ACTION_LABELS: Record<FieldAction, string> = {
   en_route: 'On my way',
@@ -133,7 +136,9 @@ export function VisitWorkspace({
     const check = checkFieldAction(status, action);
     if (check.ok) status = check.to;
   }
+  const checklists = useChecklists(visit, mine);
   const canComplete = permissions.includes('visit.complete_assigned');
+  const completeBlocked = checklists.blocking.length > 0;
   const next = fieldActions(status).filter((a) => a !== 'complete' || canComplete);
 
   // When this visit's changes have all been sent, fetch the server's view (time entries etc.).
@@ -182,8 +187,8 @@ export function VisitWorkspace({
     setNotesSaved((n) => n + 1);
   }
 
-  async function addFiles(list: FileList | null) {
-    if (!list || list.length === 0 || !visit.projectId) return;
+  async function addFiles(list: FileList | null): Promise<string[]> {
+    if (!list || list.length === 0 || !visit.projectId) return [];
     const files = [...list];
     setBusy(true);
     setCaptureError(null);
@@ -226,6 +231,7 @@ export function VisitWorkspace({
     setCaptures((c) => [...added.reverse(), ...c]);
     if (rejected.length > 0) setCaptureError(rejected.join('; '));
     setBusy(false);
+    return added.map((a) => a.id);
   }
 
   function toggleLocation(on: boolean) {
@@ -294,6 +300,7 @@ export function VisitWorkspace({
             <button
               key={action}
               type="button"
+              disabled={action === 'complete' && completeBlocked}
               onClick={() => void act(action)}
               className={`${index === 0 ? primaryButton : secondaryButton} h-12 w-full text-body`}
             >
@@ -309,6 +316,12 @@ export function VisitWorkspace({
         ) : (
           <p className="text-caption text-secondary">No status changes are open on this visit.</p>
         )}
+        {next.includes('complete') && completeBlocked ? (
+          <p data-testid="complete-blocked" className="text-caption text-warning">
+            Submit {checklists.blocking.map((v) => v.run.template.name).join(', ')} before
+            completing the visit.
+          </p>
+        ) : null}
       </section>
 
       <section
@@ -426,6 +439,15 @@ export function VisitWorkspace({
           </ul>
         </section>
       )}
+
+      <FieldTasks organizationId={organizationId} projectId={visit.projectId} />
+
+      <FieldChecklists
+        visit={visit}
+        organizationId={organizationId}
+        state={checklists}
+        addMedia={addFiles}
+      />
 
       <section
         aria-labelledby="capture-heading"
@@ -580,6 +602,8 @@ export function VisitWorkspace({
           <p className="text-caption text-secondary">This job has no project for notes yet.</p>
         )}
       </section>
+
+      <SignaturePad visit={visit} organizationId={organizationId} mine={mine} />
 
       {visit.timeEntries.length > 0 && (
         <section

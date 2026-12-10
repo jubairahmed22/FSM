@@ -48,6 +48,20 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   'visit.assigned': 'Assigned a technician',
   'visit.unassigned': 'Removed a technician',
   'visit.conflict_overridden': 'Booked over a scheduling conflict',
+  'job.completed': 'Completed the job',
+  'job.completed_with_override': 'Completed the job despite missing requirements',
+  'checklist.started': 'Added a checklist',
+  'checklist.answered': 'Answered a checklist item',
+  'checklist.exception_recorded': 'Recorded a checklist exception',
+  'checklist.submitted': 'Submitted a checklist',
+  'checklist.reopened': 'Reopened a checklist',
+  'checklist.cancelled': 'Cancelled a checklist',
+  'signature.captured': 'Captured a signature',
+  'task.created': 'Added a task',
+  'task.updated': 'Edited a task',
+  'task.completed': 'Completed a task',
+  'task.reopened': 'Reopened a task',
+  'task.cancelled': 'Cancelled a task',
 };
 
 export function formatBytes(bytes: number, locale: string) {

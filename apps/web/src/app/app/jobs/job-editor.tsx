@@ -99,6 +99,7 @@ export function JobEditor({
       expectedDurationMinutes: hours ? Math.round(Number(hours) * 60) : null,
       instructions: text('instructions'),
       instructionsShareable: data.get('instructionsShareable') === 'on',
+      signatureRequired: data.get('signatureRequired') === 'on',
       terms: text('terms'),
       taxRate: taxRate.trim(),
       lines: toLineInputs(lines),
@@ -276,6 +277,15 @@ export function JobEditor({
             className="size-4"
           />
           Customer can see these instructions
+        </label>
+        <label className="flex items-center gap-2 text-body">
+          <input
+            type="checkbox"
+            name="signatureRequired"
+            defaultChecked={job?.signatureRequired}
+            className="size-4"
+          />
+          A signature is needed before the job can be completed
         </label>
       </section>
 

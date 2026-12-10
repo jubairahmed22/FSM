@@ -2,7 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Camera, Pencil } from 'lucide-react';
-import type { Assignee, Job } from '@fsm/contracts';
+import type {
+  Assignee,
+  ChecklistRun,
+  ChecklistTemplateSummary,
+  CompletionStatus,
+  Job,
+  Signature,
+} from '@fsm/contracts';
 import { isJobEditable } from '@fsm/domain';
 import { PageHeader } from '@fsm/design-system';
 import { formatMoney, secondaryButton } from '@/components/ui';
@@ -10,6 +17,7 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS } from '../../services/labels';
 import { JobStatusBadge, PRIORITY_LABELS } from '../status';
 import { JobActions } from './job-actions';
+import { RequirementsPanel } from './requirements-panel';
 import { VisitsPanel } from './visits-panel';
 
 export const metadata: Metadata = { title: 'Job' };
@@ -20,15 +28,24 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   const organization = await requireActiveOrganization(me);
   const permissions = organization.membership.permissions;
   const canAssign = permissions.includes('job.assign');
-  const [{ body: j }, assignees] = await Promise.all([
+  const canUpdate = permissions.includes('job.update');
+  const [{ body: j }, assignees, runs, signatures, completion, templates] = await Promise.all([
     apiGet<Job>(`/jobs/${jobId}`, organization.id),
     canAssign
       ? apiGet<{ data: Assignee[] }>('/assignees', organization.id)
       : Promise.resolve({ body: null }),
+    apiGet<{ data: ChecklistRun[] }>(`/jobs/${jobId}/checklists`, organization.id),
+    apiGet<{ data: Signature[] }>(`/jobs/${jobId}/signatures`, organization.id),
+    apiGet<CompletionStatus>(`/jobs/${jobId}/completion`, organization.id),
+    canUpdate
+      ? apiGet<{ data: ChecklistTemplateSummary[] }>(
+          '/checklist-templates?published=true',
+          organization.id,
+        )
+      : Promise.resolve({ body: null }),
   ]);
   if (!j) notFound();
   const open = isJobEditable(j.status);
-  const canUpdate = permissions.includes('job.update');
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, j.currency, organization.locale, { unitPrice });
   const fmt = (iso: string) =>
@@ -78,7 +95,14 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
           data-testid="job-status-reason"
           className="mb-6 rounded-md border border-border bg-surface-muted p-3 text-body"
         >
-          <span className="font-medium">{j.status === 'cancelled' ? 'Cancelled' : 'On hold'}:</span>{' '}
+          <span className="font-medium">
+            {j.status === 'cancelled'
+              ? 'Cancelled'
+              : j.status === 'completed'
+                ? 'Completed with override'
+                : 'On hold'}
+            :
+          </span>{' '}
           {j.statusReason}
         </p>
       ) : null}
@@ -94,6 +118,18 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
             canOverride={permissions.includes('schedule.override_conflict')}
             canAssign={canAssign}
             assignees={assignees.body?.data ?? []}
+          />
+          <RequirementsPanel
+            organizationId={organization.id}
+            locale={organization.locale}
+            timezone={organization.timezone}
+            job={j}
+            runs={runs.body?.data ?? []}
+            templates={templates.body?.data ?? []}
+            signatures={signatures.body?.data ?? []}
+            completion={completion.body ?? { blockers: [], canComplete: false, canOverride: false }}
+            canManage={canUpdate}
+            canException={permissions.includes('job.complete_override')}
           />
           {j.description ? (
             <section

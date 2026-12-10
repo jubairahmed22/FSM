@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CheckCircle2, CircleDot } from 'lucide-react';
-import type { Media, Project, TimelineEntry } from '@fsm/contracts';
+import type { Assignee, Media, Project, Task, TimelineEntry } from '@fsm/contracts';
 import { PageHeader, StatusBadge } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { JobStatusBadge } from '../../jobs/status';
@@ -12,6 +12,7 @@ import { Comparisons } from './comparisons';
 import { MediaLibrary } from './media-library';
 import { ProjectActions } from './project-actions';
 import { ProjectLabels } from './project-labels';
+import { TasksPanel } from './tasks-panel';
 
 export const metadata: Metadata = { title: 'Project' };
 
@@ -59,13 +60,18 @@ export default async function ProjectPage({
   const me = await requireMe(`/app/projects/${projectId}`);
   const organization = await requireActiveOrganization(me);
   const permissions = new Set(organization.membership.permissions);
-  const [{ body: p }, media, activity] = await Promise.all([
+  const canManageTasks = permissions.has('task.manage');
+  const [{ body: p }, media, activity, tasks, assignees] = await Promise.all([
     apiGet<Project>(`/projects/${projectId}`, organization.id),
     apiGet<{ data: Media[]; nextCursor: string | null }>(
       `/projects/${projectId}/media?limit=48`,
       organization.id,
     ),
     apiGet<{ data: TimelineEntry[] }>(`/projects/${projectId}/activity`, organization.id),
+    apiGet<{ data: Task[] }>(`/projects/${projectId}/tasks`, organization.id),
+    canManageTasks && permissions.has('job.assign')
+      ? apiGet<{ data: Assignee[] }>('/assignees', organization.id)
+      : Promise.resolve({ body: null }),
   ]);
   if (!p) notFound();
   const fmt = (iso: string) =>
@@ -111,6 +117,15 @@ export default async function ProjectPage({
             canComment={permissions.has('media.upload')}
             canManageMedia={permissions.has('media.manage')}
             initialOpen={openMedia}
+          />
+          <TasksPanel
+            organizationId={organization.id}
+            projectId={p.id}
+            locale={organization.locale}
+            timezone={organization.timezone}
+            tasks={tasks.body?.data ?? []}
+            assignees={assignees.body?.data ?? []}
+            canCreate={canManageTasks && !p.archivedAt}
           />
           <Comparisons
             organizationId={organization.id}

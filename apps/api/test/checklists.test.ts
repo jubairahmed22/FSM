@@ -482,4 +482,70 @@ describe('[VIS-016][JOB-004][JOB-005][TEC-005] checklists, signatures and comple
     const after = (await s.owner.agent.get(`/api/v1/jobs/${s.job.id}`).set(s.h)).body;
     expect(after).toMatchObject({ status: 'completed', statusReason: null });
   });
+
+  it('[VIS-015] tasks: the office assigns and pins them; assignees can only tick them off', async () => {
+    const s = await setup();
+    const mediaId = await upload(s.owner.agent, s.h, s.projectId);
+    await s.tara.agent
+      .post(`/api/v1/projects/${s.projectId}/tasks`)
+      .set(s.h)
+      .send({ title: 'Nope' })
+      .expect(403);
+    await s.owner.agent
+      .post(`/api/v1/projects/${s.projectId}/tasks`)
+      .set(s.h)
+      .send({ title: 'Pin without photo', anchor: { x: 0.5, y: 0.5 } })
+      .expect(422);
+    const task = (
+      await s.dina.agent
+        .post(`/api/v1/projects/${s.projectId}/tasks`)
+        .set(s.h)
+        .send({
+          title: 'Reseal flange',
+          priority: 'high',
+          assigneeUserId: s.tara.userId,
+          dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+          visitId: s.visit.id,
+          mediaId,
+          anchor: { x: 0.25, y: 0.75 },
+        })
+        .expect(201)
+    ).body;
+    expect(task).toMatchObject({
+      title: 'Reseal flange',
+      assignee: { id: s.tara.userId, name: 'Tara Tech' },
+      anchor: { x: 0.25, y: 0.75 },
+      job: { id: s.job.id },
+      status: 'open',
+    });
+    const mine = await s.tara.agent.get(`/api/v1/tasks/mine?visitId=${s.visit.id}`).set(s.h);
+    expect(mine.body.data.map((t: { id: string }) => t.id)).toEqual([task.id]);
+    expect(mine.body.data[0].canEdit).toBe(false);
+    await s.tara.agent
+      .patch(`/api/v1/tasks/${task.id}`)
+      .set(s.h)
+      .send({ title: 'Changed', version: task.version })
+      .expect(403);
+    const done = (
+      await s.tara.agent
+        .patch(`/api/v1/tasks/${task.id}`)
+        .set(s.h)
+        .send({ status: 'done', version: task.version })
+        .expect(200)
+    ).body;
+    expect(done).toMatchObject({ status: 'done', completedBy: { id: s.tara.userId } });
+    await s.tara.agent
+      .patch(`/api/v1/tasks/${task.id}`)
+      .set(s.h)
+      .send({ status: 'open', version: task.version })
+      .expect(409);
+    const list = await s.owner.agent.get(`/api/v1/projects/${s.projectId}/tasks`).set(s.h);
+    expect(list.body.data).toHaveLength(1);
+    const audit = await sql.query(
+      `select action from audit_events where organization_id = $1 and action like 'task.%'
+       order by id`,
+      [s.owner.organizationId],
+    );
+    expect(audit.rows.map((r) => r.action)).toEqual(['task.created', 'task.completed']);
+  });
 });

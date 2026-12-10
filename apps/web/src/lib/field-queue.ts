@@ -45,11 +45,19 @@ export type MediaOp = Base & {
     source: 'device';
   } | null;
 };
-export type QueueItem = ActionOp | NoteOp | MediaOp;
+/** Checklist answers and submissions, and signatures (VIS-016, TEC-005). */
+export type PostOp = Base & {
+  kind: 'post';
+  endpoint: 'checklist-responses' | 'checklist-submissions' | 'signatures';
+  occurredAt: string;
+  body: Record<string, unknown>;
+};
+export type QueueItem = ActionOp | NoteOp | MediaOp | PostOp;
 export type NewQueueItem =
   | Omit<ActionOp, 'createdAt' | 'state' | 'attempts'>
   | Omit<NoteOp, 'createdAt' | 'state' | 'attempts'>
-  | Omit<MediaOp, 'createdAt' | 'state' | 'attempts'>;
+  | Omit<MediaOp, 'createdAt' | 'state' | 'attempts'>
+  | Omit<PostOp, 'createdAt' | 'state' | 'attempts'>;
 
 const DB = 'fsm-field';
 const STORE = 'queue';
@@ -145,6 +153,15 @@ function classify(status: number, detail: string | undefined): Outcome {
 
 async function send(item: QueueItem): Promise<Outcome> {
   const org = { organizationId: item.organizationId };
+  if (item.kind === 'post') {
+    const result = await sendJson(
+      `/api/v1/field/visits/${item.visitId}/${item.endpoint}`,
+      { ...item.body, operationId: item.id, occurredAt: item.occurredAt },
+      org,
+    );
+    if (result.ok) return { done: true };
+    return classify(result.status, result.problem.detail ?? result.problem.errors?.[0]?.message);
+  }
   if (item.kind === 'action' || item.kind === 'note') {
     const path = `/api/v1/field/visits/${item.visitId}/${item.kind === 'action' ? 'actions' : 'notes'}`;
     const body =

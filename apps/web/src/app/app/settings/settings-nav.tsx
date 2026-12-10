@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 const TABS = [
   { href: '/app/settings/business', label: 'Business' },
   { href: '/app/settings/request-forms', label: 'Online form' },
+  { href: '/app/settings/checklists', label: 'Checklists' },
   { href: '/app/settings/audit', label: 'Audit log' },
 ];
 
@@ -14,7 +15,7 @@ export function SettingsNav() {
   return (
     <nav aria-label="Settings" className="flex gap-1 border-b border-border">
       {TABS.map((tab) => {
-        const current = pathname === tab.href;
+        const current = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
         return (
           <Link
             key={tab.href}

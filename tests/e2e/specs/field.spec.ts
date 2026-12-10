@@ -273,3 +273,155 @@ test.describe('[TEC-001][TEC-002][TEC-003][TEC-004][TEC-006][VIS-001][VIS-002][V
     ).toBeVisible();
   });
 });
+
+test.describe('[VIS-016][VIS-015][TEC-005][JOB-005] checklist, evidence and signature in the field', () => {
+  test('the visit cannot be completed until its checklist has evidence and is submitted', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    const user = await signUpWithOrganization(page, 'Evidence Electric');
+    const org = user.organization.id;
+    const me = (await (await page.request.get('/api/v1/me')).json()) as { user: { id: string } };
+    const template = await post<{ id: string; version: number }>(
+      page,
+      org,
+      '/checklist-templates',
+      {
+        name: 'Panel sign-off',
+        fields: [
+          { key: 'isolated', type: 'yes_no', label: 'Supply isolated?', required: true },
+          { key: 'panel', type: 'photo', label: 'Photo of panel', required: true, minPhotos: 1 },
+        ],
+      },
+    );
+    const published = await page.request.post(
+      `/api/v1/checklist-templates/${template.id}/publish`,
+      {
+        headers: { origin: ORIGIN, 'x-organization-id': org },
+        data: { version: template.version },
+      },
+    );
+    expect(published.status()).toBe(200);
+    const customer = await post<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Sign',
+      lastName: 'Sanders',
+    });
+    const location = await post<{ id: string }>(page, org, `/customers/${customer.id}/locations`, {
+      line1: '5 Proof Pl',
+      city: 'Springfield',
+      countryCode: 'US',
+    });
+    const job = await post<{ id: string; number: string }>(page, org, '/jobs', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Consumer unit swap',
+      signatureRequired: true,
+    });
+    const start = new Date(Date.now() + 30 * 60_000);
+    const booked = await post<{ visits: { id: string }[]; project: { id: string } | null }>(
+      page,
+      org,
+      `/jobs/${job.id}/visits`,
+      {
+        startAt: start.toISOString(),
+        endAt: new Date(start.getTime() + 60 * 60_000).toISOString(),
+        assigneeIds: [me.user.id],
+      },
+    );
+    const visit = booked.visits[0]!;
+    await post(page, org, `/jobs/${job.id}/checklists`, {
+      templateId: template.id,
+      visitId: visit.id,
+    });
+    await post(page, org, `/projects/${booked.project!.id}/tasks`, {
+      title: 'Label the new breakers',
+      assigneeUserId: me.user.id,
+    });
+
+    await page.goto(`/field/visits/${visit.id}`);
+    for (const step of ['On my way', 'Arrived', 'Start work']) {
+      await page.getByRole('button', { name: step }).click();
+    }
+    await expect(page.getByTestId('visit-status')).toHaveText('In progress');
+    await expect(page.getByRole('button', { name: 'Complete visit' })).toBeDisabled();
+    await expect(page.getByTestId('complete-blocked')).toContainText('Panel sign-off');
+    await expect(page.getByTestId('sync-status')).toHaveText('All changes saved');
+
+    // Answers and evidence are kept on the device while offline.
+    await context.setOffline(true);
+    const checklist = page.getByRole('article', { name: 'Checklist Panel sign-off' });
+    await checklist.getByRole('button', { name: 'Yes' }).click();
+    await expect(checklist.getByRole('button', { name: 'Yes' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(checklist.getByRole('button', { name: 'Submit checklist' })).toBeDisabled();
+    await checklist
+      .getByLabel('Add photo for Photo of panel')
+      .setInputFiles({ name: 'panel.png', mimeType: 'image/png', buffer: png(50, 40) });
+    await expect(checklist.getByTestId('evidence-count')).toHaveText('1 of 1 photo');
+    await checklist.getByRole('button', { name: 'Submit checklist' }).click();
+    await expect(checklist.getByText('Submission waiting to sync')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Complete visit' })).toBeEnabled();
+
+    // TEC-005: the customer signs on the screen.
+    await page.getByRole('button', { name: 'Capture signature' }).click();
+    await page.getByLabel('Signer’s name').fill('Sign Sanders');
+    const pad = page.getByTestId('signature-canvas');
+    await pad.scrollIntoViewIfNeeded();
+    const box = (await pad.boundingBox())!;
+    await page.mouse.move(box.x + 20, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + 20, { steps: 8 });
+    await page.mouse.move(box.x + box.width - 20, box.y + box.height - 20, { steps: 8 });
+    await page.mouse.up();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByTestId('signature-status')).toHaveText(
+      '1 signature captured · 1 waiting to sync',
+    );
+    await page.getByRole('button', { name: 'Complete visit' }).click();
+
+    await context.setOffline(false);
+    await expect(page.getByTestId('sync-status')).toHaveText('All changes saved', {
+      timeout: 60_000,
+    });
+    await expect(page.getByText('This visit is complete.')).toBeVisible();
+
+    const runs = await get<{
+      data: { status: string; responses: { fieldKey: string; mediaIds: string[] }[] }[];
+    }>(page, org, `/jobs/${job.id}/checklists`);
+    expect(runs.data[0]!.status).toBe('submitted');
+    expect(runs.data[0]!.responses.find((r) => r.fieldKey === 'panel')!.mediaIds).toHaveLength(1);
+    const signatures = await get<{ data: { signerName: string; image: string }[] }>(
+      page,
+      org,
+      `/jobs/${job.id}/signatures`,
+    );
+    expect(signatures.data).toHaveLength(1);
+    expect(signatures.data[0]!.image).toMatch(/^data:image\/png;base64,/);
+    const completion = await get<{ blockers: unknown[]; canComplete: boolean }>(
+      page,
+      org,
+      `/jobs/${job.id}/completion`,
+    );
+    expect(completion).toMatchObject({ blockers: [], canComplete: true });
+
+    // VIS-015: the technician's task for this project, ticked off on site.
+    await page.reload();
+    await page.getByRole('checkbox', { name: 'Label the new breakers' }).check();
+    await expect(page.getByRole('checkbox', { name: 'Label the new breakers' })).toBeChecked();
+    await expect
+      .poll(async () =>
+        (
+          await get<{ data: { status: string }[] }>(
+            page,
+            org,
+            `/projects/${booked.project!.id}/tasks`,
+          )
+        ).data.map((t) => t.status),
+      )
+      .toEqual(['done']);
+  });
+});
