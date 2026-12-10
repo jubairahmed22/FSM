@@ -13,7 +13,7 @@ test.describe('[CRM-001..004] customers', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'New customer' })).toBeVisible();
     await page.getByLabel('Business').check();
     await page.getByLabel('Company name').fill('Riverside Apartments');
-    await page.getByLabel('Email').fill('office@riverside.test');
+    await page.getByLabel('Email', { exact: true }).fill('office@riverside.test');
     await page.getByLabel('Phone').fill('+1 312 555 0199');
     await page.getByLabel('Tags (optional)').fill('commercial, VIP');
     await page.getByLabel('Add a service location now').check();
@@ -70,7 +70,7 @@ test.describe('[CRM-001..004] customers', () => {
     await page.goto('/app/customers/new');
     await page.getByLabel('First name').fill('Jamie');
     await page.getByLabel('Last name').fill('Second');
-    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Email', { exact: true }).fill(email);
     await page.getByLabel('Phone').focus(); // blur email → live check
     await expect(page.getByRole('status').filter({ hasText: 'already exists' })).toContainText(
       'Jamie Original',

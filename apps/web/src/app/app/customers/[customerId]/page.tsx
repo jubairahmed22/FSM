@@ -240,6 +240,8 @@ export default async function CustomerPage({
               </dd>
               <dt className="text-secondary">Customer since</dt>
               <dd>{fmt.format(new Date(customer.createdAt))}</dd>
+              <dt className="text-secondary">Service emails</dt>
+              <dd>{customer.serviceEmails ? 'Yes' : 'No, customer opted out'}</dd>
             </dl>
             {customer.internalNotes ? (
               <div className="mt-4 rounded-md bg-surface-muted p-3">

@@ -28,6 +28,7 @@ const ACTION_LABELS: Record<string, string> = {
   'availability.created': 'Added time off or a schedule block',
   'availability.cancelled': 'Cancelled time off or a schedule block',
   'visit.conflict_overridden': 'Booked over a scheduling conflict',
+  'notification_settings.updated': 'Changed customer email settings',
 };
 
 const FILTERS = [

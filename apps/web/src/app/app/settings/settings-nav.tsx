@@ -7,6 +7,7 @@ const TABS = [
   { href: '/app/settings/business', label: 'Business' },
   { href: '/app/settings/request-forms', label: 'Online form' },
   { href: '/app/settings/checklists', label: 'Checklists' },
+  { href: '/app/settings/notifications', label: 'Notifications' },
   { href: '/app/settings/audit', label: 'Audit log' },
 ];
 

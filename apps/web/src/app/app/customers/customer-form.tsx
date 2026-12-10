@@ -84,6 +84,7 @@ export function CustomerForm({ organizationId, mode }: { organizationId: string;
         .map((t) => t.trim())
         .filter(Boolean),
       internalNotes: text('internalNotes'),
+      serviceEmails: data.get('serviceEmails') === 'on',
       ...(reason ? { duplicateOverride: { reason } } : {}),
     };
     if (existing) body.version = existing.version;
@@ -253,6 +254,20 @@ export function CustomerForm({ organizationId, mode }: { organizationId: string;
             className="rounded-md border border-border-strong bg-surface px-3 py-2 text-body"
           />
         </Field>
+        <label className="flex items-start gap-2 text-body">
+          <input
+            type="checkbox"
+            name="serviceEmails"
+            defaultChecked={existing?.serviceEmails ?? true}
+            className="mt-1 size-4"
+          />
+          <span>
+            Send visit reminders and service emails
+            <span className="block text-label text-secondary">
+              Untick if the customer asked not to get them. Quotes and invoices you send still go.
+            </span>
+          </span>
+        </label>
       </section>
 
       {!existing ? (
