@@ -198,6 +198,7 @@ export const ReportRevisionSchema = ReportRevisionSummarySchema.extend({
 export type CreateReportInput = z.output<typeof CreateReportSchema>;
 export type UpdateReportInput = z.output<typeof UpdateReportSchema>;
 export type ReportItemInput = z.output<typeof ReportItemInputSchema>;
+export type ReportItem = z.infer<typeof ReportItemSchema>;
 export type Report = z.infer<typeof ReportSchema>;
 export type ReportSummary = z.infer<typeof ReportSummarySchema>;
 export type ReportRevisionSummary = z.infer<typeof ReportRevisionSummarySchema>;

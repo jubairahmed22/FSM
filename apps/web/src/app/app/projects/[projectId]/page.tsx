@@ -12,6 +12,8 @@ import { Comparisons } from './comparisons';
 import { MediaLibrary } from './media-library';
 import { ProjectActions } from './project-actions';
 import { ProjectLabels } from './project-labels';
+import { ReportsPanel } from './reports-panel';
+import { ShareLinks } from './share-links';
 import { TasksPanel } from './tasks-panel';
 
 export const metadata: Metadata = { title: 'Project' };
@@ -135,6 +137,26 @@ export default async function ProjectPage({
             canCreate={permissions.has('media.upload') && !p.archivedAt}
             canApprove={permissions.has('media.manage') && !p.archivedAt}
           />
+          {permissions.has('project.read') || permissions.has('project.read_assigned') ? (
+            <ReportsPanel
+              organizationId={organization.id}
+              projectId={p.id}
+              projectName={p.name}
+              locale={organization.locale}
+              timezone={organization.timezone}
+              canCreate={permissions.has('report.create') && !p.archivedAt}
+            />
+          ) : null}
+          {permissions.has('share.manage') ? (
+            <ShareLinks
+              organizationId={organization.id}
+              projectId={p.id}
+              projectName={p.name}
+              locale={organization.locale}
+              timezone={organization.timezone}
+              canShare={!p.archivedAt}
+            />
+          ) : null}
           <div className="rounded-lg border border-border bg-surface p-4">
             <CommentThread
               organizationId={organization.id}
