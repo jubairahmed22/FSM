@@ -1,0 +1,14 @@
+{
+  "name": "FSM Field",
+  "short_name": "FSM Field",
+  "description": "Your visits, status updates, notes and photos, even without signal.",
+  "start_url": "/field/today",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#0b6b6f",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
