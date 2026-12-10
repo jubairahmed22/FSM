@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Mailer } from './email/mailer.js';
-import { invitationEmail, quoteEmail } from './email/templates.js';
+import { invitationEmail, invoiceEmail, quoteEmail } from './email/templates.js';
 import type { DomainEventJob } from './queues.js';
 
 export type DomainEventHandler = (job: DomainEventJob, logger: Logger) => Promise<void>;
@@ -24,6 +24,16 @@ const QuoteEmailPayload = z.object({
   title: z.string(),
   total: z.string(),
   expiryDate: z.iso.date(),
+  viewUrl: z.url(),
+});
+
+const InvoiceEmailPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  invoiceNumber: z.string(),
+  title: z.string(),
+  balance: z.string(),
+  dueDate: z.iso.date(),
   viewUrl: z.url(),
 });
 
@@ -75,6 +85,8 @@ export function createHandlers({ mailer, redis, processMedia }: HandlerDependenc
       ),
     'quote.email_requested': (event, log) =>
       sendOnce(event, log, quoteEmail(QuoteEmailPayload.parse(event.payload)), 'quote'),
+    'invoice.email_requested': (event, log) =>
+      sendOnce(event, log, invoiceEmail(InvoiceEmailPayload.parse(event.payload)), 'invoice'),
     ...(processMedia ? { 'media.uploaded': processMedia } : {}),
   };
   return handlers;

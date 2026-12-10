@@ -11,18 +11,53 @@ const FONT_BOLD = fileURLToPath(
 const MARGIN = 50;
 const MUTED = '#555555';
 
+/** The parts of a customer document both quotes and invoices print. */
+export type PrintableDocument = Pick<
+  QuoteDocument,
+  'number' | 'title' | 'currency' | 'locale' | 'taxRate' | 'message' | 'terms'
+> & {
+  business: Omit<QuoteDocument['business'], 'logoUrl'>;
+  customer: { name: string; location: string };
+  lines: QuoteDocument['lines'];
+  totals: QuoteDocument['totals'];
+};
+
+/** What differs between document kinds: the heading, the facts under it and extra totals. */
+export interface PdfLayout {
+  heading: string;
+  /** Lines under the heading, given the long date formatter. */
+  facts: (date: (iso: string) => string) => string[];
+  preparedFor: string;
+  /** Rows after the total, e.g. paid and balance due; amounts as decimal strings. */
+  extraTotals?: { label: string; amount: string; bold?: boolean }[];
+}
+
 /**
  * QUO-003: the branded PDF of a quote document (an issued revision or the draft preview). It is
  * drawn from the same document the customer page shows, so the two always agree.
  */
 export function renderQuotePdf(d: QuoteDocument, logo: Buffer | null): Promise<Buffer> {
+  return renderDocumentPdf(d, logo, {
+    heading: `Quote ${d.number}`,
+    facts: (date) => [
+      d.revision ? `Revision ${d.revision}` : 'Preview — not yet sent',
+      `Issued ${date(d.issueDate)}`,
+      `Valid until ${date(d.expiryDate)}`,
+    ],
+    preparedFor: 'Prepared for',
+  });
+}
+
+/** Draws a quote or invoice (FIN-002 reuses the quote layout). */
+export function renderDocumentPdf(
+  d: PrintableDocument,
+  logo: Buffer | null,
+  layout: PdfLayout,
+): Promise<Buffer> {
   const doc = new PDFDocument({
     size: 'A4',
     margin: MARGIN,
-    info: {
-      Title: `Quote ${d.number}${d.revision ? ` (revision ${d.revision})` : ''}`,
-      Author: d.business.name,
-    },
+    info: { Title: layout.heading, Author: d.business.name },
   });
   doc.registerFont('body', FONT);
   doc.registerFont('bold', FONT_BOLD);
@@ -65,14 +100,9 @@ export function renderQuotePdf(d: QuoteDocument, logo: Buffer | null): Promise<B
   const leftBottom = doc.y;
 
   doc.font('bold').fontSize(16).fillColor('black');
-  doc.text(`Quote ${d.number}`, MARGIN, MARGIN, { width, align: 'right' });
+  doc.text(layout.heading, MARGIN, MARGIN, { width, align: 'right' });
   doc.font('body').fontSize(9).fillColor(MUTED);
-  doc.text(d.revision ? `Revision ${d.revision}` : 'Preview — not yet sent', {
-    width,
-    align: 'right',
-  });
-  doc.text(`Issued ${date(d.issueDate)}`, { width, align: 'right' });
-  doc.text(`Valid until ${date(d.expiryDate)}`, { width, align: 'right' });
+  for (const fact of layout.facts(date)) doc.text(fact, { width, align: 'right' });
 
   y = Math.max(leftBottom, doc.y) + 16;
   doc
@@ -86,7 +116,7 @@ export function renderQuotePdf(d: QuoteDocument, logo: Buffer | null): Promise<B
     .font('body')
     .fontSize(9)
     .fillColor(MUTED)
-    .text('Prepared for', MARGIN, y + 14);
+    .text(layout.preparedFor, MARGIN, y + 14);
   doc.font('bold').fontSize(11).fillColor('black').text(d.customer.name);
   doc.font('body').fontSize(9).text(d.customer.location);
   doc.moveDown(0.8).font('bold').fontSize(13).text(d.title);
@@ -153,6 +183,7 @@ export function renderQuotePdf(d: QuoteDocument, logo: Buffer | null): Promise<B
   if (!/^0(\.0+)?$/.test(d.totals.discount)) totalRow('Discounts', `−${money(d.totals.discount)}`);
   totalRow(`Tax (${d.taxRate}%)`, money(d.totals.tax));
   totalRow('Total', money(d.totals.total), true);
+  for (const row of layout.extraTotals ?? []) totalRow(row.label, money(row.amount), row.bold);
 
   if (d.terms) {
     doc

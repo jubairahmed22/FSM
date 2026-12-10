@@ -1,0 +1,245 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  check,
+  date,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { id, organizationId, timestamps } from './columns.js';
+import { users } from './identity.js';
+import { CATALOG_ITEM_TYPES, catalogItems, TAX_TREATMENTS } from './catalog.js';
+import { customers, serviceLocations } from './crm.js';
+import { jobs, jobVisits } from './jobs.js';
+import { branches, organizations } from './tenancy.js';
+
+export const INVOICE_LIFECYCLE = ['draft', 'issued', 'void'] as const;
+export const PAYMENT_METHODS = ['cash', 'check', 'bank_transfer', 'card', 'other'] as const;
+
+/**
+ * Invoices (FIN-001…005, ruling C-3). Only the lifecycle is stored; payment status and overdue
+ * are derived. Lines and totals change only while `lifecycle = 'draft'` (a trigger enforces it).
+ * Issuing freezes the customer-facing document in `document` (FIN-002). `paid_minor` is the sum
+ * of the invoice's payments, kept in the same transaction, and can never exceed the total.
+ */
+export const invoices = pgTable(
+  'invoices',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    branchId: uuid().notNull(),
+    number: text().notNull(),
+    customerId: uuid().notNull(),
+    serviceLocationId: uuid().notNull(),
+    jobId: uuid(),
+    /** JOB-006: invoices for one visit of the job. */
+    visitId: uuid(),
+    title: text().notNull(),
+    lifecycle: text({ enum: INVOICE_LIFECYCLE }).notNull().default('draft'),
+    currency: text().notNull(),
+    /** Set when issued. */
+    issueDate: date(),
+    dueDate: date().notNull(),
+    taxRate: numeric({ precision: 7, scale: 4 }).notNull().default('0'),
+    message: text().notNull().default(''),
+    terms: text().notNull().default(''),
+    /** Never shown to the customer (CUS-002). */
+    internalNotes: text().notNull().default(''),
+    subtotalMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    discountMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    taxMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    totalMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    paidMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    /** The issued, customer-facing document (InvoiceDocument without payments). */
+    document: jsonb().$type<Record<string, unknown>>(),
+    issuedAt: timestamp({ withTimezone: true }),
+    issuedByUserId: uuid().references(() => users.id),
+    voidedAt: timestamp({ withTimezone: true }),
+    voidReason: text(),
+    firstViewedAt: timestamp({ withTimezone: true }),
+    lastViewedAt: timestamp({ withTimezone: true }),
+    createdByUserId: uuid().references(() => users.id),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('invoices_org_id_unique').on(t.organizationId, t.id),
+    unique('invoices_org_number_unique').on(t.organizationId, t.number),
+    foreignKey({
+      name: 'invoices_branch_fk',
+      columns: [t.organizationId, t.branchId],
+      foreignColumns: [branches.organizationId, branches.id],
+    }),
+    foreignKey({
+      name: 'invoices_customer_fk',
+      columns: [t.organizationId, t.customerId],
+      foreignColumns: [customers.organizationId, customers.id],
+    }),
+    foreignKey({
+      name: 'invoices_location_fk',
+      columns: [t.organizationId, t.serviceLocationId],
+      foreignColumns: [serviceLocations.organizationId, serviceLocations.id],
+    }),
+    foreignKey({
+      name: 'invoices_job_fk',
+      columns: [t.organizationId, t.jobId],
+      foreignColumns: [jobs.organizationId, jobs.id],
+    }),
+    foreignKey({
+      name: 'invoices_visit_fk',
+      columns: [t.organizationId, t.visitId],
+      foreignColumns: [jobVisits.organizationId, jobVisits.id],
+    }),
+    index('invoices_org_lifecycle_idx').on(t.organizationId, t.lifecycle, t.id),
+    index('invoices_org_customer_idx').on(t.organizationId, t.customerId),
+    index('invoices_org_job_idx').on(t.organizationId, t.jobId),
+    check('invoices_lifecycle_check', sql`${t.lifecycle} in ('draft', 'issued', 'void')`),
+    check('invoices_title_check', sql`length(${t.title}) between 1 and 200`),
+    check('invoices_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check('invoices_tax_rate_check', sql`${t.taxRate} between 0 and 100`),
+    check(
+      'invoices_totals_check',
+      sql`${t.subtotalMinor} >= 0 and ${t.discountMinor} >= 0 and ${t.taxMinor} >= 0 and ${t.totalMinor} = ${t.subtotalMinor} - ${t.discountMinor} + ${t.taxMinor}`,
+    ),
+    // FIN-005: no overpayment without a credit workflow (P1).
+    check('invoices_paid_check', sql`${t.paidMinor} between 0 and ${t.totalMinor}`),
+    check('invoices_visit_needs_job_check', sql`${t.visitId} is null or ${t.jobId} is not null`),
+    check(
+      'invoices_issued_check',
+      sql`(${t.lifecycle} = 'draft') = (${t.issueDate} is null and ${t.document} is null) or ${t.lifecycle} = 'void'`,
+    ),
+    check('invoices_due_check', sql`${t.issueDate} is null or ${t.dueDate} >= ${t.issueDate}`),
+    check(
+      'invoices_void_check',
+      sql`(${t.lifecycle} = 'void') = (${t.voidReason} is not null and ${t.voidedAt} is not null)`,
+    ),
+    check('invoices_void_unpaid_check', sql`${t.lifecycle} <> 'void' or ${t.paidMinor} = 0`),
+  ],
+);
+
+/** Lines of a draft invoice; frozen with the invoice once issued. */
+export const invoiceLineItems = pgTable(
+  'invoice_line_items',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    invoiceId: uuid().notNull(),
+    position: integer().notNull(),
+    catalogItemId: uuid(),
+    itemType: text({ enum: CATALOG_ITEM_TYPES }).notNull(),
+    name: text().notNull(),
+    description: text().notNull().default(''),
+    unit: text().notNull().default('each'),
+    quantity: numeric({ precision: 18, scale: 6 }).notNull(),
+    unitPrice: numeric({ precision: 18, scale: 6 }).notNull(),
+    /** Internal only (CAT-003). */
+    unitCost: numeric({ precision: 18, scale: 6 }),
+    taxTreatment: text({ enum: TAX_TREATMENTS }).notNull(),
+    lineTotalMinor: bigint({ mode: 'bigint' }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('invoice_line_items_position_unique').on(t.organizationId, t.invoiceId, t.position),
+    foreignKey({
+      name: 'invoice_line_items_invoice_fk',
+      columns: [t.organizationId, t.invoiceId],
+      foreignColumns: [invoices.organizationId, invoices.id],
+    }),
+    foreignKey({
+      name: 'invoice_line_items_catalog_fk',
+      columns: [t.organizationId, t.catalogItemId],
+      foreignColumns: [catalogItems.organizationId, catalogItems.id],
+    }),
+    check(
+      'invoice_line_items_type_check',
+      sql`${t.itemType} in ('service', 'material', 'fee', 'discount')`,
+    ),
+    check('invoice_line_items_tax_check', sql`${t.taxTreatment} in ('taxable', 'exempt')`),
+    check('invoice_line_items_name_check', sql`length(${t.name}) between 1 and 200`),
+    check('invoice_line_items_quantity_check', sql`${t.quantity} > 0`),
+    check('invoice_line_items_price_check', sql`${t.unitPrice} >= 0`),
+    check('invoice_line_items_position_check', sql`${t.position} >= 0`),
+  ],
+);
+
+/** Customer links (CUS-002): only a SHA-256 of the token is stored; revoked, never deleted. */
+export const invoiceLinks = pgTable(
+  'invoice_links',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    invoiceId: uuid().notNull(),
+    tokenHash: text().notNull().unique('invoice_links_token_hash_unique'),
+    createdByUserId: uuid().references(() => users.id),
+    revokedAt: timestamp({ withTimezone: true }),
+    lastUsedAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('invoice_links_org_id_unique').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'invoice_links_invoice_fk',
+      columns: [t.organizationId, t.invoiceId],
+      foreignColumns: [invoices.organizationId, invoices.id],
+    }),
+    index('invoice_links_invoice_idx').on(t.organizationId, t.invoiceId),
+    check('invoice_links_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
+/**
+ * Manual payment records (FIN-003). Append-only: a mistake is corrected by a reversal (P1,
+ * FIN-007), never by editing or deleting. `idempotency_key` makes a retried submit harmless.
+ */
+export const payments = pgTable(
+  'payments',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    invoiceId: uuid().notNull(),
+    amountMinor: bigint({ mode: 'bigint' }).notNull(),
+    currency: text().notNull(),
+    method: text({ enum: PAYMENT_METHODS }).notNull(),
+    receivedOn: date().notNull(),
+    reference: text().notNull().default(''),
+    notes: text().notNull().default(''),
+    idempotencyKey: uuid().notNull(),
+    recordedByUserId: uuid().references(() => users.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('payments_idempotency_unique').on(t.organizationId, t.idempotencyKey),
+    foreignKey({
+      name: 'payments_invoice_fk',
+      columns: [t.organizationId, t.invoiceId],
+      foreignColumns: [invoices.organizationId, invoices.id],
+    }),
+    index('payments_invoice_idx').on(t.organizationId, t.invoiceId),
+    check('payments_amount_check', sql`${t.amountMinor} > 0`),
+    check('payments_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      'payments_method_check',
+      sql`${t.method} in ('cash', 'check', 'bank_transfer', 'card', 'other')`,
+    ),
+    check('payments_reference_check', sql`length(${t.reference}) <= 200`),
+    check('payments_notes_check', sql`length(${t.notes}) <= 2000`),
+  ],
+);

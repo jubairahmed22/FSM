@@ -241,6 +241,8 @@ export const organizationSettings = pgTable(
     defaultTaxRate: numeric({ precision: 7, scale: 4 }).notNull().default('0'),
     /** Days from the issue date until a new quote expires (QUO-001). */
     quoteValidityDays: integer().notNull().default(30),
+    /** Days from the issue date until a new invoice is due (FIN-001). */
+    invoiceDueDays: integer().notNull().default(14),
     /** Printed at the bottom of quotes and invoices (ORG-004); snapshotted when a document is issued. */
     documentFooter: text(),
     /** Object-storage key of the current logo (ORG-004), under organizations/<id>/. */
@@ -270,6 +272,10 @@ export const organizationSettings = pgTable(
       sql`${t.logoKey} like 'organizations/' || ${t.organizationId}::text || '/%'`,
     ),
     check('organization_settings_tax_rate_check', sql`${t.defaultTaxRate} between 0 and 100`),
+    check(
+      'organization_settings_invoice_due_days_check',
+      sql`${t.invoiceDueDays} between 0 and 365`,
+    ),
     check(
       'organization_settings_quote_validity_check',
       sql`${t.quoteValidityDays} between 1 and 365`,

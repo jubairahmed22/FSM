@@ -1,0 +1,790 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+  CreateInvoiceInput,
+  CreateJobInvoiceInput,
+  Invoice,
+  InvoiceListQuery,
+  InvoiceSummary,
+  QuoteLineInput,
+  RecordPaymentInput,
+  UpdateInvoiceInput,
+  VoidInvoiceInput,
+} from '@fsm/contracts';
+import {
+  balanceMinor,
+  checkPayment,
+  currencyMinorDigits,
+  formatTotals,
+  fromMinor,
+  invoiceActions,
+  invoiceDisplayStatus,
+  isOverdue,
+  normalizeDecimal,
+  toMinor,
+  type DocumentTotals,
+  type InvoiceLifecycle,
+} from '@fsm/domain';
+import {
+  allocateDocumentNumber,
+  and,
+  asc,
+  branches,
+  customers,
+  desc,
+  eq,
+  invoiceLineItems,
+  invoiceLinks,
+  invoices,
+  isNull,
+  jobLineItems,
+  jobs,
+  jobVisits,
+  lt,
+  ne,
+  or,
+  organizations,
+  organizationSettings,
+  payments,
+  recordAuditEvent,
+  serviceLocations,
+  sql,
+  withTenant,
+  type DatabaseHandle,
+  type SQL,
+  type Transaction,
+} from '@fsm/database';
+import { ApiError, RequestValidationError } from '../../common/api-error.js';
+import type { TenantContext } from '../../common/request-auth.js';
+import { currentRequestContext } from '../../common/request-context.js';
+import { DATABASE } from '../../database/database.module.js';
+import { likeEscape } from '../customers/customer-rules.js';
+import { catalogCosts, totalsOrThrow, validateServiceLocation } from '../quotes/quotes.service.js';
+
+export const invoiceNotFound = () => new ApiError(404, 'invoice_not_found', 'Invoice not found.');
+export const invoiceConflict = () =>
+  new ApiError(
+    409,
+    'edit_conflict',
+    'Someone else changed this invoice while you were working on it. Reload to see their changes.',
+  );
+const invalid = (path: string, code: string, message: string) =>
+  new RequestValidationError([{ path, code, message }]);
+
+/** The organization's calendar date (C-3: overdue is judged in the organization's zone). */
+export const orgToday = (organizationId: string) =>
+  sql<string>`(now() at time zone (select timezone from organizations where id = ${organizationId}))::date`;
+
+type Row = {
+  invoice: typeof invoices.$inferSelect;
+  customerName: string;
+  jobNumber: string | null;
+  today: string;
+  createdByName: string | null;
+  issuedByName: string | null;
+  location: { name: string | null; line1: string; city: string };
+};
+
+/** Invoices and payment records (FIN-001…005, JOB-006). */
+@Injectable()
+export class InvoicesService {
+  constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
+
+  tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
+    return withTenant(this.database.db, tenant, fn);
+  }
+
+  audit(
+    tx: Transaction,
+    tenant: TenantContext,
+    action: string,
+    invoice: { id: string; customerId: string; number: string },
+    metadata: Record<string, unknown> = {},
+  ) {
+    return recordAuditEvent(tx, {
+      organizationId: tenant.organizationId,
+      actor: { type: 'user', userId: tenant.userId },
+      action,
+      entityType: 'invoice',
+      entityId: invoice.id,
+      request: currentRequestContext(),
+      // customerId puts the event on the customer's timeline (CRM-003).
+      metadata: { customerId: invoice.customerId, number: invoice.number, ...metadata },
+    });
+  }
+
+  private select(tx: Transaction, organizationId: string) {
+    return tx
+      .select({
+        invoice: invoices,
+        customerName: customers.displayName,
+        jobNumber: jobs.number,
+        today: sql<string>`${orgToday(organizationId)}::text`,
+        createdByName: sql<
+          string | null
+        >`(select u.name from users u where u.id = "invoices"."created_by_user_id")`,
+        issuedByName: sql<
+          string | null
+        >`(select u.name from users u where u.id = "invoices"."issued_by_user_id")`,
+        location: {
+          name: serviceLocations.name,
+          line1: serviceLocations.line1,
+          city: serviceLocations.city,
+        },
+      })
+      .from(invoices)
+      .innerJoin(customers, eq(customers.id, invoices.customerId))
+      .innerJoin(serviceLocations, eq(serviceLocations.id, invoices.serviceLocationId))
+      .leftJoin(jobs, eq(jobs.id, invoices.jobId))
+      .$dynamic();
+  }
+
+  // ---- Reading -------------------------------------------------------------------------------
+
+  list(tenant: TenantContext, query: InvoiceListQuery) {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const today = orgToday(org);
+      const issued = eq(invoices.lifecycle, 'issued');
+      const unpaid = sql`${invoices.paidMinor} < ${invoices.totalMinor}`;
+      const notDue = sql`${invoices.dueDate} >= ${today}`;
+      const byStatus: Record<InvoiceListQuery['status'], SQL | undefined> = {
+        all: undefined,
+        draft: eq(invoices.lifecycle, 'draft'),
+        void: eq(invoices.lifecycle, 'void'),
+        outstanding: and(issued, unpaid),
+        open: or(eq(invoices.lifecycle, 'draft'), and(issued, unpaid)),
+        paid: and(issued, sql`${invoices.paidMinor} >= ${invoices.totalMinor}`),
+        overdue: and(issued, unpaid, sql`${invoices.dueDate} < ${today}`),
+        partially_paid: and(issued, unpaid, notDue, sql`${invoices.paidMinor} > 0`),
+        issued: and(issued, unpaid, notDue, sql`${invoices.paidMinor} = 0`),
+      };
+      const conditions: (SQL | undefined)[] = [
+        eq(invoices.organizationId, org),
+        byStatus[query.status],
+      ];
+      if (query.customerId) conditions.push(eq(invoices.customerId, query.customerId));
+      if (query.jobId) conditions.push(eq(invoices.jobId, query.jobId));
+      if (query.q) {
+        const pattern = `%${likeEscape(query.q)}%`;
+        conditions.push(
+          or(
+            sql`${invoices.number} ilike ${pattern}`,
+            sql`${invoices.title} ilike ${pattern}`,
+            sql`${customers.displayName} ilike ${pattern}`,
+          ),
+        );
+      }
+      if (query.cursor) {
+        if (!/^[0-9a-f-]{36}$/.test(query.cursor)) {
+          throw invalid('query.cursor', 'invalid_cursor', 'Invalid cursor');
+        }
+        conditions.push(lt(invoices.id, query.cursor));
+      }
+      const rows = await this.select(tx, org)
+        .where(and(...conditions))
+        .orderBy(desc(invoices.id))
+        .limit(query.limit + 1);
+      const page = rows.slice(0, query.limit);
+      return {
+        data: page.map(summary),
+        nextCursor: rows.length > query.limit ? page.at(-1)!.invoice.id : null,
+      };
+    });
+  }
+
+  async load(tx: Transaction, tenant: TenantContext, id: string): Promise<Invoice> {
+    const org = tenant.organizationId;
+    const [row] = await this.select(tx, org).where(
+      and(eq(invoices.organizationId, org), eq(invoices.id, id)),
+    );
+    if (!row) throw invoiceNotFound();
+    const lines = await tx
+      .select()
+      .from(invoiceLineItems)
+      .where(and(eq(invoiceLineItems.organizationId, org), eq(invoiceLineItems.invoiceId, id)))
+      .orderBy(asc(invoiceLineItems.position));
+    const paymentRows = tenant.permissions.has('payment.read')
+      ? await tx
+          .select({
+            payment: payments,
+            recordedByName: sql<
+              string | null
+            >`(select u.name from users u where u.id = "payments"."recorded_by_user_id")`,
+          })
+          .from(payments)
+          .where(and(eq(payments.organizationId, org), eq(payments.invoiceId, id)))
+          .orderBy(asc(payments.id))
+      : [];
+    const [link] = await tx
+      .select({ createdAt: invoiceLinks.createdAt, lastUsedAt: invoiceLinks.lastUsedAt })
+      .from(invoiceLinks)
+      .where(
+        and(
+          eq(invoiceLinks.organizationId, org),
+          eq(invoiceLinks.invoiceId, id),
+          isNull(invoiceLinks.revokedAt),
+        ),
+      )
+      .orderBy(desc(invoiceLinks.id))
+      .limit(1);
+    const i = row.invoice;
+    const digits = currencyMinorDigits(i.currency);
+    const showCost = tenant.permissions.has('service.manage');
+    return {
+      ...summary(row),
+      serviceLocation: {
+        id: i.serviceLocationId,
+        label: [row.location.name, row.location.line1, row.location.city]
+          .filter(Boolean)
+          .join(', '),
+      },
+      taxRate: normalizeDecimal(i.taxRate),
+      message: i.message,
+      terms: i.terms,
+      internalNotes: i.internalNotes,
+      totals: formatTotals(
+        {
+          lines: [],
+          subtotalMinor: i.subtotalMinor,
+          discountMinor: i.discountMinor,
+          taxableMinor: 0n,
+          taxMinor: i.taxMinor,
+          totalMinor: i.totalMinor,
+        },
+        digits,
+      ),
+      lines: lines.map((l) => ({
+        id: l.id,
+        position: l.position,
+        catalogItemId: l.catalogItemId,
+        itemType: l.itemType,
+        name: l.name,
+        description: l.description,
+        unit: l.unit,
+        quantity: normalizeDecimal(l.quantity),
+        unitPrice: normalizeDecimal(l.unitPrice),
+        ...(showCost
+          ? { unitCost: l.unitCost === null ? null : normalizeDecimal(l.unitCost) }
+          : {}),
+        taxTreatment: l.taxTreatment,
+        lineTotal: fromMinor(l.lineTotalMinor, digits),
+      })),
+      payments: paymentRows.map(({ payment: p, recordedByName }) => ({
+        id: p.id,
+        amount: fromMinor(p.amountMinor, digits),
+        method: p.method,
+        receivedOn: p.receivedOn,
+        reference: p.reference,
+        notes: p.notes,
+        recordedBy:
+          p.recordedByUserId && recordedByName
+            ? { id: p.recordedByUserId, name: recordedByName }
+            : null,
+        createdAt: p.createdAt.toISOString(),
+      })),
+      allowedActions: invoiceActions(i.lifecycle as InvoiceLifecycle, i.paidMinor),
+      issuedAt: i.issuedAt?.toISOString() ?? null,
+      issuedBy:
+        i.issuedByUserId && row.issuedByName
+          ? { id: i.issuedByUserId, name: row.issuedByName }
+          : null,
+      voidedAt: i.voidedAt?.toISOString() ?? null,
+      voidReason: i.voidReason,
+      firstViewedAt: i.firstViewedAt?.toISOString() ?? null,
+      lastViewedAt: i.lastViewedAt?.toISOString() ?? null,
+      link: link
+        ? {
+            createdAt: link.createdAt.toISOString(),
+            lastUsedAt: link.lastUsedAt?.toISOString() ?? null,
+          }
+        : null,
+      createdBy:
+        i.createdByUserId && row.createdByName
+          ? { id: i.createdByUserId, name: row.createdByName }
+          : null,
+      version: i.version,
+      updatedAt: i.updatedAt.toISOString(),
+    };
+  }
+
+  get(tenant: TenantContext, id: string) {
+    return this.tx(tenant, (tx) => this.load(tx, tenant, id));
+  }
+
+  /** Locks the invoice row for the rest of the transaction, then loads it. */
+  async lockAndLoad(tx: Transaction, tenant: TenantContext, id: string) {
+    const [locked] = await tx
+      .select({ id: invoices.id })
+      .from(invoices)
+      .where(and(eq(invoices.organizationId, tenant.organizationId), eq(invoices.id, id)))
+      .for('update');
+    if (!locked) throw invoiceNotFound();
+    return this.load(tx, tenant, id);
+  }
+
+  // ---- Writing -------------------------------------------------------------------------------
+
+  private async replaceLines(
+    tx: Transaction,
+    tenant: TenantContext,
+    invoiceId: string,
+    lines: readonly QuoteLineInput[],
+    totals: DocumentTotals,
+    costs?: Map<number, string | null>,
+  ) {
+    const catalog = await catalogCosts(tx, tenant, lines);
+    await tx
+      .delete(invoiceLineItems)
+      .where(
+        and(
+          eq(invoiceLineItems.organizationId, tenant.organizationId),
+          eq(invoiceLineItems.invoiceId, invoiceId),
+        ),
+      );
+    if (lines.length === 0) return;
+    await tx.insert(invoiceLineItems).values(
+      lines.map((line, position) => ({
+        ...line,
+        organizationId: tenant.organizationId,
+        invoiceId,
+        position,
+        unitCost:
+          costs?.get(position) ??
+          (line.catalogItemId ? (catalog.get(line.catalogItemId) ?? null) : null),
+        lineTotalMinor: totals.lines[position]!,
+      })),
+    );
+  }
+
+  private async defaults(tx: Transaction, tenant: TenantContext) {
+    const [org] = await tx
+      .select({
+        currency: organizations.defaultCurrency,
+        taxRate: organizationSettings.defaultTaxRate,
+        today: sql<string>`(now() at time zone ${organizations.timezone})::date::text`,
+        due: sql<string>`((now() at time zone ${organizations.timezone})::date + ${organizationSettings.invoiceDueDays})::text`,
+      })
+      .from(organizations)
+      .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
+      .where(eq(organizations.id, tenant.organizationId));
+    const [branch] = await tx
+      .select({ id: branches.id })
+      .from(branches)
+      .where(and(eq(branches.organizationId, tenant.organizationId), eq(branches.isDefault, true)));
+    return { ...org!, branchId: branch!.id };
+  }
+
+  private async insert(
+    tx: Transaction,
+    tenant: TenantContext,
+    values: {
+      customerId: string;
+      serviceLocationId: string;
+      jobId: string | null;
+      visitId: string | null;
+      title: string;
+      message: string;
+      terms: string;
+      internalNotes: string;
+      taxRate?: string;
+      dueDate?: string;
+      lines: QuoteLineInput[];
+      costs?: Map<number, string | null>;
+    },
+  ) {
+    const d = await this.defaults(tx, tenant);
+    const dueDate = values.dueDate ?? d.due;
+    if (dueDate < d.today) {
+      throw invalid('body.dueDate', 'due_in_past', 'The due date must be today or later');
+    }
+    const taxRate = values.taxRate ?? normalizeDecimal(d.taxRate);
+    const totals = totalsOrThrow(values.lines, taxRate, currencyMinorDigits(d.currency), 'invoice');
+    const number = await allocateDocumentNumber(tx, tenant.organizationId, 'invoice');
+    const [row] = await tx
+      .insert(invoices)
+      .values({
+        organizationId: tenant.organizationId,
+        branchId: d.branchId,
+        number,
+        customerId: values.customerId,
+        serviceLocationId: values.serviceLocationId,
+        jobId: values.jobId,
+        visitId: values.visitId,
+        title: values.title,
+        message: values.message,
+        terms: values.terms,
+        internalNotes: values.internalNotes,
+        currency: d.currency,
+        dueDate,
+        taxRate,
+        subtotalMinor: totals.subtotalMinor,
+        discountMinor: totals.discountMinor,
+        taxMinor: totals.taxMinor,
+        totalMinor: totals.totalMinor,
+        createdByUserId: tenant.userId,
+      })
+      .returning({ id: invoices.id });
+    await this.replaceLines(tx, tenant, row!.id, values.lines, totals, values.costs);
+    await this.audit(
+      tx,
+      tenant,
+      'invoice.created',
+      { id: row!.id, customerId: values.customerId, number },
+      values.jobId ? { jobId: values.jobId, visitId: values.visitId } : {},
+    );
+    return row!.id;
+  }
+
+  create(tenant: TenantContext, input: CreateInvoiceInput): Promise<Invoice> {
+    return this.tx(tenant, async (tx) => {
+      const [customer] = await tx
+        .select({ status: customers.status })
+        .from(customers)
+        .where(
+          and(
+            eq(customers.organizationId, tenant.organizationId),
+            eq(customers.id, input.customerId),
+          ),
+        );
+      if (!customer) throw invalid('body.customerId', 'invalid_customer', 'Choose a customer');
+      if (customer.status !== 'active') {
+        throw invalid('body.customerId', 'customer_archived', 'This customer is archived');
+      }
+      await validateServiceLocation(tx, tenant, input.customerId, input.serviceLocationId);
+      const id = await this.insert(tx, tenant, { ...input, jobId: null, visitId: null });
+      return this.load(tx, tenant, id);
+    });
+  }
+
+  /**
+   * JOB-006: a whole-job invoice starts with the job's lines; a visit invoice starts empty.
+   * To avoid billing twice, a whole-job invoice is refused while the job has any invoice, and
+   * a visit invoice while the visit or the whole job has one (void invoices do not count).
+   */
+  createFromJob(
+    tenant: TenantContext,
+    jobId: string,
+    input: CreateJobInvoiceInput,
+  ): Promise<Invoice> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const [job] = await tx
+        .select()
+        .from(jobs)
+        .where(and(eq(jobs.organizationId, org), eq(jobs.id, jobId)))
+        .for('update');
+      if (!job) throw new ApiError(404, 'job_not_found', 'Job not found.');
+      if (job.status === 'cancelled' || job.status === 'draft') {
+        throw new ApiError(409, 'job_not_billable', `A ${job.status} job cannot be invoiced.`);
+      }
+      let visitLabel: string | null = null;
+      if (input.visitId) {
+        const visits = await tx
+          .select({ id: jobVisits.id, status: jobVisits.status, startAt: jobVisits.startAt })
+          .from(jobVisits)
+          .where(and(eq(jobVisits.organizationId, org), eq(jobVisits.jobId, jobId)))
+          .orderBy(asc(jobVisits.id));
+        const index = visits.findIndex((v) => v.id === input.visitId);
+        if (index < 0 || visits[index]!.status === 'cancelled') {
+          throw invalid('body.visitId', 'invalid_visit', 'Choose one of the job’s visits');
+        }
+        visitLabel = `visit ${index + 1}`;
+      }
+      const existing = await tx
+        .select({ number: invoices.number, visitId: invoices.visitId })
+        .from(invoices)
+        .where(
+          and(
+            eq(invoices.organizationId, org),
+            eq(invoices.jobId, jobId),
+            ne(invoices.lifecycle, 'void'),
+          ),
+        );
+      const clash = input.visitId
+        ? existing.find((e) => e.visitId === null || e.visitId === input.visitId)
+        : existing[0];
+      if (clash) {
+        throw new ApiError(
+          409,
+          'already_invoiced',
+          input.visitId && clash.visitId === input.visitId
+            ? `This visit is already on invoice ${clash.number}. Void it first to invoice again.`
+            : `This job is already on invoice ${clash.number}. Void it first to invoice again.`,
+          { invoiceNumber: clash.number },
+        );
+      }
+      const jobLines = input.visitId
+        ? []
+        : await tx
+            .select()
+            .from(jobLineItems)
+            .where(and(eq(jobLineItems.organizationId, org), eq(jobLineItems.jobId, jobId)))
+            .orderBy(asc(jobLineItems.position));
+      const id = await this.insert(tx, tenant, {
+        customerId: job.customerId,
+        serviceLocationId: job.serviceLocationId,
+        jobId,
+        visitId: input.visitId,
+        title: input.title ?? (visitLabel ? `${job.title} (${visitLabel})` : job.title),
+        message: '',
+        terms: job.terms,
+        internalNotes: '',
+        taxRate: normalizeDecimal(job.taxRate),
+        dueDate: input.dueDate,
+        lines: jobLines.map((l) => ({
+          catalogItemId: l.catalogItemId,
+          itemType: l.itemType,
+          name: l.name,
+          description: l.description,
+          unit: l.unit,
+          quantity: normalizeDecimal(l.quantity),
+          unitPrice: normalizeDecimal(l.unitPrice),
+          taxTreatment: l.taxTreatment,
+        })),
+        costs: new Map(jobLines.map((l, i) => [i, l.unitCost])),
+      });
+      return this.load(tx, tenant, id);
+    });
+  }
+
+  update(tenant: TenantContext, id: string, input: UpdateInvoiceInput): Promise<Invoice> {
+    return this.tx(tenant, async (tx) => {
+      const before = await this.lockAndLoad(tx, tenant, id);
+      if (before.lifecycle !== 'draft') {
+        throw new ApiError(
+          409,
+          'invoice_not_editable',
+          'Issued invoices cannot be changed. Void it and create a new one.',
+        );
+      }
+      if (before.version !== input.version) throw invoiceConflict();
+      const { version, lines, ...changes } = input;
+      if (changes.serviceLocationId && changes.serviceLocationId !== before.serviceLocation.id) {
+        await validateServiceLocation(tx, tenant, before.customer.id, changes.serviceLocationId);
+      }
+      if (changes.dueDate) {
+        const [{ today }] = (
+          await tx.execute<{ today: string }>(
+            sql`select ${orgToday(tenant.organizationId)}::text as today`,
+          )
+        ).rows as [{ today: string }];
+        if (changes.dueDate < today) {
+          throw invalid('body.dueDate', 'due_in_past', 'The due date must be today or later');
+        }
+      }
+      const finalLines: QuoteLineInput[] =
+        lines ??
+        before.lines.map((l) => ({
+          catalogItemId: l.catalogItemId,
+          itemType: l.itemType,
+          name: l.name,
+          description: l.description,
+          unit: l.unit,
+          quantity: l.quantity,
+          unitPrice: l.unitPrice,
+          taxTreatment: l.taxTreatment,
+        }));
+      const totals = totalsOrThrow(
+        finalLines,
+        changes.taxRate ?? before.taxRate,
+        currencyMinorDigits(before.currency),
+        'invoice',
+      );
+      const [row] = await tx
+        .update(invoices)
+        .set({
+          ...changes,
+          subtotalMinor: totals.subtotalMinor,
+          discountMinor: totals.discountMinor,
+          taxMinor: totals.taxMinor,
+          totalMinor: totals.totalMinor,
+          version: sql`${invoices.version} + 1`,
+        })
+        .where(
+          and(
+            eq(invoices.organizationId, tenant.organizationId),
+            eq(invoices.id, id),
+            eq(invoices.version, version),
+          ),
+        )
+        .returning({ id: invoices.id });
+      if (!row) throw invoiceConflict();
+      if (lines) await this.replaceLines(tx, tenant, id, lines, totals);
+      await this.audit(tx, tenant, 'invoice.updated', ids(before), {
+        changed: [...Object.keys(changes), ...(lines ? ['lines'] : [])],
+        total: formatTotals(totals, currencyMinorDigits(before.currency)).total,
+      });
+      return this.load(tx, tenant, id);
+    });
+  }
+
+  void(tenant: TenantContext, id: string, input: VoidInvoiceInput): Promise<Invoice> {
+    return this.tx(tenant, async (tx) => {
+      const before = await this.lockAndLoad(tx, tenant, id);
+      if (before.version !== input.version) throw invoiceConflict();
+      if (!before.allowedActions.includes('void')) {
+        throw new ApiError(
+          409,
+          'invalid_transition',
+          before.lifecycle === 'void'
+            ? 'This invoice is already void.'
+            : 'An invoice with payments cannot be voided. Payment reversals and credit notes come later.',
+        );
+      }
+      await tx
+        .update(invoices)
+        .set({
+          lifecycle: 'void',
+          voidReason: input.reason,
+          voidedAt: sql`now()`,
+          version: sql`${invoices.version} + 1`,
+        })
+        .where(and(eq(invoices.organizationId, tenant.organizationId), eq(invoices.id, id)));
+      await revokeInvoiceLinks(tx, tenant.organizationId, id);
+      await this.audit(tx, tenant, 'invoice.voided', ids(before), {
+        from: before.lifecycle,
+        reason: input.reason,
+      });
+      return this.load(tx, tenant, id);
+    });
+  }
+
+  /** FIN-003/005: a manual payment, idempotent by the browser's key, never above the balance. */
+  recordPayment(tenant: TenantContext, id: string, input: RecordPaymentInput): Promise<Invoice> {
+    return this.tx(tenant, async (tx) => {
+      const before = await this.lockAndLoad(tx, tenant, id);
+      const [replay] = await tx
+        .select({ invoiceId: payments.invoiceId })
+        .from(payments)
+        .where(
+          and(
+            eq(payments.organizationId, tenant.organizationId),
+            eq(payments.idempotencyKey, input.idempotencyKey),
+          ),
+        );
+      if (replay) {
+        if (replay.invoiceId !== id) {
+          throw new ApiError(409, 'idempotency_conflict', 'This payment was already recorded.');
+        }
+        return before;
+      }
+      const digits = currencyMinorDigits(before.currency);
+      if (
+        !/^\d+(\.\d+)?$/.test(input.amount) ||
+        (input.amount.split('.')[1]?.length ?? 0) > digits
+      ) {
+        throw invalid(
+          'body.amount',
+          'invalid_amount',
+          digits === 0 ? 'Enter a whole amount' : `Use at most ${digits} decimal places`,
+        );
+      }
+      const amountMinor = toMinor(input.amount, digits);
+      const [{ today }] = (
+        await tx.execute<{ today: string }>(
+          sql`select ${orgToday(tenant.organizationId)}::text as today`,
+        )
+      ).rows as [{ today: string }];
+      if (input.receivedOn > today) {
+        throw invalid(
+          'body.receivedOn',
+          'date_in_future',
+          'The payment date cannot be in the future',
+        );
+      }
+      const totalMinor = toMinor(before.total, digits);
+      const paidMinor = toMinor(before.paid, digits);
+      const check = checkPayment(before.lifecycle, totalMinor, paidMinor, amountMinor);
+      if (!check.ok) {
+        if (check.code === 'exceeds_balance') {
+          throw invalid(
+            'body.amount',
+            'exceeds_balance',
+            `The most you can record is the balance of ${before.balance}`,
+          );
+        }
+        if (check.code === 'amount_not_positive') {
+          throw invalid('body.amount', 'amount_not_positive', 'Enter an amount above zero');
+        }
+        throw new ApiError(
+          409,
+          'invoice_not_issued',
+          before.lifecycle === 'void'
+            ? 'Payments cannot be recorded on a void invoice.'
+            : 'Issue the invoice before recording a payment.',
+        );
+      }
+      // The payments_apply trigger raises paid_minor in the same statement.
+      await tx.insert(payments).values({
+        organizationId: tenant.organizationId,
+        invoiceId: id,
+        amountMinor,
+        currency: before.currency,
+        method: input.method,
+        receivedOn: input.receivedOn,
+        reference: input.reference,
+        notes: input.notes,
+        idempotencyKey: input.idempotencyKey,
+        recordedByUserId: tenant.userId,
+      });
+      const balance = balanceMinor(totalMinor, paidMinor + amountMinor);
+      await this.audit(tx, tenant, 'payment.recorded', ids(before), {
+        amount: input.amount,
+        method: input.method,
+        receivedOn: input.receivedOn,
+        balance: fromMinor(balance, digits),
+      });
+      return this.load(tx, tenant, id);
+    });
+  }
+}
+
+export function summary(row: Row): InvoiceSummary {
+  const i = row.invoice;
+  const digits = currencyMinorDigits(i.currency);
+  const facts = {
+    lifecycle: i.lifecycle as InvoiceLifecycle,
+    totalMinor: i.totalMinor,
+    paidMinor: i.paidMinor,
+    dueDate: i.dueDate,
+    today: row.today,
+  };
+  return {
+    id: i.id,
+    number: i.number,
+    title: i.title,
+    lifecycle: i.lifecycle,
+    status: invoiceDisplayStatus(facts),
+    overdue: isOverdue(facts),
+    customer: { id: i.customerId, name: row.customerName },
+    job: i.jobId && row.jobNumber ? { id: i.jobId, number: row.jobNumber } : null,
+    visitId: i.visitId,
+    currency: i.currency,
+    total: fromMinor(i.totalMinor, digits),
+    paid: fromMinor(i.paidMinor, digits),
+    balance: fromMinor(
+      i.lifecycle === 'issued' ? balanceMinor(i.totalMinor, i.paidMinor) : 0n,
+      digits,
+    ),
+    issueDate: i.issueDate,
+    dueDate: i.dueDate,
+    createdAt: i.createdAt.toISOString(),
+  };
+}
+
+/** Turns off every active customer link of an invoice. */
+export function revokeInvoiceLinks(tx: Transaction, organizationId: string, invoiceId: string) {
+  return tx
+    .update(invoiceLinks)
+    .set({ revokedAt: sql`now()` })
+    .where(
+      and(
+        eq(invoiceLinks.organizationId, organizationId),
+        eq(invoiceLinks.invoiceId, invoiceId),
+        isNull(invoiceLinks.revokedAt),
+      ),
+    )
+    .returning({ id: invoiceLinks.id });
+}
+
+export const ids = (i: Invoice) => ({ id: i.id, customerId: i.customer.id, number: i.number });

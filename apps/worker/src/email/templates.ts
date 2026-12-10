@@ -71,3 +71,38 @@ export function quoteEmail(input: QuoteEmailInput): OutgoingEmail {
 </body></html>`,
   };
 }
+
+export interface InvoiceEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  invoiceNumber: string;
+  title: string;
+  /** Already formatted in the organization's locale. */
+  balance: string;
+  dueDate: string;
+  viewUrl: string;
+}
+
+/** FIN-002: the customer's link to view an invoice and its balance. No internal data. */
+export function invoiceEmail(input: InvoiceEmailInput): OutgoingEmail {
+  const org = escapeHtml(input.organizationDisplayName);
+  const url = escapeHtml(input.viewUrl);
+  return {
+    to: input.to,
+    subject: `Invoice ${input.invoiceNumber} from ${input.organizationDisplayName}`,
+    text: [
+      `${input.organizationDisplayName} sent you invoice ${input.invoiceNumber}: ${input.title}.`,
+      `Amount due: ${input.balance}. Due on ${input.dueDate}.`,
+      '',
+      `View or download the invoice: ${input.viewUrl}`,
+      '',
+      'Keep this link private: anyone with it can see the invoice.',
+    ].join('\n'),
+    html: `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;line-height:1.5;color:#111">
+<p><strong>${org}</strong> sent you invoice ${escapeHtml(input.invoiceNumber)}: ${escapeHtml(input.title)}.</p>
+<p>Amount due: <strong>${escapeHtml(input.balance)}</strong>. Due on ${escapeHtml(input.dueDate)}.</p>
+<p><a href="${url}" style="display:inline-block;padding:10px 16px;background:#1d4ed8;color:#fff;border-radius:6px;text-decoration:none">View invoice</a></p>
+<p style="color:#555">Keep this link private: anyone with it can see the invoice.</p>
+</body></html>`,
+  };
+}
