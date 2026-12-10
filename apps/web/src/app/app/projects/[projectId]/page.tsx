@@ -8,6 +8,7 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { JobStatusBadge } from '../../jobs/status';
 import { ACTIVITY_LABELS, FAILURE_LABELS } from '../labels';
 import { CommentThread } from './comments';
+import { Comparisons } from './comparisons';
 import { MediaLibrary } from './media-library';
 import { ProjectActions } from './project-actions';
 import { ProjectLabels } from './project-labels';
@@ -27,6 +28,12 @@ function activityDetail(action: string, metadata: Record<string, unknown>) {
     ]
       .filter(Boolean)
       .join('; ');
+  }
+  if (action.startsWith('comparison.') && typeof metadata.title === 'string') {
+    return `“${metadata.title}”`;
+  }
+  if (action === 'media.annotated' && typeof metadata.revision === 'number') {
+    return `revision ${metadata.revision}`;
   }
   if (action === 'comment.created' && typeof metadata.excerpt === 'string') {
     return `“${metadata.excerpt}”`;
@@ -95,6 +102,15 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
             canMove={permissions.has('project.manage')}
             canArchive={permissions.has('media.delete')}
             canComment={permissions.has('media.upload')}
+            canManageMedia={permissions.has('media.manage')}
+          />
+          <Comparisons
+            organizationId={organization.id}
+            projectId={p.id}
+            locale={organization.locale}
+            timezone={organization.timezone}
+            canCreate={permissions.has('media.upload') && !p.archivedAt}
+            canApprove={permissions.has('media.manage') && !p.archivedAt}
           />
           <div className="rounded-lg border border-border bg-surface p-4">
             <CommentThread

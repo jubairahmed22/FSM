@@ -1,8 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronLeft, ChevronRight, Download, FileText, MapPin, X } from 'lucide-react';
-import type { Comment, Media, MediaTagSummary, Project, ProjectSummary } from '@fsm/contracts';
+import type {
+  AnnotationHistory,
+  AnnotationObject,
+  AnnotationRevision,
+  Comment,
+  Media,
+  MediaTagSummary,
+  Project,
+  ProjectSummary,
+} from '@fsm/contracts';
 import { MEDIA_CATEGORIES, type MediaCategory } from '@fsm/domain';
 import { useFeedback } from '@/components/feedback';
 import { ReasonDialog } from '@/components/reason-dialog';
@@ -10,6 +19,7 @@ import { secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
 import { CATEGORY_LABELS, FAILURE_LABELS, formatBytes } from '../labels';
 import { CommentThread, pointNumbers, type Anchor } from './comments';
+import { describeMarkup, MarkupCanvas, MarkupLayer, MarkupToolbar, useMarkupTools } from './markup';
 
 const control = 'h-10 rounded-md border border-border-strong bg-surface px-2 text-body font-normal';
 
@@ -27,6 +37,7 @@ export function MediaViewer({
   canMove,
   canArchive,
   canComment,
+  canManageMedia,
   onNavigate,
   onClose,
   onChange,
@@ -41,6 +52,7 @@ export function MediaViewer({
   canMove: boolean;
   canArchive: boolean;
   canComment: boolean;
+  canManageMedia: boolean;
   onNavigate: (step: 1 | -1) => void;
   onClose: () => void;
   onChange: (media: Media) => void;
@@ -55,6 +67,13 @@ export function MediaViewer({
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const points = pointNumbers(comments);
 
+  // Markup (VIS-009): the current or a chosen revision, and the editor's working copy.
+  const [history, setHistory] = useState<AnnotationHistory | null>(null);
+  const [showMarkup, setShowMarkup] = useState(true);
+  const [editing, setEditing] = useState<AnnotationObject[] | null>(null);
+  const [shareable, setShareable] = useState(false);
+  const [latestShareable, setLatestShareable] = useState(false);
+  const [natural, setNatural] = useState<number | null>(null);
   // Moving to another photo starts its comments and point afresh.
   const [shownId, setShownId] = useState(m.id);
   if (shownId !== m.id) {
@@ -62,6 +81,62 @@ export function MediaViewer({
     setPlacing(false);
     setAnchor(null);
     setComments([]);
+    setHistory(null);
+    setEditing(null);
+    setNatural(null);
+  }
+
+  const tools = useMarkupTools();
+  const aspect = m.width && m.height ? m.width / m.height : natural;
+  const latest = history?.revisions[0]?.revision ?? null;
+  const canMarkUp =
+    m.canEdit && m.kind === 'photo' && m.status === 'ready' && !project.archivedAt && !!aspect;
+
+  const loadMarkup = useCallback(
+    async (revision?: number) => {
+      const result = await getJson<AnnotationHistory>(
+        `/api/v1/media/${m.id}/annotations${revision ? `?revision=${revision}` : ''}`,
+        organizationId,
+      );
+      if (!result.ok) return;
+      setHistory(result.data);
+      if (!revision) setLatestShareable(result.data.selected?.shareable ?? false);
+    },
+    [m.id, organizationId],
+  );
+  useEffect(() => {
+    if (m.annotationRevision === null) return;
+    let live = true;
+    void getJson<AnnotationHistory>(`/api/v1/media/${m.id}/annotations`, organizationId).then(
+      (r) => {
+        if (!live || !r.ok) return;
+        setHistory(r.data);
+        setLatestShareable(r.data.selected?.shareable ?? false);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [m.id, m.annotationRevision, organizationId]);
+
+  async function saveMarkup() {
+    if (!editing) return;
+    setBusy(true);
+    const result = await sendJson<AnnotationRevision>(
+      `/api/v1/media/${m.id}/annotations`,
+      { baseRevision: latest, objects: editing, shareable },
+      { organizationId },
+    );
+    setBusy(false);
+    if (result.ok) {
+      setEditing(null);
+      setShowMarkup(true);
+      toast(`Markup saved as revision ${result.data.revision}. The original is unchanged.`);
+      onChange({ ...m, annotationRevision: result.data.revision });
+    } else {
+      toast(result.problem.detail ?? 'Markup not saved.', 'error');
+      if (result.status === 409) await loadMarkup();
+    }
   }
 
   useEffect(() => {
@@ -159,8 +234,24 @@ export function MediaViewer({
                   });
                   setPlacing(false);
                 }}
+                onLoad={(e) =>
+                  setNatural(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || null)
+                }
                 className={`block max-h-[60vh] max-w-full object-contain lg:max-h-[min(56rem,95vh)] ${placing ? 'cursor-crosshair' : ''}`}
               />
+              {editing && aspect ? (
+                <MarkupCanvas
+                  objects={editing}
+                  aspect={aspect}
+                  tool={tools.tool}
+                  color={tools.color}
+                  stroke={tools.stroke}
+                  text={tools.text}
+                  onAdd={(o) => setEditing((list) => [...(list ?? []), o])}
+                />
+              ) : showMarkup && history?.selected && aspect ? (
+                <MarkupLayer objects={history.selected.objects} aspect={aspect} />
+              ) : null}
               {comments
                 .filter((c) => points.has(c.id))
                 .map((c) => (
@@ -224,7 +315,7 @@ export function MediaViewer({
           ) : null}
         </div>
 
-        <div className="grid content-start gap-4 overflow-y-auto p-4">
+        <div className="grid min-w-0 content-start gap-4 overflow-y-auto p-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 id="viewer-title" className="break-all text-title-sm font-semibold">
@@ -289,6 +380,109 @@ export function MediaViewer({
           ) : null}
 
           <TagEditor key={m.id} organizationId={organizationId} media={m} onChange={onChange} />
+
+          {editing ? (
+            <section aria-labelledby="markup-heading" className="grid gap-3">
+              <h3 id="markup-heading" className="text-label font-medium">
+                Mark up the photo
+              </h3>
+              <MarkupToolbar
+                tools={tools}
+                canUndo={editing.length > 0}
+                onUndo={() => setEditing(editing.slice(0, -1))}
+                onClear={() => setEditing([])}
+              />
+              <p className="text-caption text-secondary" aria-live="polite">
+                {editing.length
+                  ? describeMarkup(editing)
+                  : 'Draw on the photo with the chosen tool.'}
+              </p>
+              {canManageMedia ? (
+                <label className="flex items-center gap-2 text-label">
+                  <input
+                    type="checkbox"
+                    checked={shareable}
+                    onChange={(e) => setShareable(e.target.checked)}
+                    className="size-4"
+                  />
+                  Customers may see this markup in reports and links
+                </label>
+              ) : null}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void saveMarkup()}
+                  className="inline-flex h-10 items-center rounded-md bg-brand px-4 font-medium text-brand-contrast hover:bg-brand-hover disabled:opacity-60"
+                >
+                  Save markup
+                </button>
+                <button type="button" onClick={() => setEditing(null)} className={secondaryButton}>
+                  Cancel
+                </button>
+              </div>
+            </section>
+          ) : history?.selected || canMarkUp ? (
+            <section aria-labelledby="markup-heading" className="grid gap-2">
+              <h3 id="markup-heading" className="text-label font-medium">
+                Markup
+              </h3>
+              {history?.selected ? (
+                <>
+                  <p className="text-label" data-testid="markup-summary">
+                    {describeMarkup(history.selected.objects) || 'Empty'}
+                    <span className="block text-caption text-secondary">
+                      Revision {history.selected.revision} by {history.selected.author.name}
+                      {history.selected.shareable ? ' · customers may see it' : ' · internal'}
+                    </span>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={showMarkup}
+                      onClick={() => setShowMarkup((v) => !v)}
+                      className={secondaryButton}
+                    >
+                      Show markup
+                    </button>
+                    {history.revisions.length > 1 ? (
+                      <label className="grid w-full min-w-0 gap-1 text-label font-medium">
+                        Revision
+                        <select
+                          value={history.selected.revision}
+                          onChange={(e) => void loadMarkup(Number(e.target.value))}
+                          className={`${control} w-full min-w-0`}
+                        >
+                          {history.revisions.map((r) => (
+                            <option key={r.revision} value={r.revision}>
+                              {r.revision} · {r.author.name} · {fmt(r.createdAt)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
+              {canMarkUp ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlacing(false);
+                    setShareable(latestShareable);
+                    setEditing(history?.selected?.objects ?? []);
+                  }}
+                  className={`${secondaryButton} justify-self-start`}
+                >
+                  {history?.selected
+                    ? history.selected.revision === latest
+                      ? 'Edit markup'
+                      : `Restore revision ${history.selected.revision} and edit`
+                    : 'Mark up'}
+                </button>
+              ) : null}
+            </section>
+          ) : null}
 
           <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-label">
             <dt className="text-secondary">File</dt>

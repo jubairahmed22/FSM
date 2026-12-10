@@ -209,4 +209,104 @@ test.describe('[VIS-001][VIS-005][VIS-011] work projects and photos', () => {
     await expect(page.getByTestId('project-card')).toHaveCount(1);
     await expectNoA11yViolations(page);
   });
+
+  test('[VIS-009][VIS-007] markup is saved as revisions and photos pair as before and after', async ({
+    page,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Markup Plumbing');
+    const org = user.organization.id;
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Mo',
+      lastName: 'Markup',
+    });
+    const project = await api<{ id: string }>(page, org, '/projects', {
+      name: 'Bathroom refit',
+      customerId: customer.id,
+    });
+    await page.goto(`/app/projects/${project.id}`);
+    await page.getByLabel('Category for new uploads').selectOption({ label: 'Before' });
+    await page
+      .getByTestId('media-file-input')
+      .setInputFiles([{ name: 'sink-before.png', mimeType: 'image/png', buffer: png(64, 48) }]);
+    await expect(
+      page.getByRole('button', { name: /Open sink-before\.png/ }).locator('img'),
+    ).toBeVisible({
+      timeout: 20_000,
+    });
+    await page.getByLabel('Category for new uploads').selectOption({ label: 'After' });
+    await page
+      .getByTestId('media-file-input')
+      .setInputFiles([{ name: 'sink-after.png', mimeType: 'image/png', buffer: png(64, 47) }]);
+    const after = page.getByRole('button', { name: /Open sink-after\.png/ });
+    await expect(after.locator('img')).toBeVisible({ timeout: 20_000 });
+
+    // Draw an arrow and a numbered marker, then save.
+    await after.click();
+    const viewer = page.getByRole('dialog', { name: 'sink-after.png' });
+    await viewer.getByRole('button', { name: 'Mark up' }).click();
+    const canvas = viewer.getByTestId('markup-canvas');
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 5 });
+    await page.mouse.up();
+    await viewer.getByRole('button', { name: 'Numbered marker' }).click();
+    await canvas.click({ position: { x: box.width * 0.8, y: box.height * 0.3 } });
+    await expect(viewer.getByText('1 arrow, marker 1')).toBeVisible();
+    await expectNoA11yViolations(page);
+    await viewer.getByRole('button', { name: 'Save markup' }).click();
+    await expect(
+      page.getByText('Markup saved as revision 1. The original is unchanged.'),
+    ).toBeVisible();
+    await expect(viewer.getByTestId('markup-summary')).toContainText('1 arrow, marker 1');
+    await expect(viewer.getByTestId('markup-summary')).toContainText('Revision 1 by Test Owner');
+    await expect(viewer.getByTestId('markup-layer')).toBeVisible();
+
+    // A second revision; the first stays available.
+    await viewer.getByRole('button', { name: 'Edit markup' }).click();
+    await viewer.getByRole('button', { name: 'Undo' }).click();
+    await viewer.getByRole('button', { name: 'Save markup' }).click();
+    await expect(viewer.getByTestId('markup-summary')).toContainText('1 arrow');
+    await viewer.getByLabel('Revision').selectOption({ index: 1 });
+    await expect(viewer.getByTestId('markup-summary')).toContainText('1 arrow, marker 1');
+    await expect(viewer.getByRole('button', { name: 'Restore revision 1 and edit' })).toBeVisible();
+    await viewer.getByRole('button', { name: 'Show markup' }).click();
+    await expect(viewer.getByTestId('markup-layer')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Pair the photos; categories suggest which is which.
+    const pairs = page.getByRole('region', { name: 'Before and after' });
+    await pairs.getByRole('button', { name: 'New pair' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New before and after pair' });
+    await dialog.getByLabel('Name').fill('Vanity sink');
+    await expect(dialog.getByLabel('Before photo')).toHaveValue(/.+/);
+    await expect(dialog.getByLabel('Before photo').locator('option:checked')).toHaveText(
+      'sink-before.png',
+    );
+    await expect(dialog.getByLabel('After photo').locator('option:checked')).toHaveText(
+      'sink-after.png',
+    );
+    await dialog.getByLabel('Caption').fill('New basin and tap');
+    await dialog.getByRole('button', { name: 'Save pair' }).click();
+    const pair = pairs.getByTestId('comparison');
+    await expect(pair).toContainText('Vanity sink');
+    await expect(pair.getByRole('img', { name: 'Before: sink-before.png' })).toBeVisible();
+    await expect(pair).toContainText('Internal only');
+    await pair.getByRole('button', { name: 'Slider' }).click();
+    await pair.getByLabel('Before shown').fill('30');
+    await expect(pair.getByLabel('Before shown')).toHaveAttribute(
+      'aria-valuetext',
+      '30% before, 70% after',
+    );
+    await pair.getByRole('button', { name: /Approve for customers/ }).click();
+    await expect(pair).toContainText('Approved for customers');
+    await expectNoA11yViolations(page);
+
+    await page.reload();
+    const activity = page.getByTestId('project-activity');
+    await expect(activity).toContainText('Test Owner edited a before/after pair — “Vanity sink”');
+    await expect(activity).toContainText('Test Owner marked up sink-after.png — revision 2');
+    await expect(page.getByTestId('comparison')).toContainText('Approved for customers');
+  });
 });

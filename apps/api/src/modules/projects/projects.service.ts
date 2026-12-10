@@ -42,6 +42,7 @@ import {
   jobs,
   jobVisits,
   lt,
+  mediaAnnotationRevisions,
   mediaAssets,
   mediaAssetTags,
   mediaTags,
@@ -136,15 +137,15 @@ export class ProjectsService {
     @Inject(STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
-  private tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
+  tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
     return withTenant(this.database.db, tenant, fn);
   }
 
-  private audit(
+  audit(
     tx: Transaction,
     tenant: TenantContext,
     action: string,
-    entity: { type: 'project' | 'media' | 'comment'; id: string },
+    entity: { type: 'project' | 'media' | 'comment' | 'comparison'; id: string },
     metadata: Record<string, unknown>,
   ) {
     return recordAuditEvent(tx, {
@@ -159,7 +160,7 @@ export class ProjectsService {
   }
 
   /** Technicians see the projects of jobs they hold an active assignment on (C.9). */
-  private visibility(tenant: TenantContext): SQL | undefined {
+  visibility(tenant: TenantContext): SQL | undefined {
     if (tenant.permissions.has('project.read')) return undefined;
     return sql`exists (select 1 from job_visits v join visit_assignments a
       on a.organization_id = v.organization_id and a.visit_id = v.id
@@ -289,7 +290,7 @@ export class ProjectsService {
   }
 
   /** A visible project, optionally locked for update. */
-  private async project(tx: Transaction, tenant: TenantContext, id: string, lock = false) {
+  async project(tx: Transaction, tenant: TenantContext, id: string, lock = false) {
     const query = tx
       .select()
       .from(workProjects)
@@ -584,18 +585,14 @@ export class ProjectsService {
 
   // ---- Media -----------------------------------------------------------------------------------
 
-  private canEdit(tenant: TenantContext, asset: MediaAsset) {
+  canEdit(tenant: TenantContext, asset: MediaAsset) {
     return (
       tenant.permissions.has('media.manage') ||
       (tenant.permissions.has('media.upload') && asset.uploadedByUserId === tenant.userId)
     );
   }
 
-  private async present(
-    tx: Transaction,
-    tenant: TenantContext,
-    assets: MediaAsset[],
-  ): Promise<Media[]> {
+  async present(tx: Transaction, tenant: TenantContext, assets: MediaAsset[]): Promise<Media[]> {
     if (assets.length === 0) return [];
     const org = tenant.organizationId;
     const ids = assets.map((a) => a.id);
@@ -643,6 +640,19 @@ export class ProjectsService {
         ),
       )
       .groupBy(projectComments.assetId);
+    const revisions = await tx
+      .select({
+        assetId: mediaAnnotationRevisions.assetId,
+        n: sql<number>`max(${mediaAnnotationRevisions.revision})::int`,
+      })
+      .from(mediaAnnotationRevisions)
+      .where(
+        and(
+          eq(mediaAnnotationRevisions.organizationId, org),
+          inArray(mediaAnnotationRevisions.assetId, ids),
+        ),
+      )
+      .groupBy(mediaAnnotationRevisions.assetId);
     const sign = (key: string | undefined) =>
       key ? this.storage.presignDownload(key, VIEW_URL_SECONDS) : Promise.resolve(null);
     return Promise.all(
@@ -693,6 +703,7 @@ export class ProjectsService {
           },
           tags: tagRows.filter((t) => t.assetId === a.id).map((t) => ({ id: t.id, name: t.name })),
           commentCount: commentCounts.find((c) => c.assetId === a.id)?.n ?? 0,
+          annotationRevision: revisions.find((r) => r.assetId === a.id)?.n ?? null,
           canEdit: this.canEdit(tenant, a),
           version: a.version,
         };
@@ -701,7 +712,7 @@ export class ProjectsService {
   }
 
   /** A media asset in a project the caller can see; optionally locked. */
-  private async asset(tx: Transaction, tenant: TenantContext, id: string, lock = false) {
+  async asset(tx: Transaction, tenant: TenantContext, id: string, lock = false) {
     const query = tx
       .select({ asset: mediaAssets })
       .from(mediaAssets)
@@ -1209,6 +1220,7 @@ export class ProjectsService {
           ? { x: Number(c.anchorX), y: Number(c.anchorY) }
           : null,
       author: { id: c.authorUserId, name: people.find((p) => p.id === c.authorUserId)?.name ?? '' },
+      annotationRevision: c.annotationRevision,
       createdAt: c.createdAt.toISOString(),
       withdrawnAt: c.withdrawnAt?.toISOString() ?? null,
       canWithdraw:
@@ -1268,6 +1280,19 @@ export class ProjectsService {
           'Only a photo comment can mark a point',
         );
       }
+      // A pinned comment remembers the markup it was made against (C.5.3).
+      const [markup] =
+        input.mediaId && input.anchor
+          ? await tx
+              .select({ n: sql<number | null>`max(${mediaAnnotationRevisions.revision})::int` })
+              .from(mediaAnnotationRevisions)
+              .where(
+                and(
+                  eq(mediaAnnotationRevisions.organizationId, org),
+                  eq(mediaAnnotationRevisions.assetId, input.mediaId),
+                ),
+              )
+          : [];
       const [row] = await tx
         .insert(projectComments)
         .values({
@@ -1277,6 +1302,7 @@ export class ProjectsService {
           body: input.body,
           anchorX: input.anchor ? input.anchor.x.toFixed(4) : null,
           anchorY: input.anchor ? input.anchor.y.toFixed(4) : null,
+          annotationRevision: markup?.n ?? null,
           authorUserId: tenant.userId,
         })
         .returning();

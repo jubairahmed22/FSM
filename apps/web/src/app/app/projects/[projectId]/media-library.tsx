@@ -85,6 +85,7 @@ export function MediaLibrary({
   canMove,
   canArchive,
   canComment,
+  canManageMedia,
 }: {
   organizationId: string;
   locale: string;
@@ -95,6 +96,7 @@ export function MediaLibrary({
   canMove: boolean;
   canArchive: boolean;
   canComment: boolean;
+  canManageMedia: boolean;
 }) {
   const router = useRouter();
   const { toast } = useFeedback();
@@ -528,6 +530,7 @@ export function MediaLibrary({
           canMove={canMove}
           canArchive={canArchive}
           canComment={canComment}
+          canManageMedia={canManageMedia}
           onNavigate={(step) => setOpen(items[(index + step + items.length) % items.length]!.id)}
           onClose={() => setOpen(null)}
           onChange={(next) => {

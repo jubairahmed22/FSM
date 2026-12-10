@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -329,6 +330,8 @@ export const projectComments = pgTable(
     anchorX: numeric({ precision: 5, scale: 4 }),
     anchorY: numeric({ precision: 5, scale: 4 }),
     authorUserId: uuid().notNull(),
+    /** The markup revision a pinned comment was made against (C.5.3). */
+    annotationRevision: integer(),
     withdrawnAt: timestamp({ withTimezone: true }),
     ...timestamps(),
   },
@@ -364,3 +367,99 @@ export const projectComments = pgTable(
 
 export type MediaTag = typeof mediaTags.$inferSelect;
 export type ProjectComment = typeof projectComments.$inferSelect;
+
+/**
+ * Markup on a photo (VIS-009, C.5.3): append-only revisions of a vector overlay. Coordinates are
+ * fractions of the image, so the overlay fits every derivative. The original is never changed;
+ * a flattened derivative is made only when sharing or printing (S14).
+ */
+export const mediaAnnotationRevisions = pgTable(
+  'media_annotation_revisions',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    assetId: uuid().notNull(),
+    revision: integer().notNull(),
+    /** Validated by the API contract: shapes, points, colours and text. */
+    objects: jsonb().$type<unknown[]>().notNull(),
+    /** Whether customer-facing exports may include this markup (C.5.4). */
+    shareable: boolean().notNull().default(false),
+    authorUserId: uuid().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('media_annotation_revisions_asset_revision_unique').on(
+      t.organizationId,
+      t.assetId,
+      t.revision,
+    ),
+    foreignKey({
+      name: 'media_annotation_revisions_asset_fk',
+      columns: [t.organizationId, t.assetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    foreignKey({
+      name: 'media_annotation_revisions_author_fk',
+      columns: [t.organizationId, t.authorUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    check('media_annotation_revisions_revision_check', sql`${t.revision} >= 1`),
+    check(
+      'media_annotation_revisions_objects_check',
+      sql`jsonb_typeof(${t.objects}) = 'array' and jsonb_array_length(${t.objects}) <= 200`,
+    ),
+  ],
+);
+
+/**
+ * A before/after pair (VIS-007, C.5.4) in a project. Customer-facing exports use only pairs
+ * approved for the customer, in position order.
+ */
+export const mediaComparisons = pgTable(
+  'media_comparisons',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    projectId: uuid().notNull(),
+    title: text().notNull(),
+    caption: text().notNull().default(''),
+    beforeAssetId: uuid().notNull(),
+    afterAssetId: uuid().notNull(),
+    position: integer().notNull(),
+    customerVisible: boolean().notNull().default(false),
+    createdByUserId: uuid().notNull(),
+    archivedAt: timestamp({ withTimezone: true }),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('media_comparisons_org_id_unique').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'media_comparisons_project_fk',
+      columns: [t.organizationId, t.projectId],
+      foreignColumns: [workProjects.organizationId, workProjects.id],
+    }),
+    foreignKey({
+      name: 'media_comparisons_before_fk',
+      columns: [t.organizationId, t.beforeAssetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    foreignKey({
+      name: 'media_comparisons_after_fk',
+      columns: [t.organizationId, t.afterAssetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    foreignKey({
+      name: 'media_comparisons_creator_fk',
+      columns: [t.organizationId, t.createdByUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    index('media_comparisons_project_idx').on(t.organizationId, t.projectId, t.position),
+    check('media_comparisons_distinct_check', sql`${t.beforeAssetId} <> ${t.afterAssetId}`),
+    check('media_comparisons_title_check', sql`length(${t.title}) between 1 and 120`),
+    check('media_comparisons_caption_check', sql`length(${t.caption}) <= 1000`),
+  ],
+);
+
+export type MediaAnnotationRevision = typeof mediaAnnotationRevisions.$inferSelect;
+export type MediaComparison = typeof mediaComparisons.$inferSelect;

@@ -645,4 +645,239 @@ describe('[VIS-001][VIS-005][VIS-011][VIS-034] work projects and media (PRD v1.1
       .send({ body: 'x' })
       .expect(404);
   });
+
+  it('[VIS-009] saves markup as revisions over an untouched original', async () => {
+    const s = await setup();
+    const finance = await s.owner.addMember('finance', 'Fin Ance');
+    const dispatcher = await s.owner.addMember('dispatcher', 'Dee Dispatch');
+    const media = await upload(finance.agent, s.h, s.projectId, png, { fileName: 'leak.png' });
+    const url = `/api/v1/media/${media.id}/annotations`;
+    const arrow = {
+      type: 'arrow',
+      from: { x: 0.1, y: 0.1 },
+      to: { x: 0.5, y: 0.5 },
+      color: 'red',
+      stroke: 'medium',
+    };
+    // Only checked photos can be marked up.
+    await finance.agent
+      .post(url)
+      .set(s.h)
+      .send({ baseRevision: null, objects: [arrow] })
+      .expect(409);
+    await sql.query(`update media_assets set status = 'ready' where id = $1`, [media.id]);
+
+    expect((await finance.agent.get(url).set(s.h).expect(200)).body).toEqual({
+      revisions: [],
+      selected: null,
+    });
+    const first = await finance.agent
+      .post(url)
+      .set(s.h)
+      .send({ baseRevision: null, objects: [arrow] });
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    expect(first.body).toMatchObject({
+      revision: 1,
+      shareable: false,
+      author: { name: 'Fin Ance' },
+    });
+
+    // Invalid shapes and stale bases are refused.
+    await finance.agent
+      .post(url)
+      .set(s.h)
+      .send({ baseRevision: 1, objects: [{ ...arrow, to: { x: 2, y: 0 } }] })
+      .expect(422);
+    await finance.agent.post(url).set(s.h).send({ baseRevision: null, objects: [] }).expect(409);
+    // Making markup customer-visible is for media.manage.
+    await finance.agent
+      .post(url)
+      .set(s.h)
+      .send({ baseRevision: 1, objects: [arrow], shareable: true })
+      .expect(403);
+    const second = await dispatcher.agent
+      .post(url)
+      .set(s.h)
+      .send({
+        baseRevision: 1,
+        shareable: true,
+        objects: [
+          arrow,
+          { type: 'text', at: { x: 0.6, y: 0.6 }, text: 'Leak', color: 'yellow' },
+          { type: 'marker', at: { x: 0.2, y: 0.8 }, number: 1, color: 'blue' },
+          {
+            type: 'pen',
+            points: [
+              { x: 0.1, y: 0.2 },
+              { x: 0.2, y: 0.3 },
+            ],
+            color: 'green',
+            stroke: 'thick',
+          },
+        ],
+      })
+      .expect(201);
+    expect(second.body.revision).toBe(2);
+    // A technician without assignment cannot see it; read-only cannot write.
+    const readOnly = await s.owner.addMember('read_only', 'Rita Reader');
+    await readOnly.agent.post(url).set(s.h).send({ baseRevision: 2, objects: [] }).expect(403);
+
+    const history = (await readOnly.agent.get(url).set(s.h).expect(200)).body;
+    expect(history.revisions.map((r: { revision: number }) => r.revision)).toEqual([2, 1]);
+    expect(history.selected.objects).toHaveLength(4);
+    const old = (await readOnly.agent.get(`${url}?revision=1`).set(s.h).expect(200)).body;
+    expect(old.selected.objects).toEqual([arrow]);
+    await readOnly.agent.get(`${url}?revision=9`).set(s.h).expect(404);
+    expect((await readOnly.agent.get(`/api/v1/media/${media.id}`).set(s.h)).body).toMatchObject({
+      annotationRevision: 2,
+    });
+
+    // A pinned comment remembers the markup revision it was made against.
+    const comment = await s.owner.agent
+      .post(`/api/v1/projects/${s.projectId}/comments`)
+      .set(s.h)
+      .send({ body: 'See arrow', mediaId: media.id, anchor: { x: 0.5, y: 0.5 } })
+      .expect(201);
+    expect(comment.body.annotationRevision).toBe(2);
+
+    // Revisions are append-only, and the original is unchanged.
+    const appDb = new pg.Client({ connectionString: inject('databaseUrls').app });
+    await appDb.connect();
+    try {
+      await expect(
+        appDb.query(`update media_annotation_revisions set shareable = false`),
+      ).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await appDb.end();
+    }
+    const feed = (await s.owner.agent.get(`/api/v1/projects/${s.projectId}/activity`).set(s.h)).body
+      .data;
+    expect(feed[1]).toMatchObject({
+      body: 'media.annotated',
+      metadata: { revision: 2, shapes: 4 },
+    });
+  });
+
+  it('[VIS-007] pairs before and after photos with approval for customers', async () => {
+    const s = await setup();
+    const finance = await s.owner.addMember('finance', 'Fin Ance');
+    const before = await upload(s.owner.agent, s.h, s.projectId, png, { fileName: 'before.png' });
+    const after = await upload(
+      s.owner.agent,
+      s.h,
+      s.projectId,
+      Buffer.concat([png, Buffer.from([1])]),
+      {
+        fileName: 'after.png',
+      },
+    );
+    const pdf = await upload(
+      s.owner.agent,
+      s.h,
+      s.projectId,
+      Buffer.from('%PDF-1.7\n%%EOF'),
+      { fileName: 'spec.pdf' },
+      'application/pdf',
+    );
+    const create = (agent: Agent, body: object) =>
+      agent.post('/api/v1/media/comparisons').set(s.h).send(body);
+
+    await create(s.owner.agent, {
+      projectId: s.projectId,
+      title: 'Ridge',
+      beforeId: before.id,
+      afterId: before.id,
+    }).expect(422);
+    await create(s.owner.agent, {
+      projectId: s.projectId,
+      title: 'Ridge',
+      beforeId: before.id,
+      afterId: pdf.id,
+    }).expect(422);
+    const pair = await create(finance.agent, {
+      projectId: s.projectId,
+      title: 'Ridge tiles',
+      caption: 'Replaced six tiles',
+      beforeId: before.id,
+      afterId: after.id,
+    });
+    expect(pair.status, JSON.stringify(pair.body)).toBe(201);
+    expect(pair.body).toMatchObject({
+      title: 'Ridge tiles',
+      position: 1,
+      customerVisible: false,
+      canEdit: true,
+      before: { id: before.id, originalFilename: 'before.png' },
+      after: { id: after.id },
+    });
+    const second = await create(s.owner.agent, {
+      projectId: s.projectId,
+      title: 'Gutter',
+      beforeId: after.id,
+      afterId: before.id,
+    }).expect(201);
+    expect(second.body.position).toBe(2);
+
+    // Finance edits its own pair but cannot approve it for customers.
+    await finance.agent
+      .patch(`/api/v1/media/comparisons/${pair.body.id}`)
+      .set(s.h)
+      .send({ customerVisible: true, version: 1 })
+      .expect(403);
+    await finance.agent
+      .patch(`/api/v1/media/comparisons/${second.body.id}`)
+      .set(s.h)
+      .send({ title: 'Mine now', version: 1 })
+      .expect(403);
+    const approved = await s.owner.agent
+      .patch(`/api/v1/media/comparisons/${pair.body.id}`)
+      .set(s.h)
+      .send({ customerVisible: true, caption: 'Six tiles replaced', version: 1 })
+      .expect(200);
+    expect(approved.body).toMatchObject({ customerVisible: true, version: 2 });
+    await s.owner.agent
+      .patch(`/api/v1/media/comparisons/${pair.body.id}`)
+      .set(s.h)
+      .send({ title: 'Stale', version: 1 })
+      .expect(409);
+
+    const list = (
+      await finance.agent.get(`/api/v1/projects/${s.projectId}/comparisons`).set(s.h).expect(200)
+    ).body.data;
+    expect(list.map((c: { title: string }) => c.title)).toEqual(['Ridge tiles', 'Gutter']);
+
+    await s.owner.agent
+      .post(`/api/v1/media/comparisons/${second.body.id}/archive`)
+      .set(s.h)
+      .send({ version: 1 })
+      .expect(200);
+    expect(
+      (await s.owner.agent.get(`/api/v1/projects/${s.projectId}/comparisons`).set(s.h)).body.data,
+    ).toHaveLength(1);
+    const feed = (
+      await s.owner.agent.get(`/api/v1/projects/${s.projectId}/activity`).set(s.h)
+    ).body.data.map((e: { body: string }) => e.body);
+    expect(feed.slice(0, 4)).toEqual([
+      'comparison.archived',
+      'comparison.updated',
+      'comparison.created',
+      'comparison.created',
+    ]);
+
+    // Another organization sees nothing and cannot pair these photos.
+    const other = await ownerWithOrg();
+    const oh = { 'X-Organization-Id': other.organizationId };
+    await other.agent.get(`/api/v1/projects/${s.projectId}/comparisons`).set(oh).expect(404);
+    await other.agent
+      .patch(`/api/v1/media/comparisons/${pair.body.id}`)
+      .set(oh)
+      .send({ title: 'x', version: 2 })
+      .expect(404);
+    await other.agent
+      .post('/api/v1/media/comparisons')
+      .set(oh)
+      .send({ projectId: s.projectId, title: 'x', beforeId: before.id, afterId: after.id })
+      .expect(422);
+    await other.agent.get(`/api/v1/media/${before.id}/annotations`).set(oh).expect(404);
+  });
 });

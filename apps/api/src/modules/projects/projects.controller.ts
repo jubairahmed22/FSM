@@ -1,7 +1,11 @@
 import { Controller, Inject } from '@nestjs/common';
 import {
   projectRoutes,
+  type AnnotationQuery,
   type ArchiveMediaInput,
+  type CreateComparisonInput,
+  type SaveAnnotationInput,
+  type UpdateComparisonInput,
   type CommentListQuery,
   type CreateCommentInput,
   type TagMediaInput,
@@ -16,15 +20,20 @@ import {
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
 import { Tenant, type TenantContext } from '../../common/request-auth.js';
+import { MarkupService } from './markup.service.js';
 import { ProjectsService } from './projects.service.js';
 
 type Params = { projectId: string };
 type MediaParams = { mediaId: string };
 type CommentParams = { commentId: string };
+type ComparisonParams = { comparisonId: string };
 
 @Controller()
 export class ProjectsController {
-  constructor(@Inject(ProjectsService) private readonly projects: ProjectsService) {}
+  constructor(
+    @Inject(ProjectsService) private readonly projects: ProjectsService,
+    @Inject(MarkupService) private readonly markup: MarkupService,
+  ) {}
 
   @Contract(projectRoutes.list)
   list(@Tenant() t: TenantContext, @Input('query') q: ProjectListQuery) {
@@ -168,5 +177,51 @@ export class ProjectsController {
   @Contract(projectRoutes.withdrawComment)
   withdrawComment(@Tenant() t: TenantContext, @Input('params') p: CommentParams) {
     return this.projects.withdrawComment(t, p.commentId);
+  }
+
+  @Contract(projectRoutes.annotations)
+  annotations(
+    @Tenant() t: TenantContext,
+    @Input('params') p: MediaParams,
+    @Input('query') q: AnnotationQuery,
+  ) {
+    return this.markup.annotations(t, p.mediaId, q);
+  }
+
+  @Contract(projectRoutes.annotate)
+  annotate(
+    @Tenant() t: TenantContext,
+    @Input('params') p: MediaParams,
+    @Input('body') body: SaveAnnotationInput,
+  ) {
+    return this.markup.annotate(t, p.mediaId, body);
+  }
+
+  @Contract(projectRoutes.comparisons)
+  comparisons(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.markup.comparisons(t, p.projectId);
+  }
+
+  @Contract(projectRoutes.createComparison)
+  createComparison(@Tenant() t: TenantContext, @Input('body') body: CreateComparisonInput) {
+    return this.markup.createComparison(t, body);
+  }
+
+  @Contract(projectRoutes.updateComparison)
+  updateComparison(
+    @Tenant() t: TenantContext,
+    @Input('params') p: ComparisonParams,
+    @Input('body') body: UpdateComparisonInput,
+  ) {
+    return this.markup.updateComparison(t, p.comparisonId, body);
+  }
+
+  @Contract(projectRoutes.archiveComparison)
+  archiveComparison(
+    @Tenant() t: TenantContext,
+    @Input('params') p: ComparisonParams,
+    @Input('body') body: { version: number },
+  ) {
+    return this.markup.archiveComparison(t, p.comparisonId, body.version);
   }
 }

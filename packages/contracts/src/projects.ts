@@ -192,6 +192,8 @@ export const MediaSchema = z
     }),
     tags: z.array(z.object({ id: z.uuid(), name: z.string() })),
     commentCount: z.int(),
+    /** The current markup revision, or null when the photo has no markup (VIS-009). */
+    annotationRevision: z.int().nullable(),
     /** True when the caller may edit captions, category and tags. */
     canEdit: z.boolean(),
     version: z.int(),
@@ -257,6 +259,8 @@ export const CommentSchema = z
     mediaId: z.uuid().nullable(),
     body: z.string(),
     anchor: z.object({ x: z.number(), y: z.number() }).nullable(),
+    /** The markup revision a pinned comment was made against. */
+    annotationRevision: z.int().nullable(),
     author: Ref,
     createdAt: Instant,
     withdrawnAt: Instant.nullable(),
@@ -273,6 +277,137 @@ export type MediaTagSummary = z.infer<typeof TagSchema>;
 export type CreateCommentInput = z.output<typeof CreateCommentSchema>;
 export type Comment = z.infer<typeof CommentSchema>;
 export type CommentListQuery = z.output<typeof CommentListQuerySchema>;
+
+// ---- Markup (VIS-009, C.5.3) -------------------------------------------------------------------
+
+const Fraction = z.number().min(0).max(1);
+const Point = z.object({ x: Fraction, y: Fraction });
+export const ANNOTATION_COLORS = ['red', 'yellow', 'blue', 'green', 'white', 'black'] as const;
+const Color = z.enum(ANNOTATION_COLORS);
+const Stroke = z.enum(['thin', 'medium', 'thick']);
+
+/** One vector shape; coordinates are fractions of the image's width and height. */
+export const AnnotationObjectSchema = z
+  .discriminatedUnion('type', [
+    z.object({
+      type: z.enum(['arrow', 'line']),
+      from: Point,
+      to: Point,
+      color: Color,
+      stroke: Stroke,
+    }),
+    z.object({
+      type: z.enum(['rectangle', 'ellipse']),
+      x: Fraction,
+      y: Fraction,
+      width: Fraction,
+      height: Fraction,
+      color: Color,
+      stroke: Stroke,
+    }),
+    z.object({
+      type: z.enum(['pen', 'highlighter']),
+      points: z.array(Point).min(2).max(500),
+      color: Color,
+      stroke: Stroke,
+    }),
+    z.object({
+      type: z.literal('text'),
+      at: Point,
+      text: z.string().trim().min(1).max(200),
+      color: Color,
+    }),
+    z.object({
+      type: z.literal('marker'),
+      at: Point,
+      number: z.int().min(1).max(99),
+      color: Color,
+    }),
+  ])
+  .meta({ id: 'AnnotationObject' });
+
+export const SaveAnnotationSchema = z
+  .object({
+    /** The revision this edit started from; null when the photo had no markup. */
+    baseRevision: z.int().min(1).nullable(),
+    objects: z.array(AnnotationObjectSchema).max(200, 'Up to 200 shapes'),
+    shareable: z.boolean().default(false),
+  })
+  .meta({ id: 'SaveAnnotation' });
+
+const RevisionSummary = z.object({ revision: z.int(), author: Ref, createdAt: Instant });
+
+export const AnnotationRevisionSchema = RevisionSummary.extend({
+  mediaId: z.uuid(),
+  objects: z.array(AnnotationObjectSchema),
+  shareable: z.boolean(),
+}).meta({ id: 'AnnotationRevision' });
+
+export const AnnotationHistorySchema = z
+  .object({
+    /** Newest first. */
+    revisions: z.array(RevisionSummary),
+    /** The requested revision, or the current one. */
+    selected: AnnotationRevisionSchema.nullable(),
+  })
+  .meta({ id: 'AnnotationHistory' });
+
+export const AnnotationQuerySchema = z.object({
+  revision: z.coerce.number().int().min(1).optional(),
+});
+
+// ---- Before and after (VIS-007, C.5.4) ---------------------------------------------------------
+
+export const CreateComparisonSchema = z
+  .object({
+    projectId: z.uuid(),
+    title: z.string().trim().min(1, 'Name the pair').max(120),
+    caption: z.string().trim().max(1000).default(''),
+    beforeId: z.uuid(),
+    afterId: z.uuid(),
+  })
+  .meta({ id: 'CreateComparison' });
+
+export const UpdateComparisonSchema = z
+  .object({
+    title: z.string().trim().min(1, 'Name the pair').max(120),
+    caption: z.string().trim().max(1000),
+    beforeId: z.uuid(),
+    afterId: z.uuid(),
+    /** Approval for customer-facing reports and links; needs `media.manage`. */
+    customerVisible: z.boolean(),
+  })
+  .partial()
+  .extend({ version: Version })
+  .meta({ id: 'UpdateComparison' });
+
+export const ComparisonSchema = z
+  .object({
+    id: z.uuid(),
+    projectId: z.uuid(),
+    title: z.string(),
+    caption: z.string(),
+    before: MediaSchema,
+    after: MediaSchema,
+    position: z.int(),
+    customerVisible: z.boolean(),
+    createdBy: Ref,
+    createdAt: Instant,
+    archivedAt: Instant.nullable(),
+    canEdit: z.boolean(),
+    version: z.int(),
+  })
+  .meta({ id: 'Comparison' });
+
+export type AnnotationObject = z.infer<typeof AnnotationObjectSchema>;
+export type AnnotationColor = (typeof ANNOTATION_COLORS)[number];
+export type SaveAnnotationInput = z.output<typeof SaveAnnotationSchema>;
+export type AnnotationRevision = z.infer<typeof AnnotationRevisionSchema>;
+export type AnnotationHistory = z.infer<typeof AnnotationHistorySchema>;
+export type AnnotationQuery = z.output<typeof AnnotationQuerySchema>;
+export type CreateComparisonInput = z.output<typeof CreateComparisonSchema>;
+export type UpdateComparisonInput = z.output<typeof UpdateComparisonSchema>;
+export type Comparison = z.infer<typeof ComparisonSchema>;
 
 export type CreateProjectInput = z.output<typeof CreateProjectSchema>;
 export type UpdateProjectInput = z.output<typeof UpdateProjectSchema>;
@@ -296,6 +431,7 @@ const upload = { kind: 'organization', permission: 'media.upload' } as const;
 const projectParams = z.object({ projectId: z.uuid() });
 const mediaParams = z.object({ mediaId: z.uuid() });
 const commentParams = z.object({ commentId: z.uuid() });
+const comparisonParams = z.object({ comparisonId: z.uuid() });
 
 export const projectRoutes = {
   list: defineRoute({
@@ -516,6 +652,73 @@ export const projectRoutes = {
     access: upload,
     request: { params: commentParams },
     responses: { 200: CommentSchema },
+    errors: [404, 409],
+  }),
+  annotations: defineRoute({
+    operationId: 'getAnnotations',
+    method: 'get',
+    path: '/media/{mediaId}/annotations',
+    summary: 'Markup revisions of a photo, with the current or a requested revision',
+    tags: ['Media'],
+    access: read,
+    request: { params: mediaParams, query: AnnotationQuerySchema },
+    responses: { 200: AnnotationHistorySchema },
+    errors: [404],
+  }),
+  annotate: defineRoute({
+    operationId: 'saveAnnotations',
+    method: 'post',
+    path: '/media/{mediaId}/annotations',
+    summary: 'Save markup as a new revision; the original photo is never changed (VIS-009)',
+    tags: ['Media'],
+    access: upload,
+    request: { params: mediaParams, body: SaveAnnotationSchema },
+    responses: { 201: AnnotationRevisionSchema },
+    errors: [404, 409],
+  }),
+  comparisons: defineRoute({
+    operationId: 'listComparisons',
+    method: 'get',
+    path: '/projects/{projectId}/comparisons',
+    summary: 'Before/after pairs in report order (VIS-007)',
+    tags: ['Projects'],
+    access: read,
+    request: { params: projectParams },
+    responses: { 200: z.object({ data: z.array(ComparisonSchema) }) },
+    errors: [404],
+  }),
+  createComparison: defineRoute({
+    operationId: 'createComparison',
+    method: 'post',
+    path: '/media/comparisons',
+    summary: 'Pair a before photo with an after photo in one project',
+    tags: ['Media'],
+    access: upload,
+    request: { body: CreateComparisonSchema },
+    responses: { 201: ComparisonSchema },
+    errors: [409],
+  }),
+  updateComparison: defineRoute({
+    operationId: 'updateComparison',
+    method: 'patch',
+    path: '/media/comparisons/{comparisonId}',
+    summary:
+      'Edit a pair (its creator or `media.manage`); approving it for customers needs `media.manage`',
+    tags: ['Media'],
+    access: upload,
+    request: { params: comparisonParams, body: UpdateComparisonSchema },
+    responses: { 200: ComparisonSchema },
+    errors: [404, 409],
+  }),
+  archiveComparison: defineRoute({
+    operationId: 'archiveComparison',
+    method: 'post',
+    path: '/media/comparisons/{comparisonId}/archive',
+    summary: 'Archive a pair; the photos stay in the project',
+    tags: ['Media'],
+    access: upload,
+    request: { params: comparisonParams, body: VersionOnlySchema },
+    responses: { 200: ComparisonSchema },
     errors: [404, 409],
   }),
 };
