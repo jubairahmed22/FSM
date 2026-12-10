@@ -157,11 +157,11 @@ export class ProjectsService {
         mediaCount: sql<number>`(select count(*)::int from media_assets m
           where m.organization_id = "work_projects"."organization_id"
             and m.project_id = "work_projects"."id"
-            and m.status <> 'uploading' and m.archived_at is null)`,
+            and m.status in ('processing', 'ready') and m.archived_at is null)`,
         lastMediaAt: sql<string | null>`(select max(m.uploaded_at) from media_assets m
           where m.organization_id = "work_projects"."organization_id"
             and m.project_id = "work_projects"."id"
-            and m.status <> 'uploading' and m.archived_at is null)`,
+            and m.status in ('processing', 'ready') and m.archived_at is null)`,
         coverKey: sql<string | null>`(select mv.object_key from media_assets m
           join media_variants mv on mv.organization_id = m.organization_id and mv.asset_id = m.id
             and mv.purpose = 'thumbnail'
@@ -287,7 +287,7 @@ export class ProjectsService {
         and(
           eq(mediaAssets.organizationId, org),
           eq(mediaAssets.projectId, id),
-          ne(mediaAssets.status, 'uploading'),
+          inArray(mediaAssets.status, ['processing', 'ready']),
           isNull(mediaAssets.archivedAt),
         ),
       )
@@ -863,7 +863,7 @@ export class ProjectsService {
           tenant,
           'media.updated',
           { type: 'media', id },
-          { projectId: asset.projectId, changed },
+          { projectId: asset.projectId, changed, fileName: asset.originalFilename },
         );
       }
       return this.one(tx, tenant, id);

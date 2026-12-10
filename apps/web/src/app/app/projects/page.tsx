@@ -1,0 +1,185 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Camera, Images, Plus, ShieldAlert } from 'lucide-react';
+import type { ProjectSummary } from '@fsm/contracts';
+import { EmptyState, PageHeader } from '@fsm/design-system';
+import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { primaryButton, secondaryButton, textLink } from '@/components/ui';
+
+export const metadata: Metadata = { title: 'Projects' };
+
+type Search = { q?: string; state?: string; cursor?: string; customerId?: string };
+
+const STATES = [
+  ['active', 'Active'],
+  ['archived', 'Archived'],
+  ['all', 'All'],
+] as const;
+
+function href(search: Search, extra: Partial<Search>) {
+  const params = new URLSearchParams();
+  for (const key of ['q', 'state', 'cursor', 'customerId'] as const) {
+    const value = key in extra ? extra[key] : search[key];
+    if (value) params.set(key, value);
+  }
+  const q = params.toString();
+  return `/app/projects${q ? `?${q}` : ''}`;
+}
+
+/** PRD v1.1 C.4: the directory of Work Projects, one per job plus standalone site records. */
+export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const me = await requireMe('/app/projects');
+  const organization = await requireActiveOrganization(me);
+  const permissions = new Set(organization.membership.permissions);
+  const assignedOnly = !permissions.has('project.read');
+  if (assignedOnly && !permissions.has('project.read_assigned')) {
+    return (
+      <>
+        <PageHeader title="Projects" />
+        <EmptyState
+          icon={<ShieldAlert className="size-8" />}
+          title="You do not have access to projects"
+        >
+          Ask an owner or admin if you need to see job photos and files.
+        </EmptyState>
+      </>
+    );
+  }
+  const search = await searchParams;
+  const state = search.state ?? 'active';
+  const query = new URLSearchParams({ limit: '24', state });
+  for (const key of ['q', 'cursor', 'customerId'] as const) {
+    if (search[key]) query.set(key, search[key]!);
+  }
+  const list = await apiGet<{ data: ProjectSummary[]; nextCursor: string | null }>(
+    `/projects?${query}`,
+    organization.id,
+  );
+  const date = new Intl.DateTimeFormat(organization.locale, {
+    dateStyle: 'medium',
+    timeZone: organization.timezone,
+  });
+
+  return (
+    <>
+      <PageHeader
+        title="Projects"
+        description={
+          assignedOnly
+            ? 'Photos, videos and files for the jobs you are assigned to.'
+            : 'Photos, videos and files for every job and site.'
+        }
+        actions={
+          permissions.has('project.manage') ? (
+            <Link href="/app/projects/new" className={primaryButton}>
+              <Plus aria-hidden="true" className="size-4" />
+              New project
+            </Link>
+          ) : null
+        }
+      />
+      <nav aria-label="Project state" className="mb-4">
+        <ul className="flex gap-1 border-b border-border">
+          {STATES.map(([key, label]) => (
+            <li key={key}>
+              <Link
+                href={href(search, {
+                  state: key === 'active' ? undefined : key,
+                  cursor: undefined,
+                })}
+                aria-current={state === key ? 'page' : undefined}
+                className="-mb-px inline-flex h-10 items-center border-b-2 border-transparent px-3 text-label font-medium text-secondary hover:text-primary aria-[current=page]:border-brand aria-[current=page]:text-primary"
+              >
+                {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <form
+        role="search"
+        aria-label="Projects"
+        action="/app/projects"
+        className="mb-4 flex flex-wrap items-end gap-3"
+      >
+        {state !== 'active' ? <input type="hidden" name="state" value={state} /> : null}
+        <label className="flex min-w-56 flex-1 flex-col gap-1 text-label font-medium">
+          Search
+          <input
+            type="search"
+            name="q"
+            defaultValue={search.q}
+            placeholder="Project, job number or customer"
+            className="h-10 rounded-md border border-border-strong bg-surface px-3 text-body font-normal"
+          />
+        </label>
+        <button type="submit" className={secondaryButton}>
+          Search
+        </button>
+        {search.q || search.customerId ? (
+          <Link
+            href={href({ state: search.state }, {})}
+            className={`h-10 content-center ${textLink}`}
+          >
+            Clear filters
+          </Link>
+        ) : null}
+      </form>
+
+      {!list.body ? (
+        <p role="alert" className="text-danger">
+          Projects could not be loaded. Reload to try again.
+        </p>
+      ) : list.body.data.length === 0 ? (
+        <EmptyState icon={<Camera className="size-8" />} title="No projects match">
+          {assignedOnly
+            ? 'Projects appear here when you are assigned to a visit.'
+            : 'Every job gets a project automatically. Create one here for inspections or site records.'}
+        </EmptyState>
+      ) : (
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {list.body.data.map((p) => (
+            <li
+              key={p.id}
+              data-testid="project-card"
+              className="overflow-hidden rounded-lg border border-border bg-surface"
+            >
+              <Link href={`/app/projects/${p.id}`} className="group block">
+                <div className="flex aspect-[16/9] items-center justify-center bg-surface-muted">
+                  {p.coverUrl ? (
+                    // Signed, short-lived storage URL; Next image optimization would cache it.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={p.coverUrl} alt="" className="size-full object-cover" />
+                  ) : (
+                    <Images aria-hidden="true" className="size-8 text-secondary" />
+                  )}
+                </div>
+                <div className="grid gap-1 p-3">
+                  <span className="font-medium text-brand group-hover:underline">{p.name}</span>
+                  <span className="text-label text-secondary">{p.customer.name}</span>
+                  <span className="text-caption text-secondary">
+                    {p.mediaCount === 1 ? '1 item' : `${p.mediaCount} items`}
+                    {p.lastMediaAt ? ` · last added ${date.format(new Date(p.lastMediaAt))}` : ''}
+                    {p.archivedAt ? ' · archived' : ''}
+                  </span>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <nav aria-label="Pagination" className="mt-4 flex gap-4">
+        {search.cursor ? (
+          <Link href={href(search, { cursor: undefined })} className={textLink}>
+            First page
+          </Link>
+        ) : null}
+        {list.body?.nextCursor ? (
+          <Link href={href(search, { cursor: list.body.nextCursor })} className={textLink}>
+            Next page
+          </Link>
+        ) : null}
+      </nav>
+    </>
+  );
+}

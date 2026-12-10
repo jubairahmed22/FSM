@@ -265,7 +265,7 @@ export class JobsService {
             mediaCount: sql<number>`(select count(*)::int from media_assets m
               where m.organization_id = "work_projects"."organization_id"
                 and m.project_id = "work_projects"."id"
-                and m.status <> 'uploading' and m.archived_at is null)`,
+                and m.status in ('processing', 'ready') and m.archived_at is null)`,
           })
           .from(workProjects)
           .where(and(eq(workProjects.organizationId, org), eq(workProjects.jobId, id)))

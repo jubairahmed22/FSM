@@ -1,0 +1,54 @@
+import type { MediaCategory } from '@fsm/domain';
+
+export const CATEGORY_LABELS: Record<MediaCategory, string> = {
+  before: 'Before',
+  during: 'During',
+  after: 'After',
+  issue: 'Issue',
+  completed_work: 'Completed work',
+  serial_label: 'Serial / label',
+  safety: 'Safety',
+  other: 'Other',
+};
+
+export const FAILURE_LABELS: Record<string, string> = {
+  unsupported_content: 'The file is not a supported photo, video or PDF.',
+  size_mismatch: 'The upload was incomplete. Upload it again.',
+  checksum_mismatch: 'The stored file does not match what was sent. Upload it again.',
+  unreadable_image: 'The image could not be read.',
+};
+
+/** Project feed wording (VIS-011). */
+export const ACTIVITY_LABELS: Record<string, string> = {
+  'project.created': 'Created the project',
+  'project.updated': 'Updated the project',
+  'project.archived': 'Archived the project',
+  'project.restored': 'Restored the project',
+  'media.uploaded': 'Uploaded',
+  'media.rejected': 'Upload rejected',
+  'media.processing_failed': 'File check failed',
+  'media.updated': 'Edited',
+  'media.moved': 'Moved',
+  'media.archived': 'Archived',
+  'job.created': 'Created the job',
+  'job.updated': 'Edited the job',
+  'job.status_changed': 'Changed the job status',
+  'visit.created': 'Added a visit',
+  'visit.rescheduled': 'Rescheduled a visit',
+  'visit.unscheduled': 'Unscheduled a visit',
+  'visit.updated': 'Edited a visit',
+  'visit.cancelled': 'Cancelled a visit',
+  'visit.assigned': 'Assigned a technician',
+  'visit.unassigned': 'Removed a technician',
+};
+
+export function formatBytes(bytes: number, locale: string) {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(value)} ${units[unit]}`;
+}

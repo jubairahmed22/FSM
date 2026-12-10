@@ -28,6 +28,14 @@ export default defineConfig({
       timeout: 30_000,
     },
     {
+      // Verifies uploads and makes thumbnails (PRD v1.1 C.10).
+      command: 'node ../../apps/worker/dist/main.js',
+      wait: { stdout: /worker started/ },
+      reuseExistingServer: !CI,
+      env: { LOG_LEVEL: 'info', NODE_ENV: 'test', OUTBOX_POLL_INTERVAL_MS: '200' },
+      timeout: 30_000,
+    },
+    {
       command: 'pnpm --filter @fsm/web start',
       url: WEB_URL,
       reuseExistingServer: !CI,

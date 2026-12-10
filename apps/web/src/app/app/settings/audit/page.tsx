@@ -1,3 +1,4 @@
+import { ACTIVITY_LABELS } from '../../projects/labels';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { History, ShieldAlert } from 'lucide-react';
@@ -8,6 +9,7 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 export const metadata: Metadata = { title: 'Audit log' };
 
 const ACTION_LABELS: Record<string, string> = {
+  ...ACTIVITY_LABELS,
   'organization.created': 'Created the organization',
   'organization.settings_updated': 'Changed business settings',
   'organization.logo_updated': 'Changed the logo',

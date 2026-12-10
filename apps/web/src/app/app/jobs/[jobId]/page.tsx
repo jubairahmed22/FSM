@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Pencil } from 'lucide-react';
+import { Camera, Pencil } from 'lucide-react';
 import type { Assignee, Job } from '@fsm/contracts';
 import { isJobEditable } from '@fsm/domain';
 import { PageHeader } from '@fsm/design-system';
@@ -226,55 +226,78 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
             </section>
           ) : null}
         </div>
-        <dl className="grid content-start grid-cols-[7rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
-          <dt className="text-secondary">Customer</dt>
-          <dd>
-            <Link
-              href={`/app/customers/${j.customer.id}`}
-              className="font-medium text-brand underline"
+        <div className="grid content-start gap-4">
+          {j.project ? (
+            <section
+              aria-labelledby="project-heading"
+              className="grid gap-2 rounded-lg border border-border bg-surface p-4"
             >
-              {j.customer.name}
-            </Link>
-          </dd>
-          <dt className="text-secondary">Location</dt>
-          <dd>{j.serviceLocation.label}</dd>
-          <dt className="text-secondary">Priority</dt>
-          <dd data-testid="job-priority">{PRIORITY_LABELS[j.priority]}</dd>
-          {duration ? (
-            <>
-              <dt className="text-secondary">Expected</dt>
-              <dd>{duration}</dd>
-            </>
+              <h2 id="project-heading" className="text-title-sm font-semibold">
+                Photos and files
+              </h2>
+              <p className="text-label text-secondary" data-testid="job-media-count">
+                {j.project.mediaCount === 0
+                  ? 'Nothing added yet.'
+                  : j.project.mediaCount === 1
+                    ? '1 item in the project.'
+                    : `${j.project.mediaCount} items in the project.`}
+              </p>
+              <Link href={`/app/projects/${j.project.id}`} className={secondaryButton}>
+                <Camera aria-hidden="true" className="size-4" />
+                Open project
+              </Link>
+            </section>
           ) : null}
-          {j.quote ? (
-            <>
-              <dt className="text-secondary">Quote</dt>
-              <dd>
-                <Link
-                  href={`/app/quotes/${j.quote.id}/revisions/${j.quote.revision}`}
-                  className="text-brand underline"
-                >
-                  {j.quote.number} (revision {j.quote.revision})
-                </Link>
-              </dd>
-            </>
-          ) : null}
-          {j.request ? (
-            <>
-              <dt className="text-secondary">Request</dt>
-              <dd>
-                <Link href={`/app/requests/${j.request.id}`} className="text-brand underline">
-                  {j.request.number}
-                </Link>
-              </dd>
-            </>
-          ) : null}
-          <dt className="text-secondary">Created</dt>
-          <dd>
-            {fmt(j.createdAt)}
-            {j.createdBy ? ` by ${j.createdBy.name}` : ''}
-          </dd>
-        </dl>
+          <dl className="grid content-start grid-cols-[7rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
+            <dt className="text-secondary">Customer</dt>
+            <dd>
+              <Link
+                href={`/app/customers/${j.customer.id}`}
+                className="font-medium text-brand underline"
+              >
+                {j.customer.name}
+              </Link>
+            </dd>
+            <dt className="text-secondary">Location</dt>
+            <dd>{j.serviceLocation.label}</dd>
+            <dt className="text-secondary">Priority</dt>
+            <dd data-testid="job-priority">{PRIORITY_LABELS[j.priority]}</dd>
+            {duration ? (
+              <>
+                <dt className="text-secondary">Expected</dt>
+                <dd>{duration}</dd>
+              </>
+            ) : null}
+            {j.quote ? (
+              <>
+                <dt className="text-secondary">Quote</dt>
+                <dd>
+                  <Link
+                    href={`/app/quotes/${j.quote.id}/revisions/${j.quote.revision}`}
+                    className="text-brand underline"
+                  >
+                    {j.quote.number} (revision {j.quote.revision})
+                  </Link>
+                </dd>
+              </>
+            ) : null}
+            {j.request ? (
+              <>
+                <dt className="text-secondary">Request</dt>
+                <dd>
+                  <Link href={`/app/requests/${j.request.id}`} className="text-brand underline">
+                    {j.request.number}
+                  </Link>
+                </dd>
+              </>
+            ) : null}
+            <dt className="text-secondary">Created</dt>
+            <dd>
+              {fmt(j.createdAt)}
+              {j.createdBy ? ` by ${j.createdBy.name}` : ''}
+            </dd>
+          </dl>
+        </div>
       </div>
     </>
   );

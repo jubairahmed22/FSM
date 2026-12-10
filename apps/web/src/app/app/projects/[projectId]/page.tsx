@@ -1,0 +1,160 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { CheckCircle2, CircleDot } from 'lucide-react';
+import type { Media, Project, TimelineEntry } from '@fsm/contracts';
+import { PageHeader, StatusBadge } from '@fsm/design-system';
+import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { JobStatusBadge } from '../../jobs/status';
+import { ACTIVITY_LABELS, FAILURE_LABELS } from '../labels';
+import { MediaLibrary } from './media-library';
+import { ProjectActions } from './project-actions';
+
+export const metadata: Metadata = { title: 'Project' };
+
+/** PRD v1.1 C.4/C.5 project detail: the jobsite's photos, videos, files and activity. */
+export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
+  const { projectId } = await params;
+  const me = await requireMe(`/app/projects/${projectId}`);
+  const organization = await requireActiveOrganization(me);
+  const permissions = new Set(organization.membership.permissions);
+  const [{ body: p }, media, activity] = await Promise.all([
+    apiGet<Project>(`/projects/${projectId}`, organization.id),
+    apiGet<{ data: Media[]; nextCursor: string | null }>(
+      `/projects/${projectId}/media?limit=48`,
+      organization.id,
+    ),
+    apiGet<{ data: TimelineEntry[] }>(`/projects/${projectId}/activity`, organization.id),
+  ]);
+  if (!p) notFound();
+  const fmt = (iso: string) =>
+    new Intl.DateTimeFormat(organization.locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: organization.timezone,
+    }).format(new Date(iso));
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className="mb-2 text-label">
+        <Link href="/app/projects" className="text-brand underline">
+          Projects
+        </Link>
+      </nav>
+      <PageHeader
+        title={p.name}
+        description={p.description || undefined}
+        actions={
+          permissions.has('project.manage') ? (
+            <ProjectActions organizationId={organization.id} project={p} />
+          ) : null
+        }
+      />
+      {p.archivedAt ? (
+        <p className="mb-4 rounded-md border border-border bg-surface-muted p-3 text-body">
+          Archived on {fmt(p.archivedAt)}. Restore the project to add photos or files.
+        </p>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <div className="grid min-w-0 content-start gap-6">
+          <MediaLibrary
+            organizationId={organization.id}
+            locale={organization.locale}
+            timezone={organization.timezone}
+            project={p}
+            initial={media.body ?? { data: [], nextCursor: null }}
+            canUpload={permissions.has('media.upload') && !p.archivedAt}
+            canMove={permissions.has('project.manage')}
+            canArchive={permissions.has('media.delete')}
+          />
+          <section
+            aria-labelledby="activity-heading"
+            className="rounded-lg border border-border bg-surface p-4"
+          >
+            <h2 id="activity-heading" className="mb-3 text-title-sm font-semibold">
+              Activity
+            </h2>
+            {!activity.body || activity.body.data.length === 0 ? (
+              <p className="text-body text-secondary">Nothing yet.</p>
+            ) : (
+              <ol className="grid gap-2" data-testid="project-activity">
+                {activity.body.data.map((e) => {
+                  const file = e.metadata.fileName;
+                  const reason =
+                    typeof e.metadata.reason === 'string'
+                      ? (FAILURE_LABELS[e.metadata.reason] ?? e.metadata.reason)
+                      : null;
+                  return (
+                    <li key={e.id} className="grid gap-0.5 text-label">
+                      <span>
+                        <span className="font-medium">{e.actor.name ?? 'System'}</span>{' '}
+                        {(ACTIVITY_LABELS[e.body] ?? e.body).toLowerCase()}
+                        {typeof file === 'string' ? ` ${file}` : ''}
+                        {reason ? ` — ${reason}` : ''}
+                      </span>
+                      <time dateTime={e.occurredAt} className="text-caption text-secondary">
+                        {fmt(e.occurredAt)}
+                      </time>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </section>
+        </div>
+        <dl className="grid content-start grid-cols-[7rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
+          <dt className="text-secondary">Status</dt>
+          <dd>
+            <StatusBadge
+              tone={p.status === 'active' ? 'info' : 'success'}
+              icon={p.status === 'active' ? <CircleDot /> : <CheckCircle2 />}
+            >
+              {p.status === 'active' ? 'Active' : 'Completed'}
+            </StatusBadge>
+          </dd>
+          {p.job ? (
+            <>
+              <dt className="text-secondary">Job</dt>
+              <dd className="grid gap-1">
+                <Link href={`/app/jobs/${p.job.id}`} className="font-medium text-brand underline">
+                  {p.job.number} · {p.job.title}
+                </Link>
+                <span>
+                  <JobStatusBadge status={p.job.status} />
+                </span>
+              </dd>
+            </>
+          ) : null}
+          <dt className="text-secondary">Customer</dt>
+          <dd>
+            <Link href={`/app/customers/${p.customer.id}`} className="text-brand underline">
+              {p.customer.name}
+            </Link>
+          </dd>
+          {p.serviceLocation ? (
+            <>
+              <dt className="text-secondary">Location</dt>
+              <dd>{p.serviceLocation.label}</dd>
+            </>
+          ) : null}
+          <dt className="text-secondary">Contents</dt>
+          <dd data-testid="project-counts">
+            {[
+              [p.counts.photo, 'photo', 'photos'],
+              [p.counts.video, 'video', 'videos'],
+              [p.counts.document, 'file', 'files'],
+            ]
+              .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+              .join(' · ')}
+          </dd>
+          <dt className="text-secondary">Created</dt>
+          <dd>
+            {fmt(p.createdAt)}
+            {p.createdBy ? ` by ${p.createdBy.name}` : ''}
+          </dd>
+        </dl>
+      </div>
+    </>
+  );
+}
