@@ -1,11 +1,11 @@
 # FSM kickoff: repository assessment and implementation plan
 
-| Field           | Value                                                                                                                       |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Source of truth | [`docs/prd/fsm-prd-v1.0.md`](../prd/fsm-prd-v1.0.md) (PRD v1.0, original `.docx` alongside)                                 |
-| Responds to     | PRD Appendix A.4 kickoff prompt: planning deliverables **before** broad feature coding                                      |
-| Status          | **Sprints 1–6 delivered** — see §7.1–§7.6 for what shipped and deviations                                                   |
-| Companion docs  | [Requirements traceability](02-requirements-traceability.md) · [ADR-0001](../adr/0001-modular-monolith-and-api-boundary.md) |
+| Field           | Value                                                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Source of truth | [`docs/prd/fsm-prd-v1.1.md`](../prd/fsm-prd-v1.1.md) (PRD v1.1, original `.docx` alongside; supersedes v1.0 from Sprint 8, see §12) |
+| Responds to     | PRD Appendix A.4 kickoff prompt: planning deliverables **before** broad feature coding                                              |
+| Status          | **Sprints 1–7 delivered** — see §7.1–§7.7 for what shipped and deviations; §12 adopts PRD v1.1 Appendix C                           |
+| Companion docs  | [Requirements traceability](02-requirements-traceability.md) · [ADR-0001](../adr/0001-modular-monolith-and-api-boundary.md)         |
 
 Labels used below: **[ASSUMPTION]** = reversible default taken so work can proceed; **[DECISION NEEDED]** = owner input required; **[VERIFIED]** = checked in this environment on 2026-12-09.
 
@@ -372,7 +372,20 @@ Delivered in three slices: 6A sending API, customer link and worker email; 6B st
 | Expiry  | A quote past its expiry date is marked `expired` when it is next opened or answered (system audit entry). **A scheduled worker sweep that expires untouched quotes is deferred** to the jobs/scheduling work.                                                                                                                                                                                                                                                                                                                                             |
 | Extra   | Revoke and re-share links; revisions list, link state and responses on the quote page; download buttons for staff and customers.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
-Sprints 7–14 follow PRD §18.1 phases. They are mapped per requirement in the [traceability matrix](02-requirements-traceability.md).
+### 7.7 Sprint 7 delivery record — jobs and visits (EPIC-07)
+
+Delivered in two slices: 7A jobs API (migration `0014_jobs`) and 7B staff screens. Automated tests: 432 unit/integration (domain 52, contracts 9, database 35, worker 7, API 329) plus Playwright E2E for jobs.
+
+| Area      | Outcome and deviations                                                                                                                                                                                                                                                                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| JOB-001   | Jobs are created directly, from a request (`request.convert`; the request row is locked and moves to `converted`) or from an approved quote. New jobs start `ready`, or `draft` if asked. Shared line-item editor and server-side totals reuse the quote code.                                                                                 |
+| QUO-005   | `POST /quotes/{id}/convert-to-job` locks the quote, copies the issued revision's lines, terms and tax rate, and moves the quote to `converted`. A partial unique index (`jobs_org_quote_unique`) makes conversion idempotent: a second attempt returns 409 `quote_already_converted` naming the job; the concurrent test gets exactly one 201. |
+| JOB-002   | Priority, expected duration, instructions with an explicit "customer can see" flag. Lifecycle is explicit actions only (mark ready, hold, resume, cancel; hold and cancel need a reason). `scheduled` is derived from visits. Cancelling a job cancels its open visits.                                                                        |
+| JOB-003   | A job has many visits; each visit stores a UTC window plus an IANA time zone (DST-safe wall-time conversion in `@fsm/domain`), and many technicians through `visit_assignments` (soft removal keeps history). Technicians with only `job.read_assigned` see just the jobs they are assigned to.                                                |
+| REQ-003   | The job path from a request is now live alongside the quote path from Sprint 5.                                                                                                                                                                                                                                                                |
+| Deviation | Completion (JOB-005), notes/attachments/timeline (JOB-004) and the scheduling calendar (EPIC-08) are not in this sprint. Under PRD v1.1, job attachments and photos move to the Work Project media domain (§12).                                                                                                                               |
+
+From Sprint 8 the order follows §12.5, which folds the PRD v1.1 visual-documentation foundation into PRD §18.1. Every requirement is mapped in the [traceability matrix](02-requirements-traceability.md).
 
 ---
 
@@ -435,3 +448,119 @@ Once this plan and the rulings on D-A / C-1…C-11 are approved:
 1. Sprint 1 tickets are implemented on feature branches, one reviewable PR per ticket.
 2. Then the Sprint 2 vertical slice is built as database → API → UI → tests → docs.
 3. Each epic starts with the PRD A.2 pre-coding brief (objective, IDs, journeys, migrations, endpoints, permissions, tasks, tests, files).
+
+---
+
+## 12. PRD v1.1 adoption — visual field documentation (Appendix C)
+
+PRD v1.1 (10 Dec 2026) is the governing specification from Sprint 8 onward. A word-level comparison with v1.0 shows that sections 1–19 and Appendices A–B are unchanged apart from document control. The change is the new, normative **Appendix C, Visual Field Documentation & Jobsite Collaboration Suite**. This section records how Appendix C enters the plan. Appendix C's instruction is followed throughout: the visual suite is **part of the FSM record**, joined to customers, jobs, visits, quotes, invoices and customer history, and is never a separate media app. Competitor research in C.18 maps capability categories only. No third-party code, copy, branding, screenshots or visual design is used.
+
+### 12.1 Domain rules
+
+- **Work Project.** Every job gets exactly one primary Work Project, created in the same transaction as the job (backfilled for existing jobs). The project carries the job's customer and service location and outlives its visits, crews and phases. A project can also be created on its own (inspection, warranty, site record) and linked to a job later. Project Groups (P1) contain projects without duplicating them.
+- **Media.** A media asset belongs to one project and may also name the job and the visit it was captured on. Originals are immutable (stable object key and SHA-256 checksum). Thumbnails, redactions, watermarks and exports are **derivatives** with provenance back to the source and the settings used. Annotations are revisioned vector overlays, not edits to pixels.
+- **Metadata.** `captured_at` (device), `uploaded_at` (server), time-zone offset, uploader, project and visit are recorded. Coordinates are recorded only with consent and with accuracy and source, and are never invented. Device-reported values are kept separate from server-observed values.
+- **External access.** Share links expose a constrained projection: token hash stored, expiry, revocation, access log, rate limit. They reuse the pattern from the quote link (§3.4). A share link never creates an authenticated session.
+- **Single financial ledger (VIS-031).** Price book, proposals, invoices and payments stay in the core FSM tables. The visual suite references them and never duplicates them.
+
+### 12.2 Entity model additions (C.7)
+
+Every new table follows §4 conventions: an `organization_id` composite FK, RLS `tenant_access`, `set_updated_at`, no DELETE/TRUNCATE for the runtime role where history matters, and UUIDv7 keys.
+
+| Migration (planned)        | Tables                                                                                                                                                                                                                                                                                                                                                                                 | Wave / sprint |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `0015_work_projects_media` | `work_projects` (job_id unique, customer, location, code, status, timezone, archived_at), `media_assets` (project, job, visit, kind, object_key, checksum, content type, size, captured/uploaded at, device metadata, lat/lng/accuracy/source, processing status, privacy class, caption), `media_variants` (derivative key, purpose, source asset, settings), `media_upload_sessions` | P0 / S8       |
+| `0016_media_organization`  | `media_tags`, `media_asset_tags`, `project_labels`, `media_albums` + items, `media_comments`, `media_annotation_revisions`, `media_comparison_sets` + items                                                                                                                                                                                                                            | P0 / S9       |
+| `0017_tasks_checklists`    | `project_tasks`, `task_assignees`, `checklist_templates`, `checklist_template_versions` (immutable once published), `checklist_runs`, `checklist_responses` (evidence links to media), `signatures`                                                                                                                                                                                    | P0 / S12      |
+| `0018_documents_sharing`   | `project_documents`, `document_revisions` (PDF key, source media refs, draft/pending review/approved/shared/superseded/revoked), `share_links`, `share_link_permissions`, `share_access_events`                                                                                                                                                                                        | P0 / S14      |
+| later                      | project groups/boards, guests/collaborators, mentions, watermark profiles, redactions, OCR, AI jobs/outputs/usage ledger, showcases/social/reviews, scans/measurements, integration connections/sync runs/webhooks                                                                                                                                                                     | P1–P3         |
+
+The planned `attachments` table in migration row 0012 of §4 is dropped. Job and visit files are media assets of the job's project (C-13).
+
+### 12.3 API contract additions (C.8)
+
+Routes follow §5 conventions: Zod contracts, `/api/v1`, problem+json, If-Match versions, cursor pagination. P0 routes:
+
+- **Projects:** `GET/POST /projects`, `GET/PATCH /projects/{id}`, `POST /projects/{id}/archive`, and `GET /jobs/{id}/project` (resolve).
+- **Upload:** `POST /projects/{id}/media/upload-sessions` returns a presigned PUT bound to content type, length and key. Then `POST /media/{id}/complete` re-checks size, sniffs the MIME type, verifies the checksum, and queues derivative work.
+- **Media:** `GET /projects/{id}/media` (filters: kind, tag, visit, category, date), `GET/PATCH /media/{id}`, and `POST /media/{id}/move` (audited project correction, VIS-001).
+- **Media operations:** `POST /media/{id}/annotations`, `POST /media/{id}/tags`, `POST /media/comparisons`, `POST /media/bulk-actions`.
+- **Comments:** `GET/POST /media/{id}/comments`, `GET/POST /projects/{id}/comments`.
+- **Tasks and checklists:** `POST /projects/{id}/tasks`, `POST /checklist-templates` (+ `/publish`), `POST /projects/{id}/checklist-runs`, `POST /checklist-runs/{id}/submit`.
+- **Documents:** `POST /projects/{id}/documents`, `POST /documents/{id}/generate` (asynchronous, through the worker), `POST /documents/{id}/approve`.
+- **Sharing:** `POST /projects/{id}/share-links`, `POST /share-links/{id}/revoke`, and public `POST /public/share/media` (token in body).
+
+AI, insights, marketing and integration routes arrive with their waves.
+
+### 12.4 Permissions (C.9)
+
+New keys in `@fsm/domain/permissions`, seeded into role templates. A data migration adds them to existing organizations' system roles.
+
+| Key                                                                     | Owner/Admin | Dispatcher | Technician       | Finance | Read-only |
+| ----------------------------------------------------------------------- | ----------- | ---------- | ---------------- | ------- | --------- |
+| `project.read`                                                          | ✓           | ✓          | —                | ✓       | ✓         |
+| `project.read_assigned` (projects of jobs with an active assignment)    | ✓           | ✓          | ✓                | ✓       | ✓         |
+| `project.manage` (create, edit, archive, move media)                    | ✓           | ✓          | —                | —       | —         |
+| `media.upload` (also caption, tag, annotate and comment on own uploads) | ✓           | ✓          | ✓ (assigned)     | ✓       | —         |
+| `media.manage` (edit others' media, bulk actions, comparisons)          | ✓           | ✓          | —                | —       | —         |
+| `media.delete` (archive originals; retention, legal hold)               | ✓           | —          | —                | —       | —         |
+| `share.manage` (customer share links, revoke)                           | ✓           | ✓          | —                | ✓       | —         |
+| `task.manage` / `checklist.template.manage`                             | ✓ / ✓       | ✓ / —      | — / —            | — / —   | — / —     |
+| `report.create` / `report.approve`                                      | ✓ / ✓       | ✓ / —      | ✓ (assigned) / — | ✓ / ✓   | — / —     |
+
+Appendix C's **Manager** role maps to the Admin template until branches (ORG-005) allow branch-scoped roles. Technicians never see other technicians' location history.
+
+### 12.5 Re-sequenced delivery (C.3, C.15)
+
+C.3 is non-negotiable: the P0 visual foundation ships with the core job lifecycle. Remaining sprints:
+
+| Sprint | Scope                                                                                                                                                                                                                           | Exit gate                                                          |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| S8     | **E-VIS-01** Work Projects (auto-created for jobs, standalone), object storage upload sessions, immutable originals + checksum, worker thumbnails, project detail (overview, photos & videos, activity), job and customer links | Media uploads and downloads safely across tenants (C.16 #1)        |
+| S9     | **E-VIS-03/04** media viewer, captions, categories, tags and labels, albums, feed filters, basic comments, non-destructive markup, before/after pairs                                                                           | Annotations survive reload; original checksum unchanged            |
+| S10    | **EPIC-08** scheduling calendar, conflicts, working hours (SCH-001…005, TEAM-001/002)                                                                                                                                           | §17.2 scheduling scenarios                                         |
+| S11    | **EPIC-09 + E-VIS-02** technician PWA, capture workspace, offline queue, resumable upload, location consent (TEC-001…006, VIS-001…004)                                                                                          | 30 photos + videos offline, no loss or duplicates                  |
+| S12    | **E-VIS-05 + JOB-004/005** project tasks, reusable checklists with required evidence, completion requirements, signatures                                                                                                       | Checklist blocks completion until evidence or an audited exception |
+| S13    | **EPIC-10** invoices and manual payments (FIN-001…005, CUS-002, JOB-006)                                                                                                                                                        | Allocation invariants                                              |
+| S14    | **E-VIS-06 + FIN-006** photo report PDF, report states, secure customer share links; payment provider                                                                                                                           | Customer-ready completion report shared and revocable              |
+| S15    | **EPIC-11/12** notifications, dashboards; VIS audit/retention basics; beta hardening                                                                                                                                            | Release gates §17 + C.17                                           |
+
+This adds about one sprint to PRD §18.1. That is recorded as a risk, not absorbed by cutting tests. P1–P3 items (C.3) stay in the traceability matrix for the next releases.
+
+### 12.6 Ambiguities raised by Appendix C (proposed resolutions applied unless overruled)
+
+| #    | Issue                                                                | Proposed resolution                                                                                                                                                                                    |
+| ---- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| C-12 | C.3 puts media comments in P0, C.15 puts comments in E-VIS-07 (P1)   | Plain project and media comments in P0; @mentions, notifications and external participants in P1                                                                                                       |
+| C-13 | TEC-003 "photos" and the planned `attachments` table overlap VIS-001 | One media domain; TEC-003 photos are media assets of the job's project                                                                                                                                 |
+| C-14 | VIS-001…034 carry no priority column                                 | Priority derived from the C.3 waves and C.15 epics (traceability matrix)                                                                                                                               |
+| C-15 | Video "where the browser permits" but no transcoding target          | P0 stores and plays the original (MP4/WebM/QuickTime) through a signed URL, with a configurable size limit (default 250 MB) [ASSUMPTION]; transcoding and poster frames need an ffmpeg worker ADR (P1) |
+| C-16 | C.10 malware scanning for documents                                  | P0 accepts images, video and PDF only, by sniffed type; a scanner interface is added before arbitrary document upload (P1) [DECISION NEEDED: scanner vendor]                                           |
+| C-17 | Location capture default                                             | On when the device grants permission, with an organization policy to disable it; customer-facing exports strip GPS by default                                                                          |
+
+### 12.7 QA and definition of done
+
+- Each C.16 scenario becomes a tagged test in the sprint that delivers it. Tenant and project isolation of media (including object keys and derivatives) joins the §3.6 tenant-escape suite.
+- C.17 adds these checks to the definition of done for every VIS requirement:
+  - original/derivative separation and provenance
+  - project authorization
+  - upload/offline recovery
+  - metadata privacy
+  - accessible viewer controls: keyboard navigation, captions as alt text, a side-by-side alternative to any comparison slider
+  - share permission rules and audit
+  - usage accounting
+  - capability fallbacks
+
+### 12.8 Design-system additions
+
+New components, built on the existing tokens:
+
+- media grid and tile with upload-state chip (pending / uploading / synced / failed)
+- media viewer with keyboard navigation
+- annotation toolbar
+- before/after comparison with a side-by-side fallback
+- tag and label chips
+- category picker
+- share-link panel with expiry and revocation
+
+Styling stays in the house design language; no competitor visual design is reproduced.
