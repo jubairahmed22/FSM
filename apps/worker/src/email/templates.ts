@@ -145,3 +145,164 @@ ${passcode ? `<p>${passcode}</p>` : ''}
 </body></html>`,
   };
 }
+
+const button = (url: string, label: string) =>
+  `<p><a href="${escapeHtml(url)}" style="display:inline-block;padding:10px 16px;background:#1d4ed8;color:#fff;border-radius:6px;text-decoration:none">${escapeHtml(label)}</a></p>`;
+
+const page = (body: string) =>
+  `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;line-height:1.5;color:#111">\n${body}\n</body></html>`;
+
+export type VisitNoticeKind =
+  'scheduled' | 'rescheduled' | 'unscheduled' | 'cancelled' | 'assigned' | 'unassigned';
+
+export interface VisitEmailInput {
+  to: string;
+  kind: VisitNoticeKind;
+  organizationDisplayName: string;
+  jobNumber: string;
+  jobTitle: string;
+  location: string;
+  /** Formatted in the visit's timezone, or null while unscheduled. */
+  when: string | null;
+  /** Staff only: who the email is for and where the job opens. */
+  recipientName?: string;
+  jobUrl?: string;
+}
+
+const STAFF_VISIT_LINES: Record<VisitNoticeKind, (job: string) => string> = {
+  scheduled: (job) => `A visit for ${job} is booked.`,
+  rescheduled: (job) => `A visit for ${job} has moved.`,
+  unscheduled: (job) => `A visit for ${job} no longer has a time.`,
+  cancelled: (job) => `A visit for ${job} was cancelled.`,
+  assigned: (job) => `You were put on a visit for ${job}.`,
+  unassigned: (job) => `You were taken off a visit for ${job}.`,
+};
+
+const CUSTOMER_VISIT_LINES: Partial<Record<VisitNoticeKind, string>> = {
+  scheduled: 'Your visit is booked.',
+  rescheduled: 'Your visit has a new time.',
+  cancelled: 'Your visit has been cancelled.',
+};
+
+/** SCH-002 / NOT-001: tells a technician about a change to their visit. */
+export function visitStaffEmail(input: VisitEmailInput): OutgoingEmail {
+  const job = `${input.jobNumber} ${input.jobTitle}`;
+  const headline = STAFF_VISIT_LINES[input.kind](job);
+  const details = [...(input.when ? [`When: ${input.when}`] : []), `Where: ${input.location}`];
+  return {
+    to: input.to,
+    subject: `${input.organizationDisplayName}: ${headline}`,
+    text: [
+      ...(input.recipientName ? [`Hi ${input.recipientName},`, ''] : []),
+      headline,
+      ...details,
+      ...(input.jobUrl ? ['', `Open the job: ${input.jobUrl}`] : []),
+      '',
+      'You can turn these emails off under My notifications.',
+    ].join('\n'),
+    html: page(
+      [
+        input.recipientName ? `<p>Hi ${escapeHtml(input.recipientName)},</p>` : '',
+        `<p><strong>${escapeHtml(headline)}</strong></p>`,
+        `<p>${details.map(escapeHtml).join('<br>')}</p>`,
+        input.jobUrl ? button(input.jobUrl, 'Open job') : '',
+        '<p style="color:#555">You can turn these emails off under My notifications.</p>',
+      ].join('\n'),
+    ),
+  };
+}
+
+/** NOT-002: tells a customer their visit was booked, moved or cancelled. */
+export function visitCustomerEmail(input: VisitEmailInput): OutgoingEmail {
+  const headline = CUSTOMER_VISIT_LINES[input.kind] ?? 'Your visit has changed.';
+  const details = [
+    `Service: ${input.jobTitle} (${input.jobNumber})`,
+    ...(input.when && input.kind !== 'cancelled' ? [`When: ${input.when}`] : []),
+    `Where: ${input.location}`,
+  ];
+  return {
+    to: input.to,
+    subject: `${input.organizationDisplayName}: ${headline}`,
+    text: [
+      headline,
+      ...details,
+      '',
+      `Questions? Reply to this email or contact ${input.organizationDisplayName}.`,
+    ].join('\n'),
+    html: page(
+      [
+        `<p><strong>${escapeHtml(headline)}</strong></p>`,
+        `<p>${details.map(escapeHtml).join('<br>')}</p>`,
+        `<p style="color:#555">Questions? Reply to this email or contact ${escapeHtml(input.organizationDisplayName)}.</p>`,
+      ].join('\n'),
+    ),
+  };
+}
+
+export interface QuoteResponseEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  recipientName: string;
+  quoteNumber: string;
+  title: string;
+  action: 'approved' | 'changes_requested' | 'declined';
+  signerName: string;
+  comment: string | null;
+  quoteUrl: string;
+}
+
+const RESPONSE_WORDS: Record<QuoteResponseEmailInput['action'], string> = {
+  approved: 'approved',
+  changes_requested: 'asked for changes to',
+  declined: 'declined',
+};
+
+/** NOT-001: tells the quote's author how the customer answered. */
+export function quoteResponseEmail(input: QuoteResponseEmailInput): OutgoingEmail {
+  const headline = `${input.signerName} ${RESPONSE_WORDS[input.action]} quote ${input.quoteNumber}`;
+  return {
+    to: input.to,
+    subject: `${headline}: ${input.title}`,
+    text: [
+      `Hi ${input.recipientName},`,
+      '',
+      `${headline} (${input.title}).`,
+      ...(input.comment ? ['', `Their note: ${input.comment}`] : []),
+      '',
+      `Open the quote: ${input.quoteUrl}`,
+      '',
+      'You can turn these emails off under My notifications.',
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.recipientName)},</p>`,
+        `<p><strong>${escapeHtml(headline)}</strong> (${escapeHtml(input.title)}).</p>`,
+        input.comment ? `<blockquote>${escapeHtml(input.comment)}</blockquote>` : '',
+        button(input.quoteUrl, 'Open quote'),
+        '<p style="color:#555">You can turn these emails off under My notifications.</p>',
+      ].join('\n'),
+    ),
+  };
+}
+
+export interface TestEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  recipientName: string;
+}
+
+/** Lets an administrator confirm that email reaches them. */
+export function testEmail(input: TestEmailInput): OutgoingEmail {
+  return {
+    to: input.to,
+    subject: `Test email from ${input.organizationDisplayName}`,
+    text: [
+      `Hi ${input.recipientName},`,
+      '',
+      `This is a test from ${input.organizationDisplayName}. If you can read it, email delivery works.`,
+    ].join('\n'),
+    html: page(
+      `<p>Hi ${escapeHtml(input.recipientName)},</p>\n<p>This is a test from <strong>${escapeHtml(input.organizationDisplayName)}</strong>. If you can read it, email delivery works.</p>`,
+    ),
+  };
+}

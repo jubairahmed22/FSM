@@ -37,6 +37,8 @@ import {
   type JobStatus,
   type RequestStatus,
   type VisitStatus,
+  CUSTOMER_VISIT_NOTICES,
+  type VisitNoticeKind,
 } from '@fsm/domain';
 import {
   allocateDocumentNumber,
@@ -66,6 +68,8 @@ import {
   timeEntries,
   users,
   visitAssignments,
+  activeStaff,
+  queueNotification,
   withTenant,
   workProjects,
   type DatabaseHandle,
@@ -75,6 +79,7 @@ import {
 import { ApiError, pgErrorOf, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
+import { APP_CONFIG, type AppConfig } from '../../config.js';
 import { DATABASE } from '../../database/database.module.js';
 import { likeEscape } from '../customers/customer-rules.js';
 import { createJobProject } from '../projects/project-rules.js';
@@ -104,7 +109,10 @@ const OPEN_VISIT: readonly VisitStatus[] = ['unscheduled', 'scheduled', 'dispatc
  */
 @Injectable()
 export class JobsService {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: DatabaseHandle,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
 
   private tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
     return withTenant(this.database.db, tenant, fn);
@@ -837,6 +845,88 @@ export class JobsService {
     }
   }
 
+  /**
+   * SCH-002 / NOT-001 / NOT-002: tells the technicians on a visit (never the person making the
+   * change) and, when the organization allows it, the customer. Messages go through the outbox,
+   * so they are sent only if this transaction commits.
+   */
+  private async notifyVisit(
+    tx: Transaction,
+    tenant: TenantContext,
+    job: Job,
+    visitId: string,
+    kind: VisitNoticeKind,
+    staffIds: readonly string[],
+  ) {
+    const org = tenant.organizationId;
+    const [visit] = await tx
+      .select({ startAt: jobVisits.startAt, endAt: jobVisits.endAt, timezone: jobVisits.timezone })
+      .from(jobVisits)
+      .where(and(eq(jobVisits.organizationId, org), eq(jobVisits.id, visitId)));
+    const [settings] = await tx
+      .select({
+        name: organizations.displayName,
+        locale: organizations.locale,
+        customerVisitEmails: organizationSettings.customerVisitEmails,
+      })
+      .from(organizations)
+      .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
+      .where(eq(organizations.id, org));
+    if (!visit || !settings) return;
+    const when =
+      visit.startAt && visit.endAt
+        ? new Intl.DateTimeFormat(settings.locale, {
+            dateStyle: 'full',
+            timeStyle: 'short',
+            timeZone: visit.timezone,
+          }).formatRange(visit.startAt, visit.endAt)
+        : null;
+    const base = {
+      kind,
+      organizationDisplayName: settings.name,
+      jobNumber: job.number,
+      jobTitle: job.title,
+      location: job.serviceLocation.label,
+      when,
+    };
+    const staff = await activeStaff(
+      tx,
+      org,
+      staffIds.filter((id) => id !== tenant.userId),
+    );
+    const appUrl = this.config.publicUrl.replace(/\/$/, '');
+    for (const person of staff) {
+      await queueNotification(tx, {
+        organizationId: org,
+        template: 'visit_staff',
+        category: 'schedule',
+        eventType: 'visit.staff_email_requested',
+        aggregateType: 'visit',
+        aggregateId: visitId,
+        recipient: { email: person.email, userId: person.userId },
+        entity: { type: 'job', id: job.id },
+        payload: { ...base, recipientName: person.name, jobUrl: `${appUrl}/app/jobs/${job.id}` },
+      });
+    }
+    // Customers hear about booked times only, and only once the organization turns it on.
+    if (!settings.customerVisitEmails || !CUSTOMER_VISIT_NOTICES.includes(kind)) return;
+    const [customer] = await tx
+      .select({ email: customers.email })
+      .from(customers)
+      .where(and(eq(customers.organizationId, org), eq(customers.id, job.customer.id)));
+    await queueNotification(tx, {
+      organizationId: org,
+      template: 'visit_customer',
+      eventType: 'visit.customer_email_requested',
+      aggregateType: 'visit',
+      aggregateId: visitId,
+      recipient: { email: customer?.email ?? null, customerId: job.customer.id },
+      customerConsent: true,
+      entity: { type: 'job', id: job.id },
+      payload: base,
+    });
+  }
+
   createVisit(tenant: TenantContext, jobId: string, input: CreateVisitInput): Promise<Job> {
     return this.tx(tenant, async (tx) => {
       const job = await this.openJob(tx, tenant, jobId);
@@ -905,6 +995,11 @@ export class JobsService {
           assigneeIds,
         },
       );
+      if (window) {
+        await this.notifyVisit(tx, tenant, job, visit!.id, 'scheduled', assigneeIds);
+      } else if (assigneeIds.length > 0) {
+        await this.notifyVisit(tx, tenant, job, visit!.id, 'assigned', assigneeIds);
+      }
       await this.syncStatus(tx, tenant, job);
       return this.load(tx, tenant, jobId);
     });
@@ -916,6 +1011,7 @@ export class JobsService {
       if (visit.version !== input.version) throw conflict('visit');
       const changes: Partial<typeof jobVisits.$inferInsert> = {};
       let action: 'visit.rescheduled' | 'visit.unscheduled' | 'visit.updated' = 'visit.updated';
+      let notice: VisitNoticeKind | null = null;
       if (input.startAt !== undefined || input.endAt !== undefined) {
         if (input.startAt === undefined || input.endAt === undefined) {
           throw invalid(
@@ -959,6 +1055,9 @@ export class JobsService {
           changes.statusChangedAt = new Date();
         }
         action = window ? 'visit.rescheduled' : 'visit.unscheduled';
+        if (!window) notice = visit.status === 'unscheduled' ? null : 'unscheduled';
+        else if (visit.status === 'unscheduled') notice = 'scheduled';
+        else if (moved) notice = 'rescheduled';
       } else if (!OPEN_VISIT.includes(visit.status)) {
         throw new ApiError(409, 'visit_closed', `A ${visit.status} visit cannot be changed.`);
       }
@@ -990,6 +1089,10 @@ export class JobsService {
               }),
         },
       );
+      if (notice) {
+        const assignees = await this.activeAssignees(tx, tenant, visitId);
+        await this.notifyVisit(tx, tenant, job, visitId, notice, assignees);
+      }
       await this.syncStatus(tx, tenant, job);
       return this.load(tx, tenant, job.id);
     });
@@ -1022,6 +1125,10 @@ export class JobsService {
         { type: 'job', id: job.id, customerId: job.customer.id },
         { number: job.number, visitId, from: visit.status, reason: input.reason },
       );
+      if (visit.startAt) {
+        const assignees = await this.activeAssignees(tx, tenant, visitId);
+        await this.notifyVisit(tx, tenant, job, visitId, 'cancelled', assignees);
+      }
       await this.syncStatus(tx, tenant, job);
       return this.load(tx, tenant, job.id);
     });
@@ -1069,6 +1176,7 @@ export class JobsService {
         { type: 'job', id: job.id, customerId: job.customer.id },
         { number: job.number, visitId, userId },
       );
+      await this.notifyVisit(tx, tenant, job, visitId, 'assigned', [userId]);
       return this.load(tx, tenant, job.id);
     });
   }
@@ -1101,6 +1209,7 @@ export class JobsService {
         { type: 'job', id: job.id, customerId: job.customer.id },
         { number: job.number, visitId, userId },
       );
+      await this.notifyVisit(tx, tenant, job, visitId, 'unassigned', [userId]);
       return this.load(tx, tenant, job.id);
     });
   }

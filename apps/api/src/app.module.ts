@@ -21,6 +21,7 @@ import { ChecklistsModule } from './modules/checklists/checklists.module.js';
 import { InvoicesModule } from './modules/invoices/invoices.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { SharingModule } from './modules/sharing/sharing.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { RequestFormsModule } from './modules/request-forms/request-forms.module.js';
 import { RateLimitModule } from './rate-limit/rate-limiter.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
@@ -56,6 +57,7 @@ export class AppModule {
         InvoicesModule,
         ReportsModule,
         SharingModule,
+        NotificationsModule,
       ],
       controllers: [HealthController, ...extraControllers],
       providers: [

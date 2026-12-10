@@ -1,7 +1,9 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { DbExecutor } from './client.js';
 import { enqueueOutboxEvent } from './outbox.js';
 import { customers } from './schema/crm.js';
+import { users } from './schema/identity.js';
+import { memberships } from './schema/tenancy.js';
 import {
   notificationMessages,
   notificationPreferences,
@@ -90,4 +92,32 @@ export async function queueNotification(
     });
   }
   return { messageId: row!.id, queued: !reason };
+}
+
+export interface StaffRecipient {
+  userId: string;
+  email: string;
+  name: string;
+}
+
+/** Active members of the organization among `userIds`, with the address to notify. */
+export async function activeStaff(
+  tx: DbExecutor,
+  organizationId: string,
+  userIds: readonly (string | null | undefined)[],
+): Promise<StaffRecipient[]> {
+  const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return [];
+  return tx
+    .select({ userId: users.id, email: users.email, name: users.name })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(
+      and(
+        eq(memberships.organizationId, organizationId),
+        eq(memberships.status, 'active'),
+        eq(users.status, 'active'),
+        inArray(memberships.userId, ids),
+      ),
+    );
 }

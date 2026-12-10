@@ -4,6 +4,7 @@ import {
   and,
   desc,
   enqueueOutboxEvent,
+  queueNotification,
   eq,
   invitations,
   memberships,
@@ -314,13 +315,15 @@ export class InvitationsService {
       .where(eq(invitations.id, invitationId));
     // The link is the only copy of the raw token; the outbox row is internal and the worker
     // hands it straight to the mail transport.
-    await enqueueOutboxEvent(tx, {
+    await queueNotification(tx, {
       organizationId: tenant.organizationId,
+      template: 'invitation',
       eventType: 'invitation.email_requested',
       aggregateType: 'invitation',
       aggregateId: invitationId,
+      recipient: { email: details!.email },
+      entity: { type: 'invitation', id: invitationId },
       payload: {
-        to: details!.email,
         organizationDisplayName: details!.organizationDisplayName,
         inviterName: details!.inviterName,
         roleName: details!.roleName,

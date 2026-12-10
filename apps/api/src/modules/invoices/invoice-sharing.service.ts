@@ -18,7 +18,7 @@ import {
 import {
   and,
   asc,
-  enqueueOutboxEvent,
+  queueNotification,
   eq,
   invoiceLinks,
   invoices,
@@ -321,13 +321,15 @@ export class InvoiceSharingService {
         style: 'currency',
         currency: invoice.currency,
       }).format(invoice.balance as unknown as number);
-      await enqueueOutboxEvent(tx, {
+      await queueNotification(tx, {
         organizationId: tenant.organizationId,
+        template: 'invoice',
         eventType: 'invoice.email_requested',
         aggregateType: 'invoice',
         aggregateId: invoice.id,
+        recipient: { email, customerId: invoice.customer.id },
+        entity: { type: 'invoice', id: invoice.id },
         payload: {
-          to: email,
           organizationDisplayName: org!.name,
           invoiceNumber: invoice.number,
           title: invoice.title,

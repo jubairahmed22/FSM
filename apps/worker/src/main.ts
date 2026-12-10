@@ -5,6 +5,7 @@ import { loadConfig } from './config.js';
 import { createDomainEventProcessor, createHandlers } from './consumers.js';
 import { createSmtpMailer } from './email/mailer.js';
 import { createMediaProcessor } from './media/process-media.js';
+import { createDeliveryRecorder } from './email/delivery-log.js';
 import { createReportRenderer } from './reports/render-report.js';
 import { createS3MediaStore } from './media/storage.js';
 import { runOutboxRelay } from './outbox-relay.js';
@@ -31,6 +32,7 @@ const handlers = createHandlers({
   redis,
   processMedia: createMediaProcessor({ db: database.db, store: mediaStore }),
   renderReport: createReportRenderer({ db: database.db, store: mediaStore }),
+  recordDelivery: createDeliveryRecorder(database.db),
 });
 const worker = new Worker<DomainEventJob>(
   DOMAIN_EVENTS_QUEUE,

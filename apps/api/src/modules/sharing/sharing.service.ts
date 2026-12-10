@@ -15,7 +15,7 @@ import {
   and,
   asc,
   desc,
-  enqueueOutboxEvent,
+  queueNotification,
   eq,
   inArray,
   isNull,
@@ -335,13 +335,15 @@ export class SharingService {
           .select({ name: organizations.displayName })
           .from(organizations)
           .where(eq(organizations.id, org));
-        await enqueueOutboxEvent(tx, {
+        await queueNotification(tx, {
           organizationId: org,
+          template: 'share',
           eventType: 'share.email_requested',
           aggregateType: 'share_link',
           aggregateId: row!.id,
+          recipient: { email: input.recipientEmail },
+          entity: { type: 'share_link', id: row!.id },
           payload: {
-            to: input.recipientEmail,
             organizationDisplayName: o!.name,
             title: input.title,
             kind: input.kind,

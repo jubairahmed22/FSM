@@ -16,6 +16,8 @@ import {
   and,
   desc,
   enqueueOutboxEvent,
+  queueNotification,
+  activeStaff,
   eq,
   inArray,
   organizations,
@@ -379,13 +381,15 @@ export class QuoteSharingService {
         currency: quote.currency,
       }).format(quote.totals.total as unknown as number);
       // The link is the only copy of the raw token; the worker hands it to the mail transport.
-      await enqueueOutboxEvent(tx, {
+      await queueNotification(tx, {
         organizationId: tenant.organizationId,
+        template: 'quote',
         eventType: 'quote.email_requested',
         aggregateType: 'quote',
         aggregateId: quote.id,
+        recipient: { email, customerId: quote.customer.id },
+        entity: { type: 'quote', id: quote.id },
         payload: {
-          to: email,
           organizationDisplayName: org!.name,
           quoteNumber: quote.number,
           title: quote.title,
@@ -566,7 +570,6 @@ export class QuoteSharingService {
         quote,
         { revision: input.revision, signerName: input.name },
       );
-      // For staff notifications (EPIC-11); acknowledged until a consumer exists.
       await enqueueOutboxEvent(tx, {
         organizationId: link.organizationId,
         eventType: 'quote.customer_responded',
@@ -574,6 +577,34 @@ export class QuoteSharingService {
         aggregateId: quote.id,
         payload: { revision: input.revision, action: RESPONSE_ROW[input.action] },
       });
+      // NOT-001: tell whoever wrote the quote that the customer answered.
+      const [creator] = await activeStaff(tx, link.organizationId, [quote.createdByUserId]);
+      if (creator) {
+        const [org] = await tx
+          .select({ name: organizations.displayName })
+          .from(organizations)
+          .where(eq(organizations.id, link.organizationId));
+        await queueNotification(tx, {
+          organizationId: link.organizationId,
+          template: 'quote_response',
+          category: 'quote_responses',
+          eventType: 'quote.response_email_requested',
+          aggregateType: 'quote',
+          aggregateId: quote.id,
+          recipient: { email: creator.email, userId: creator.userId },
+          entity: { type: 'quote', id: quote.id },
+          payload: {
+            organizationDisplayName: org!.name,
+            recipientName: creator.name,
+            quoteNumber: quote.number,
+            title: quote.title,
+            action: RESPONSE_ROW[input.action],
+            signerName: input.name,
+            comment: input.comment ?? null,
+            quoteUrl: `${this.config.publicUrl.replace(/\/$/, '')}/app/quotes/${quote.id}`,
+          },
+        });
+      }
       return this.publicState(tx, link.organizationId, quote.id);
     });
   }

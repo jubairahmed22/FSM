@@ -315,6 +315,7 @@ export class CustomersService {
           phoneDigits,
           tags: input.tags,
           internalNotes: input.internalNotes,
+          serviceEmails: input.serviceEmails,
           createdByUserId: tenant.userId,
         })
         .returning({ id: customers.id });
@@ -393,6 +394,7 @@ export class CustomersService {
         phoneDigits,
         tags: patch.tags ?? current.tags,
         internalNotes: patch.internalNotes ?? current.internalNotes,
+        serviceEmails: patch.serviceEmails ?? current.serviceEmails,
       };
       const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
         (k) => k !== 'phoneDigits' && JSON.stringify(next[k]) !== JSON.stringify(current[k]),
@@ -758,6 +760,7 @@ export class CustomersService {
       phone: row.phone,
       tags: row.tags,
       internalNotes: row.internalNotes,
+      serviceEmails: row.serviceEmails,
       status: row.status,
       archivedAt: row.archivedAt?.toISOString() ?? null,
       version: row.version,

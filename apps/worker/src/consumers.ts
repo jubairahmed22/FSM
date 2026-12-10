@@ -3,7 +3,16 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Mailer } from './email/mailer.js';
-import { invitationEmail, invoiceEmail, quoteEmail, shareEmail } from './email/templates.js';
+import {
+  invitationEmail,
+  invoiceEmail,
+  quoteEmail,
+  quoteResponseEmail,
+  shareEmail,
+  testEmail,
+  visitCustomerEmail,
+  visitStaffEmail,
+} from './email/templates.js';
 import type { DomainEventJob } from './queues.js';
 
 export type DomainEventHandler = (job: DomainEventJob, logger: Logger) => Promise<void>;
@@ -47,6 +56,52 @@ const ShareEmailPayload = z.object({
   viewUrl: z.url(),
 });
 
+const VisitEmailPayload = z.object({
+  to: z.email(),
+  kind: z.enum(['scheduled', 'rescheduled', 'unscheduled', 'cancelled', 'assigned', 'unassigned']),
+  organizationDisplayName: z.string(),
+  jobNumber: z.string(),
+  jobTitle: z.string(),
+  location: z.string(),
+  when: z.string().nullable(),
+  recipientName: z.string().optional(),
+  jobUrl: z.url().optional(),
+});
+
+const QuoteResponseEmailPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  recipientName: z.string(),
+  quoteNumber: z.string(),
+  title: z.string(),
+  action: z.enum(['approved', 'changes_requested', 'declined']),
+  signerName: z.string(),
+  comment: z.string().nullable(),
+  quoteUrl: z.url(),
+});
+
+const TestEmailPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  recipientName: z.string(),
+});
+
+const MessageRef = z.object({ messageId: z.uuid().optional() });
+
+/** Outcome of one delivery attempt, written to the organization's delivery log. */
+export type DeliveryOutcome = { status: 'sent' } | { status: 'failed'; error: string };
+export type RecordDelivery = (
+  event: DomainEventJob,
+  messageId: string,
+  outcome: DeliveryOutcome,
+) => Promise<void>;
+
+/** Error text for the delivery log, with anything shaped like an address removed (PRD 11.1). */
+export const deliveryError = (error: unknown) =>
+  (error instanceof Error ? error.message : String(error))
+    .replace(/[^\s@<>"']+@[^\s@<>"']+/g, '[address]')
+    .slice(0, 500);
+
 /** Remembers sent emails for a week so a redelivered event does not email twice. */
 const SENT_TTL_SECONDS = 7 * 24 * 60 * 60;
 
@@ -57,13 +112,21 @@ export interface HandlerDependencies {
   processMedia?: DomainEventHandler;
   /** Renders photo report revisions to PDF (VIS-021). */
   renderReport?: DomainEventHandler;
+  /** Updates `notification_messages` after each attempt (NOT-001). */
+  recordDelivery?: RecordDelivery;
 }
 
 /**
  * Handlers by event type. Each handler must be idempotent on `eventId` and must act only on the
  * organization the event belongs to (PRD 11.2). Events without a handler are acknowledged.
  */
-export function createHandlers({ mailer, redis, processMedia, renderReport }: HandlerDependencies) {
+export function createHandlers({
+  mailer,
+  redis,
+  processMedia,
+  renderReport,
+  recordDelivery,
+}: HandlerDependencies) {
   /** Sends at most once per event: claim first, release the claim if sending fails. */
   async function sendOnce(
     event: DomainEventJob,
@@ -72,17 +135,30 @@ export function createHandlers({ mailer, redis, processMedia, renderReport }: Ha
     label: string,
   ) {
     const key = `fsm:email-sent:${event.eventId}`;
+    const { messageId } = MessageRef.parse(event.payload);
+    const record = async (outcome: DeliveryOutcome) => {
+      if (!messageId || !recordDelivery) return;
+      try {
+        await recordDelivery(event, messageId, outcome);
+      } catch (error) {
+        // The email itself went (or failed) already; a log write must not resend it.
+        log.error({ err: error, messageId }, 'could not record delivery');
+      }
+    };
     const claimed = await redis.set(key, '1', 'EX', SENT_TTL_SECONDS, 'NX');
     if (claimed !== 'OK') {
       log.info(`${label} email already sent; skipped`);
+      await record({ status: 'sent' });
       return;
     }
     try {
       await mailer.send(email);
     } catch (error) {
       await redis.del(key);
+      await record({ status: 'failed', error: deliveryError(error) });
       throw error;
     }
+    await record({ status: 'sent' });
     // Never log the address or link (PRD 11.1).
     log.info({ aggregateId: event.aggregateId }, `${label} email sent`);
   }
@@ -101,6 +177,24 @@ export function createHandlers({ mailer, redis, processMedia, renderReport }: Ha
       sendOnce(event, log, invoiceEmail(InvoiceEmailPayload.parse(event.payload)), 'invoice'),
     'share.email_requested': (event, log) =>
       sendOnce(event, log, shareEmail(ShareEmailPayload.parse(event.payload)), 'share'),
+    'quote.response_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        quoteResponseEmail(QuoteResponseEmailPayload.parse(event.payload)),
+        'quote response',
+      ),
+    'visit.staff_email_requested': (event, log) =>
+      sendOnce(event, log, visitStaffEmail(VisitEmailPayload.parse(event.payload)), 'visit'),
+    'visit.customer_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        visitCustomerEmail(VisitEmailPayload.parse(event.payload)),
+        'customer visit',
+      ),
+    'notification.test_requested': (event, log) =>
+      sendOnce(event, log, testEmail(TestEmailPayload.parse(event.payload)), 'test'),
     ...(processMedia ? { 'media.uploaded': processMedia } : {}),
     ...(renderReport ? { 'report.render_requested': renderReport } : {}),
   };

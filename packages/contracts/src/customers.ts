@@ -138,6 +138,8 @@ const CustomerFields = {
   phone: optionalPhone,
   tags: Tags,
   internalNotes: z.string().trim().max(10000),
+  /** Consent to visit reminders and other service emails (NOT-002). Quotes and invoices still send. */
+  serviceEmails: z.boolean(),
 };
 
 type NameFields = {
@@ -158,6 +160,7 @@ export const CreateCustomerSchema = z
     ...CustomerFields,
     tags: Tags.default([]),
     internalNotes: CustomerFields.internalNotes.default(''),
+    serviceEmails: CustomerFields.serviceEmails.default(true),
     /** Optional first service location, created in the same transaction. */
     location: CreateLocationSchema.optional(),
     /** Required to create a record that matches an existing customer's email or phone. */
@@ -202,6 +205,7 @@ export const CustomerSchema = z
     phone: z.string().nullable(),
     tags: z.array(z.string()),
     internalNotes: z.string(),
+    serviceEmails: z.boolean(),
     status: z.enum(['active', 'archived']),
     archivedAt: z.iso.datetime({ offset: true }).nullable(),
     version: z.int(),

@@ -148,3 +148,94 @@ describe('[QUO-003] quote email consumer', () => {
     expect(sent[0]!.html).toContain('Acme &#60;Roofing&#62;');
   });
 });
+
+describe('[NOT-001] staff notifications and the delivery log', () => {
+  const visitEvent = (eventId: string, payload: Record<string, unknown>): DomainEventJob => ({
+    eventId,
+    eventType: 'visit.staff_email_requested',
+    organizationId: '0190a0a0-0000-7000-8000-000000000001',
+    aggregateType: 'visit',
+    aggregateId: '0190a0a0-0000-7000-8000-000000000003',
+    occurredAt: new Date().toISOString(),
+    schemaVersion: 1,
+    payload: {
+      to: 'tess@example.test',
+      kind: 'assigned',
+      organizationDisplayName: 'Acme',
+      jobNumber: 'J-0001',
+      jobTitle: 'Boiler <service>',
+      location: 'Home',
+      when: 'Monday, 4 May 2026, 09:00 – 11:00',
+      recipientName: 'Tess',
+      jobUrl: 'http://localhost:3000/app/jobs/x',
+      messageId: '0190a0a0-0000-7000-8000-000000000009',
+      ...payload,
+    },
+  });
+
+  it('[SCH-002] emails the technician and records the message as sent', async () => {
+    const sent: OutgoingEmail[] = [];
+    const outcomes: unknown[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({
+        mailer: { send: async (m) => void sent.push(m) },
+        redis,
+        recordDelivery: async (_e, id, outcome) => void outcomes.push({ id, ...outcome }),
+      }),
+    );
+    await process({
+      data: visitEvent(`evt-${Date.now()}-${Math.random()}`, {}),
+    } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toBe('Acme: You were put on a visit for J-0001 Boiler <service>.');
+    expect(sent[0]!.text).toContain('When: Monday, 4 May 2026, 09:00 – 11:00');
+    expect(sent[0]!.html).toContain('Boiler &#60;service&#62;');
+    expect(outcomes).toEqual([{ id: '0190a0a0-0000-7000-8000-000000000009', status: 'sent' }]);
+  });
+
+  it('records a failure without the address, then sent once a retry works', async () => {
+    let attempts = 0;
+    const outcomes: { status: string; error?: string }[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({
+        mailer: {
+          send: async () => {
+            attempts += 1;
+            if (attempts === 1) throw new Error('mailbox tess@example.test unavailable');
+          },
+        },
+        redis,
+        recordDelivery: async (_e, _id, outcome) => void outcomes.push(outcome),
+      }),
+    );
+    const job = {
+      data: visitEvent(`evt-${Date.now()}-${Math.random()}`, { kind: 'cancelled' }),
+    } as unknown as Job<DomainEventJob>;
+    await expect(process(job)).rejects.toThrow('unavailable');
+    await process(job);
+    expect(outcomes).toEqual([
+      { status: 'failed', error: 'mailbox [address] unavailable' },
+      { status: 'sent' },
+    ]);
+  });
+
+  it('[NOT-002] customer visit email carries no staff link', async () => {
+    const sent: OutgoingEmail[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({ mailer: { send: async (m) => void sent.push(m) }, redis }),
+    );
+    const event = visitEvent(`evt-${Date.now()}-${Math.random()}`, {
+      kind: 'rescheduled',
+      recipientName: undefined,
+      jobUrl: undefined,
+    });
+    await process({
+      data: { ...event, eventType: 'visit.customer_email_requested' },
+    } as unknown as Job<DomainEventJob>);
+    expect(sent[0]!.subject).toBe('Acme: Your visit has a new time.');
+    expect(sent[0]!.text).not.toContain('/app/');
+  });
+});
