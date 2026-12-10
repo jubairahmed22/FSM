@@ -1,0 +1,281 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { Pencil } from 'lucide-react';
+import type { Assignee, Job } from '@fsm/contracts';
+import { isJobEditable } from '@fsm/domain';
+import { PageHeader } from '@fsm/design-system';
+import { formatMoney, secondaryButton } from '@/components/ui';
+import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { ITEM_TYPE_LABELS } from '../../services/labels';
+import { JobStatusBadge, PRIORITY_LABELS } from '../status';
+import { JobActions } from './job-actions';
+import { VisitsPanel } from './visits-panel';
+
+export const metadata: Metadata = { title: 'Job' };
+
+export default async function JobPage({ params }: { params: Promise<{ jobId: string }> }) {
+  const { jobId } = await params;
+  const me = await requireMe(`/app/jobs/${jobId}`);
+  const organization = await requireActiveOrganization(me);
+  const permissions = organization.membership.permissions;
+  const canAssign = permissions.includes('job.assign');
+  const [{ body: j }, assignees] = await Promise.all([
+    apiGet<Job>(`/jobs/${jobId}`, organization.id),
+    canAssign
+      ? apiGet<{ data: Assignee[] }>('/assignees', organization.id)
+      : Promise.resolve({ body: null }),
+  ]);
+  if (!j) notFound();
+  const open = isJobEditable(j.status);
+  const canUpdate = permissions.includes('job.update');
+  const money = (amount: string, unitPrice = false) =>
+    formatMoney(amount, j.currency, organization.locale, { unitPrice });
+  const fmt = (iso: string) =>
+    new Intl.DateTimeFormat(organization.locale, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: organization.timezone,
+    }).format(new Date(iso));
+  const showCost = j.lines.some((l) => l.unitCost);
+  const duration = j.expectedDurationMinutes
+    ? `${Math.floor(j.expectedDurationMinutes / 60)} h${
+        j.expectedDurationMinutes % 60 ? ` ${j.expectedDurationMinutes % 60} min` : ''
+      }`
+    : null;
+
+  return (
+    <>
+      <nav aria-label="Breadcrumb" className="mb-2 text-label">
+        <Link href="/app/jobs" className="text-brand underline">
+          Jobs
+        </Link>
+      </nav>
+      <PageHeader
+        title={`${j.number} · ${j.title}`}
+        actions={
+          canUpdate ? (
+            <div className="flex flex-wrap justify-end gap-2">
+              {open ? (
+                <Link href={`/app/jobs/${j.id}/edit`} className={secondaryButton}>
+                  <Pencil aria-hidden="true" className="size-4" />
+                  Edit
+                </Link>
+              ) : null}
+              <JobActions organizationId={organization.id} job={j} />
+            </div>
+          ) : null
+        }
+      />
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <span data-testid="job-status">
+          <JobStatusBadge status={j.status} />
+        </span>
+        <span className="text-label text-secondary">since {fmt(j.statusChangedAt)}</span>
+      </div>
+      {j.statusReason ? (
+        <p
+          data-testid="job-status-reason"
+          className="mb-6 rounded-md border border-border bg-surface-muted p-3 text-body"
+        >
+          <span className="font-medium">{j.status === 'cancelled' ? 'Cancelled' : 'On hold'}:</span>{' '}
+          {j.statusReason}
+        </p>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
+        <div className="grid content-start gap-6">
+          <VisitsPanel
+            organizationId={organization.id}
+            locale={organization.locale}
+            organizationTimezone={organization.timezone}
+            job={j}
+            canSchedule={permissions.includes('schedule.manage')}
+            canAssign={canAssign}
+            assignees={assignees.body?.data ?? []}
+          />
+          {j.description ? (
+            <section
+              aria-labelledby="scope-heading"
+              className="rounded-lg border border-border bg-surface p-4"
+            >
+              <h2 id="scope-heading" className="mb-2 text-title-sm font-semibold">
+                Scope of work
+              </h2>
+              <p className="whitespace-pre-line text-body">{j.description}</p>
+            </section>
+          ) : null}
+          {j.instructions ? (
+            <section
+              aria-labelledby="instructions-heading"
+              className="rounded-lg border border-dashed border-border-strong bg-surface-muted p-4"
+            >
+              <h2 id="instructions-heading" className="text-title-sm font-semibold">
+                Instructions for the team
+              </h2>
+              <p className="mb-1 text-caption text-secondary">
+                {j.instructionsShareable
+                  ? 'The customer can see these.'
+                  : 'Internal — never shown to the customer.'}
+              </p>
+              <p className="whitespace-pre-line text-body">{j.instructions}</p>
+            </section>
+          ) : null}
+          <section
+            aria-labelledby="lines-heading"
+            className="overflow-x-auto rounded-lg border border-border bg-surface"
+          >
+            <h2 id="lines-heading" className="px-4 pt-3 text-title-sm font-semibold">
+              Line items
+            </h2>
+            {j.lines.length === 0 ? (
+              <p className="px-4 py-3 text-body text-secondary">No lines yet.</p>
+            ) : (
+              <table className="w-full text-left text-body">
+                <caption className="sr-only">Line items</caption>
+                <thead className="text-label text-secondary">
+                  <tr>
+                    <th scope="col" className="px-4 py-2 font-medium">
+                      Item
+                    </th>
+                    <th scope="col" className="px-4 py-2 text-right font-medium">
+                      Qty
+                    </th>
+                    <th scope="col" className="px-4 py-2 text-right font-medium">
+                      Unit price
+                    </th>
+                    {showCost ? (
+                      <th
+                        scope="col"
+                        className="hidden px-4 py-2 text-right font-medium md:table-cell"
+                      >
+                        Unit cost
+                      </th>
+                    ) : null}
+                    <th scope="col" className="px-4 py-2 text-right font-medium">
+                      Amount
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {j.lines.map((l) => (
+                    <tr
+                      key={l.id}
+                      data-testid="job-line"
+                      className="border-t border-border align-top"
+                    >
+                      <td className="px-4 py-2">
+                        <span className="font-medium">{l.name}</span>
+                        <span className="ml-2 text-caption text-secondary">
+                          {ITEM_TYPE_LABELS[l.itemType]}
+                          {l.taxTreatment === 'exempt' ? ' · tax exempt' : ''}
+                        </span>
+                        {l.description ? (
+                          <span className="block whitespace-pre-line text-label text-secondary">
+                            {l.description}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-2 text-right tabular-nums">
+                        {l.quantity} {l.unit !== 'each' ? l.unit : ''}
+                      </td>
+                      <td className="px-4 py-2 text-right tabular-nums">
+                        {money(l.unitPrice, true)}
+                      </td>
+                      {showCost ? (
+                        <td className="hidden px-4 py-2 text-right tabular-nums text-secondary md:table-cell">
+                          {l.unitCost ? money(l.unitCost, true) : '—'}
+                        </td>
+                      ) : null}
+                      <td className="px-4 py-2 text-right tabular-nums">{money(l.lineTotal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <dl
+              aria-label="Totals"
+              data-testid="job-totals"
+              className="ml-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t border-border px-4 py-3 text-body tabular-nums"
+            >
+              <dt className="text-secondary">Subtotal</dt>
+              <dd className="text-right">{money(j.totals.subtotal)}</dd>
+              {/^0(\.0+)?$/.test(j.totals.discount) ? null : (
+                <>
+                  <dt className="text-secondary">Discounts</dt>
+                  <dd className="text-right">−{money(j.totals.discount)}</dd>
+                </>
+              )}
+              <dt className="text-secondary">Tax ({j.taxRate}%)</dt>
+              <dd className="text-right">{money(j.totals.tax)}</dd>
+              <dt className="font-semibold">Total</dt>
+              <dd className="text-right font-semibold" data-testid="job-total">
+                {money(j.totals.total)}
+              </dd>
+            </dl>
+          </section>
+          {j.terms ? (
+            <section
+              aria-labelledby="terms-heading"
+              className="rounded-lg border border-border bg-surface p-4"
+            >
+              <h2 id="terms-heading" className="mb-2 text-title-sm font-semibold">
+                Terms
+              </h2>
+              <p className="whitespace-pre-line text-label text-secondary">{j.terms}</p>
+            </section>
+          ) : null}
+        </div>
+        <dl className="grid content-start grid-cols-[7rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
+          <dt className="text-secondary">Customer</dt>
+          <dd>
+            <Link
+              href={`/app/customers/${j.customer.id}`}
+              className="font-medium text-brand underline"
+            >
+              {j.customer.name}
+            </Link>
+          </dd>
+          <dt className="text-secondary">Location</dt>
+          <dd>{j.serviceLocation.label}</dd>
+          <dt className="text-secondary">Priority</dt>
+          <dd data-testid="job-priority">{PRIORITY_LABELS[j.priority]}</dd>
+          {duration ? (
+            <>
+              <dt className="text-secondary">Expected</dt>
+              <dd>{duration}</dd>
+            </>
+          ) : null}
+          {j.quote ? (
+            <>
+              <dt className="text-secondary">Quote</dt>
+              <dd>
+                <Link
+                  href={`/app/quotes/${j.quote.id}/revisions/${j.quote.revision}`}
+                  className="text-brand underline"
+                >
+                  {j.quote.number} (revision {j.quote.revision})
+                </Link>
+              </dd>
+            </>
+          ) : null}
+          {j.request ? (
+            <>
+              <dt className="text-secondary">Request</dt>
+              <dd>
+                <Link href={`/app/requests/${j.request.id}`} className="text-brand underline">
+                  {j.request.number}
+                </Link>
+              </dd>
+            </>
+          ) : null}
+          <dt className="text-secondary">Created</dt>
+          <dd>
+            {fmt(j.createdAt)}
+            {j.createdBy ? ` by ${j.createdBy.name}` : ''}
+          </dd>
+        </dl>
+      </div>
+    </>
+  );
+}

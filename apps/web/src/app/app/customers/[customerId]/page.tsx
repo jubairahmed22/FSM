@@ -5,6 +5,7 @@ import { Building2, ClipboardList, MapPin, Pencil, Plus, User } from 'lucide-rea
 import type { Customer, RequestSummary, TimelineEntry } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { LinkedJobs } from '../../jobs/linked-jobs';
 import { LinkedQuotes } from '../../quotes/linked-quotes';
 import { RequestStatusBadge } from '../../requests/status';
 import {
@@ -23,7 +24,7 @@ const TABS = [
   { key: 'activity', label: 'Activity' },
   { key: 'requests', label: 'Requests' },
   { key: 'quotes', label: 'Quotes' },
-  { key: 'jobs', label: 'Jobs', epic: 'EPIC-07' },
+  { key: 'jobs', label: 'Jobs' },
   { key: 'invoices', label: 'Invoices and payments', epic: 'EPIC-10' },
 ] as const;
 
@@ -48,6 +49,24 @@ const EVENT_LABELS: Record<string, string> = {
   'quote.created': 'Created a quote',
   'quote.updated': 'Edited a quote',
   'quote.voided': 'Voided a quote',
+  'quote.sent': 'Sent a quote',
+  'quote.revised': 'Reopened a quote for revision',
+  'quote.viewed': 'Customer opened a quote',
+  'quote.approved': 'Customer approved a quote',
+  'quote.changes_requested': 'Customer asked for quote changes',
+  'quote.declined': 'Customer declined a quote',
+  'quote.expired': 'A quote expired',
+  'quote.converted': 'Turned a quote into a job',
+  'job.created': 'Created a job',
+  'job.updated': 'Edited a job',
+  'job.status_changed': 'Changed a job status',
+  'visit.created': 'Added a visit',
+  'visit.rescheduled': 'Rescheduled a visit',
+  'visit.unscheduled': 'Unscheduled a visit',
+  'visit.updated': 'Edited a visit',
+  'visit.cancelled': 'Cancelled a visit',
+  'visit.assigned': 'Assigned a technician',
+  'visit.unassigned': 'Removed a technician',
 };
 
 export default async function CustomerPage({
@@ -118,6 +137,15 @@ export default async function CustomerPage({
               >
                 <Plus aria-hidden="true" className="size-4" />
                 New request
+              </Link>
+            ) : null}
+            {can('job.create') && customer.status === 'active' ? (
+              <Link
+                href={`/app/jobs/new?customerId=${customer.id}`}
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface px-4 font-medium hover:bg-surface-muted"
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                New job
               </Link>
             ) : null}
             {can('quote.create') && customer.status === 'active' ? (
@@ -352,6 +380,18 @@ export default async function CustomerPage({
           />
         ) : (
           <p className="text-secondary">You do not have access to quotes.</p>
+        )
+      ) : tab.key === 'jobs' ? (
+        can('job.read') ? (
+          <LinkedJobs
+            organizationId={organization.id}
+            locale={organization.locale}
+            timezone={organization.timezone}
+            filter={{ customerId: customer.id }}
+            emptyText="Jobs for this customer appear here."
+          />
+        ) : (
+          <p className="text-secondary">You do not have access to jobs.</p>
         )
       ) : (
         <EmptyState

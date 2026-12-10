@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { FileText, Pencil } from 'lucide-react';
+import { Briefcase, FileText, Pencil } from 'lucide-react';
 import type { Request } from '@fsm/contracts';
 import { PageHeader } from '@fsm/design-system';
 import { primaryButton, secondaryButton } from '@/components/ui';
+import { LinkedJobs } from '../../jobs/linked-jobs';
 import { LinkedQuotes } from '../../quotes/linked-quotes';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { REQUEST_SOURCE_LABELS, RequestStatusBadge, WINDOW_LABELS } from '../status';
@@ -23,6 +24,11 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
   // REQ-003: the quote path; quoting is open while the request is still open (C-5).
   const canQuote =
     permissions.includes('quote.create') &&
+    permissions.includes('request.convert') &&
+    ['new', 'contacted', 'qualified', 'quoted'].includes(r.status);
+  // REQ-003: the job path converts the request.
+  const canCreateJob =
+    permissions.includes('job.create') &&
     permissions.includes('request.convert') &&
     ['new', 'contacted', 'qualified', 'quoted'].includes(r.status);
   const fmt = (iso: string) =>
@@ -52,6 +58,15 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
               <Link href={`/app/quotes/new?requestId=${r.id}`} className={primaryButton}>
                 <FileText aria-hidden="true" className="size-4" />
                 Create quote
+              </Link>
+            ) : null}
+            {canCreateJob ? (
+              <Link
+                href={`/app/jobs/new?requestId=${r.id}`}
+                className={canQuote ? secondaryButton : primaryButton}
+              >
+                <Briefcase aria-hidden="true" className="size-4" />
+                Create job
               </Link>
             ) : null}
             {canUpdate && r.status !== 'converted' ? (
@@ -136,6 +151,20 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
             locale={organization.locale}
             filter={{ requestId: r.id }}
             emptyText="Quotes created from this request appear here."
+          />
+        </section>
+      ) : null}
+      {permissions.includes('job.read') ? (
+        <section aria-labelledby="jobs-heading" className="mt-6">
+          <h2 id="jobs-heading" className="mb-2 text-title-sm font-semibold">
+            Jobs
+          </h2>
+          <LinkedJobs
+            organizationId={organization.id}
+            locale={organization.locale}
+            timezone={organization.timezone}
+            filter={{ requestId: r.id }}
+            emptyText="Jobs created from this request appear here."
           />
         </section>
       ) : null}

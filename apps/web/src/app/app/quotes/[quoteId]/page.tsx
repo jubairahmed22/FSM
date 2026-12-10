@@ -8,6 +8,8 @@ import { PageHeader } from '@fsm/design-system';
 import { formatMoney, secondaryButton } from '@/components/ui';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS, QuoteStatusBadge } from '../status';
+import { LinkedJobs } from '../../jobs/linked-jobs';
+import { ConvertToJobAction } from './convert-action';
 import { SharingActions } from './sharing-actions';
 import { VoidQuoteAction } from './void-action';
 
@@ -53,6 +55,9 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
         title={`${q.number} · ${q.title}`}
         actions={
           <div className="flex flex-wrap justify-end gap-2">
+            {q.status === 'approved' && permissions.includes('job.create') ? (
+              <ConvertToJobAction organizationId={organization.id} quote={q} />
+            ) : null}
             <SharingActions
               organizationId={organization.id}
               quote={q}
@@ -83,8 +88,7 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
         <span className="text-label text-secondary">since {fmt(q.statusChangedAt)}</span>
         {q.status === 'draft' ? (
           <span className="text-label text-secondary">
-            · Drafts are not visible to the customer. Sending and online approval arrive in the next
-            release.
+            · Drafts are not visible to the customer until you send them.
           </span>
         ) : null}
       </div>
@@ -189,6 +193,20 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
               </dd>
             </dl>
           </section>
+          {q.status === 'converted' && permissions.includes('job.read') ? (
+            <section aria-labelledby="job-heading">
+              <h2 id="job-heading" className="mb-2 text-title-sm font-semibold">
+                Job
+              </h2>
+              <LinkedJobs
+                organizationId={organization.id}
+                locale={organization.locale}
+                timezone={organization.timezone}
+                filter={{ quoteId: q.id }}
+                emptyText="The job created from this quote appears here."
+              />
+            </section>
+          ) : null}
           {q.message || q.terms ? (
             <section
               aria-labelledby="terms-heading"

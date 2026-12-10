@@ -17,7 +17,10 @@ import {
   serviceCategories,
   createDatabase,
   customers,
+  desc,
   eq,
+  jobs,
+  jobVisits,
   memberships,
   organizations,
   quoteLineItems,
@@ -25,6 +28,7 @@ import {
   serviceLocations,
   sql,
   users,
+  visitAssignments,
   withTenant,
   withUser,
 } from '@fsm/database';
@@ -34,6 +38,7 @@ import {
   ROLE_TEMPLATES,
   SYSTEM_ROLE_KEYS,
   type SystemRoleKey,
+  wallTimeToInstant,
 } from '@fsm/domain';
 import { loadConfig } from '../config.js';
 import { displayNameOf, phoneDigitsOf } from '../modules/customers/customer-rules.js';
@@ -448,6 +453,69 @@ async function ensureDemoQuote(organizationId: string) {
   });
 }
 
+/** A demo job with one visit tomorrow morning (org time) assigned to the technician. */
+async function ensureDemoJob(organizationId: string, technicianEmail: string) {
+  const [tech] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, technicianEmail));
+  await withTenant(db, { organizationId }, async (tx) => {
+    const [{ count }] = (await tx.select({ count: sql<number>`count(*)::int` }).from(jobs)) as [
+      { count: number },
+    ];
+    if (count > 0) return;
+    const [source] = await tx
+      .select({
+        customerId: serviceLocations.customerId,
+        locationId: serviceLocations.id,
+        branchId: branches.id,
+        currency: organizations.defaultCurrency,
+        timezone: organizations.timezone,
+        tomorrow: sql<string>`((now() at time zone ${organizations.timezone})::date + 1)::text`,
+      })
+      .from(serviceLocations)
+      .innerJoin(organizations, eq(organizations.id, serviceLocations.organizationId))
+      .innerJoin(branches, eq(branches.organizationId, serviceLocations.organizationId))
+      .orderBy(desc(serviceLocations.id))
+      .limit(1);
+    if (!source) return;
+    const [job] = await tx
+      .insert(jobs)
+      .values({
+        organizationId,
+        branchId: source.branchId,
+        number: await allocateDocumentNumber(tx, organizationId, 'job'),
+        customerId: source.customerId,
+        serviceLocationId: source.locationId,
+        title: 'Seasonal maintenance visit',
+        description: 'Inspect and service the system before the season.',
+        status: 'scheduled',
+        expectedDurationMinutes: 120,
+        instructions: 'Ring the side door bell.',
+        currency: source.currency,
+      })
+      .returning({ id: jobs.id });
+    const start = wallTimeToInstant(source.tomorrow, '09:00', source.timezone)!;
+    const [visit] = await tx
+      .insert(jobVisits)
+      .values({
+        organizationId,
+        jobId: job!.id,
+        status: 'scheduled',
+        startAt: new Date(start),
+        endAt: new Date(start + 2 * 3_600_000),
+        timezone: source.timezone,
+      })
+      .returning({ id: jobVisits.id });
+    if (tech) {
+      await tx
+        .insert(visitAssignments)
+        .values({ organizationId, visitId: visit!.id, userId: tech.id });
+    }
+    console.log('    + demo scheduled job');
+  });
+}
+
 try {
   for (const demo of DEMO_ORGS) {
     const ownerId = await ensureUser(emailFor(demo.key, 'owner'), `DEMO ${demo.key} Owner`);
@@ -466,6 +534,7 @@ try {
       await ensureDemoCustomers(existing.id, demo);
       await ensureDemoCatalogAndRequests(existing.id, emailFor(demo.key, 'dispatcher'));
       await ensureDemoQuote(existing.id);
+      await ensureDemoJob(existing.id, emailFor(demo.key, 'technician'));
       continue;
     }
 
@@ -488,6 +557,7 @@ try {
     await ensureDemoCustomers(organizationId, demo);
     await ensureDemoCatalogAndRequests(organizationId, emailFor(demo.key, 'dispatcher'));
     await ensureDemoQuote(organizationId);
+    await ensureDemoJob(organizationId, emailFor(demo.key, 'technician'));
     for (const role of SYSTEM_ROLE_KEYS)
       console.log(`    ${role.padEnd(10)} ${emailFor(demo.key, role)}`);
   }

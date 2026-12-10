@@ -54,7 +54,7 @@ export const OFFICE_NAV: NavGroup[] = [
         epic: 'EPIC-05',
         available: true,
       },
-      { label: 'Jobs', href: '/app/jobs', icon: Briefcase, epic: 'EPIC-07' },
+      { label: 'Jobs', href: '/app/jobs', icon: Briefcase, epic: 'EPIC-07', available: true },
       { label: 'Schedule', href: '/app/schedule', icon: CalendarDays, epic: 'EPIC-08' },
     ],
   },

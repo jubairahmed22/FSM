@@ -8,6 +8,7 @@ import { Plus } from 'lucide-react';
 const ITEMS = [
   { label: 'Request', href: '/app/requests/new', permission: 'request.create' },
   { label: 'Quote', href: '/app/quotes/new', permission: 'quote.create' },
+  { label: 'Job', href: '/app/jobs/new', permission: 'job.create' },
   { label: 'Customer', href: '/app/customers/new', permission: 'customer.create' },
   { label: 'Invite teammate', href: '/app/team#invite', permission: 'users.invite' },
 ] as const;
