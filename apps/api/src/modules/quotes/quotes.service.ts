@@ -30,11 +30,14 @@ import {
   desc,
   eq,
   inArray,
+  isNull,
   lt,
   or,
   organizations,
   organizationSettings,
   quoteLineItems,
+  quoteLinks,
+  quoteResponses,
   quotes,
   recordAuditEvent,
   requests,
@@ -181,7 +184,7 @@ export class QuotesService {
     });
   }
 
-  private async load(tx: Transaction, tenant: TenantContext, id: string): Promise<Quote> {
+  async load(tx: Transaction, tenant: TenantContext, id: string): Promise<Quote> {
     const [row] = await this.select(tx).where(
       and(eq(quotes.organizationId, tenant.organizationId), eq(quotes.id, id)),
     );
@@ -196,7 +199,38 @@ export class QuotesService {
         ),
       )
       .orderBy(asc(quoteLineItems.position));
-    return detail(row, lines, tenant.permissions.has('service.manage'));
+    const [link] = await tx
+      .select({ createdAt: quoteLinks.createdAt, lastUsedAt: quoteLinks.lastUsedAt })
+      .from(quoteLinks)
+      .where(
+        and(
+          eq(quoteLinks.organizationId, tenant.organizationId),
+          eq(quoteLinks.quoteId, id),
+          isNull(quoteLinks.revokedAt),
+        ),
+      )
+      .orderBy(desc(quoteLinks.id))
+      .limit(1);
+    const responses = await tx
+      .select()
+      .from(quoteResponses)
+      .where(
+        and(
+          eq(quoteResponses.organizationId, tenant.organizationId),
+          eq(quoteResponses.quoteId, id),
+        ),
+      )
+      .orderBy(desc(quoteResponses.id));
+    return {
+      ...detail(row, lines, tenant.permissions.has('service.manage')),
+      link: link
+        ? {
+            createdAt: link.createdAt.toISOString(),
+            lastUsedAt: link.lastUsedAt?.toISOString() ?? null,
+          }
+        : null,
+      responses: responses.map(presentResponse),
+    };
   }
 
   get(tenant: TenantContext, id: string) {
@@ -507,6 +541,7 @@ export class QuotesService {
           version: sql`${quotes.version} + 1`,
         })
         .where(and(eq(quotes.organizationId, tenant.organizationId), eq(quotes.id, id)));
+      await revokeQuoteLinks(tx, tenant.organizationId, id);
       await this.audit(
         tx,
         tenant,
@@ -544,7 +579,36 @@ function summary({ quote: q, customerName, requestNumber }: Row): QuoteSummary {
   };
 }
 
-function detail(row: Row, lines: (typeof quoteLineItems.$inferSelect)[], showCost: boolean): Quote {
+/** Turns off every active customer link of a quote. */
+export function revokeQuoteLinks(tx: Transaction, organizationId: string, quoteId: string) {
+  return tx
+    .update(quoteLinks)
+    .set({ revokedAt: sql`now()` })
+    .where(
+      and(
+        eq(quoteLinks.organizationId, organizationId),
+        eq(quoteLinks.quoteId, quoteId),
+        isNull(quoteLinks.revokedAt),
+      ),
+    )
+    .returning({ id: quoteLinks.id });
+}
+
+export function presentResponse(r: typeof quoteResponses.$inferSelect) {
+  return {
+    revision: r.revision,
+    action: r.action,
+    signerName: r.signerName,
+    comment: r.comment,
+    at: r.createdAt.toISOString(),
+  };
+}
+
+function detail(
+  row: Row,
+  lines: (typeof quoteLineItems.$inferSelect)[],
+  showCost: boolean,
+): Omit<Quote, 'link' | 'responses'> {
   const q = row.quote;
   const digits = currencyMinorDigits(q.currency);
   return {

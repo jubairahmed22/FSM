@@ -2,6 +2,10 @@ import { Controller, Inject } from '@nestjs/common';
 import {
   quoteRoutes,
   type CreateQuoteInput,
+  type PublicQuoteResponseInput,
+  type ReviseQuoteInput,
+  type SendQuoteInput,
+  type ShareQuoteInput,
   type QuoteListQuery,
   type UpdateQuoteInput,
   type VoidQuoteInput,
@@ -9,13 +13,17 @@ import {
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
 import { Tenant, type TenantContext } from '../../common/request-auth.js';
+import { QuoteSharingService } from './quote-sharing.service.js';
 import { QuotesService } from './quotes.service.js';
 
 type Params = { quoteId: string };
 
 @Controller()
 export class QuotesController {
-  constructor(@Inject(QuotesService) private readonly quotes: QuotesService) {}
+  constructor(
+    @Inject(QuotesService) private readonly quotes: QuotesService,
+    @Inject(QuoteSharingService) private readonly sharing: QuoteSharingService,
+  ) {}
 
   @Contract(quoteRoutes.list)
   list(@Tenant() t: TenantContext, @Input('query') q: QuoteListQuery) {
@@ -48,5 +56,62 @@ export class QuotesController {
     @Input('body') body: VoidQuoteInput,
   ) {
     return this.quotes.void(t, p.quoteId, body);
+  }
+
+  @Contract(quoteRoutes.preview)
+  preview(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.sharing.preview(t, p.quoteId);
+  }
+
+  @Contract(quoteRoutes.send)
+  send(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: SendQuoteInput,
+  ) {
+    return this.sharing.send(t, p.quoteId, body);
+  }
+
+  @Contract(quoteRoutes.share)
+  share(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: ShareQuoteInput,
+  ) {
+    return this.sharing.share(t, p.quoteId, body);
+  }
+
+  @Contract(quoteRoutes.revokeLink)
+  revokeLink(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.sharing.revokeLink(t, p.quoteId);
+  }
+
+  @Contract(quoteRoutes.revise)
+  revise(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: ReviseQuoteInput,
+  ) {
+    return this.sharing.revise(t, p.quoteId, body);
+  }
+
+  @Contract(quoteRoutes.listRevisions)
+  listRevisions(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.sharing.listRevisions(t, p.quoteId);
+  }
+
+  @Contract(quoteRoutes.getRevision)
+  getRevision(@Tenant() t: TenantContext, @Input('params') p: Params & { revision: number }) {
+    return this.sharing.getRevision(t, p.quoteId, p.revision);
+  }
+
+  @Contract(quoteRoutes.publicView)
+  publicView(@Input('body') body: { token: string }) {
+    return this.sharing.publicView(body.token);
+  }
+
+  @Contract(quoteRoutes.publicRespond)
+  publicRespond(@Input('body') body: PublicQuoteResponseInput) {
+    return this.sharing.publicRespond(body);
   }
 }

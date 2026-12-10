@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Mailer } from './email/mailer.js';
-import { invitationEmail } from './email/templates.js';
+import { invitationEmail, quoteEmail } from './email/templates.js';
 import type { DomainEventJob } from './queues.js';
 
 export type DomainEventHandler = (job: DomainEventJob, logger: Logger) => Promise<void>;
@@ -15,6 +15,16 @@ const InvitationEmailPayload = z.object({
   roleName: z.string(),
   expiresAt: z.iso.datetime({ offset: true }),
   acceptUrl: z.url(),
+});
+
+const QuoteEmailPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  quoteNumber: z.string(),
+  title: z.string(),
+  total: z.string(),
+  expiryDate: z.iso.date(),
+  viewUrl: z.url(),
 });
 
 /** Remembers sent emails for a week so a redelivered event does not email twice. */
@@ -30,25 +40,39 @@ export interface HandlerDependencies {
  * organization the event belongs to (PRD 11.2). Events without a handler are acknowledged.
  */
 export function createHandlers({ mailer, redis }: HandlerDependencies) {
+  /** Sends at most once per event: claim first, release the claim if sending fails. */
+  async function sendOnce(
+    event: DomainEventJob,
+    log: Logger,
+    email: Parameters<Mailer['send']>[0],
+    label: string,
+  ) {
+    const key = `fsm:email-sent:${event.eventId}`;
+    const claimed = await redis.set(key, '1', 'EX', SENT_TTL_SECONDS, 'NX');
+    if (claimed !== 'OK') {
+      log.info(`${label} email already sent; skipped`);
+      return;
+    }
+    try {
+      await mailer.send(email);
+    } catch (error) {
+      await redis.del(key);
+      throw error;
+    }
+    // Never log the address or link (PRD 11.1).
+    log.info({ aggregateId: event.aggregateId }, `${label} email sent`);
+  }
+
   const handlers: Partial<Record<string, DomainEventHandler>> = {
-    'invitation.email_requested': async (event, log) => {
-      const payload = InvitationEmailPayload.parse(event.payload);
-      const key = `fsm:email-sent:${event.eventId}`;
-      // Claim first; release the claim if sending fails so the retry can send.
-      const claimed = await redis.set(key, '1', 'EX', SENT_TTL_SECONDS, 'NX');
-      if (claimed !== 'OK') {
-        log.info('invitation email already sent; skipped');
-        return;
-      }
-      try {
-        await mailer.send(invitationEmail(payload));
-      } catch (error) {
-        await redis.del(key);
-        throw error;
-      }
-      // Never log the address or link (PRD 11.1).
-      log.info({ invitationId: event.aggregateId }, 'invitation email sent');
-    },
+    'invitation.email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        invitationEmail(InvitationEmailPayload.parse(event.payload)),
+        'invitation',
+      ),
+    'quote.email_requested': (event, log) =>
+      sendOnce(event, log, quoteEmail(QuoteEmailPayload.parse(event.payload)), 'quote'),
   };
   return handlers;
 }

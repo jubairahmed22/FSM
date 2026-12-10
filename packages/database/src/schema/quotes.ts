@@ -6,6 +6,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   text,
@@ -172,5 +173,107 @@ export const quoteLineItems = pgTable(
     check('quote_line_items_quantity_check', sql`${t.quantity} > 0`),
     check('quote_line_items_price_check', sql`${t.unitPrice} >= 0`),
     check('quote_line_items_position_check', sql`${t.position} >= 0`),
+  ],
+);
+
+/**
+ * Issued revisions (ruling C-1, QUO-003/006). Sending freezes the customer-facing document as
+ * revision N; rows are never updated or deleted, so what the customer saw and approved is
+ * always reproducible. The snapshot holds no internal notes or costs.
+ */
+export const quoteRevisions = pgTable(
+  'quote_revisions',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    quoteId: uuid().notNull(),
+    revision: integer().notNull(),
+    /** The customer-facing document (QuoteDocument in @fsm/contracts). */
+    snapshot: jsonb().$type<Record<string, unknown>>().notNull(),
+    totalMinor: bigint({ mode: 'bigint' }).notNull(),
+    issuedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    issuedByUserId: uuid().references(() => users.id),
+  },
+  (t) => [
+    unique('quote_revisions_number_unique').on(t.organizationId, t.quoteId, t.revision),
+    foreignKey({
+      name: 'quote_revisions_quote_fk',
+      columns: [t.organizationId, t.quoteId],
+      foreignColumns: [quotes.organizationId, quotes.id],
+    }),
+    check('quote_revisions_revision_check', sql`${t.revision} >= 1`),
+  ],
+);
+
+/**
+ * Customer links (QUO-003). Only a SHA-256 hash of the random token is stored; links are
+ * revoked, never deleted. A new send or share revokes the previous link.
+ */
+export const quoteLinks = pgTable(
+  'quote_links',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    quoteId: uuid().notNull(),
+    tokenHash: text().notNull().unique('quote_links_token_hash_unique'),
+    createdByUserId: uuid().references(() => users.id),
+    revokedAt: timestamp({ withTimezone: true }),
+    lastUsedAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('quote_links_org_id_unique').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'quote_links_quote_fk',
+      columns: [t.organizationId, t.quoteId],
+      foreignColumns: [quotes.organizationId, quotes.id],
+    }),
+    index('quote_links_quote_idx').on(t.organizationId, t.quoteId),
+    check('quote_links_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+  ],
+);
+
+export const QUOTE_RESPONSE_ACTIONS = ['approved', 'changes_requested', 'declined'] as const;
+
+/**
+ * Customer responses (QUO-004). Each is tied to one issued revision and records who answered,
+ * when and through which link. Rows are never updated or deleted.
+ */
+export const quoteResponses = pgTable(
+  'quote_responses',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    quoteId: uuid().notNull(),
+    revision: integer().notNull(),
+    linkId: uuid().notNull(),
+    action: text({ enum: QUOTE_RESPONSE_ACTIONS }).notNull(),
+    signerName: text().notNull(),
+    comment: text().notNull().default(''),
+    ipAddress: text(),
+    userAgent: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'quote_responses_revision_fk',
+      columns: [t.organizationId, t.quoteId, t.revision],
+      foreignColumns: [
+        quoteRevisions.organizationId,
+        quoteRevisions.quoteId,
+        quoteRevisions.revision,
+      ],
+    }),
+    foreignKey({
+      name: 'quote_responses_link_fk',
+      columns: [t.organizationId, t.linkId],
+      foreignColumns: [quoteLinks.organizationId, quoteLinks.id],
+    }),
+    index('quote_responses_quote_idx').on(t.organizationId, t.quoteId),
+    check(
+      'quote_responses_action_check',
+      sql`${t.action} in ('approved', 'changes_requested', 'declined')`,
+    ),
+    check('quote_responses_signer_check', sql`length(${t.signerName}) between 1 and 200`),
   ],
 );

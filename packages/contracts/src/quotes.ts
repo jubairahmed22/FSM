@@ -7,6 +7,7 @@ import {
   TaxRateSchema,
 } from './catalog.js';
 import { defineRoute } from './route.js';
+import { PostalAddressSchema } from './settings.js';
 
 const IsoDate = z.iso.date();
 const Ref = z.object({ id: z.uuid(), name: z.string() });
@@ -113,6 +114,16 @@ export const QuoteSummarySchema = z
   })
   .meta({ id: 'QuoteSummary' });
 
+export const QuoteResponseSchema = z
+  .object({
+    revision: z.int(),
+    action: z.enum(['approved', 'changes_requested', 'declined']),
+    signerName: z.string(),
+    comment: z.string(),
+    at: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: 'QuoteResponse' });
+
 export const QuoteSchema = QuoteSummarySchema.extend({
   serviceLocation: z.object({ id: z.uuid(), label: z.string() }),
   taxRate: z.string(),
@@ -127,6 +138,15 @@ export const QuoteSchema = QuoteSummarySchema.extend({
   firstViewedAt: z.iso.datetime({ offset: true }).nullable(),
   lastViewedAt: z.iso.datetime({ offset: true }).nullable(),
   voidReason: z.string().nullable(),
+  /** The active customer link, if any (QUO-003). The token itself is never returned again. */
+  link: z
+    .object({
+      createdAt: z.iso.datetime({ offset: true }),
+      lastUsedAt: z.iso.datetime({ offset: true }).nullable(),
+    })
+    .nullable(),
+  /** Customer responses, newest first (QUO-004). */
+  responses: z.array(QuoteResponseSchema),
   createdBy: Ref.nullable(),
   version: z.int(),
   updatedAt: z.iso.datetime({ offset: true }),
@@ -144,7 +164,135 @@ export const QuoteListQuerySchema = z.object({
   cursor: z.string().max(100).optional().describe('The `nextCursor` of the previous page'),
 });
 
+/**
+ * The customer-facing document (QUO-003). Sending freezes it as an issued revision; the
+ * preview is built by the same code from the draft. It never contains internal notes or costs.
+ */
+export const QuoteDocumentSchema = z
+  .object({
+    /** Null for a preview of the draft. */
+    revision: z.int().nullable(),
+    number: z.string(),
+    title: z.string(),
+    currency: z.string(),
+    locale: z.string(),
+    issueDate: IsoDate,
+    expiryDate: IsoDate,
+    taxRate: z.string(),
+    business: z.object({
+      name: z.string(),
+      address: PostalAddressSchema.nullable(),
+      email: z.string().nullable(),
+      phone: z.string().nullable(),
+      taxRegistrationNumber: z.string().nullable(),
+      footer: z.string().nullable(),
+      /** Short-lived URL of the logo, if one was set when the revision was issued. */
+      logoUrl: z.string().nullable(),
+    }),
+    customer: z.object({ name: z.string(), location: z.string() }),
+    message: z.string(),
+    terms: z.string(),
+    lines: z.array(
+      z.object({
+        itemType: z.enum(CATALOG_ITEM_TYPES),
+        name: z.string(),
+        description: z.string(),
+        unit: z.string(),
+        quantity: z.string(),
+        unitPrice: z.string(),
+        taxTreatment: z.enum(TAX_TREATMENTS),
+        lineTotal: z.string(),
+      }),
+    ),
+    totals: QuoteTotalsSchema,
+  })
+  .meta({ id: 'QuoteDocument' });
+
+export const QuoteRevisionSummarySchema = z
+  .object({
+    revision: z.int(),
+    issuedAt: z.iso.datetime({ offset: true }),
+    issuedBy: Ref.nullable(),
+    total: z.string(),
+  })
+  .meta({ id: 'QuoteRevisionSummary' });
+
+const Recipient = z
+  .union([z.email().max(254), z.literal('')])
+  .nullable()
+  .default(null)
+  .transform((v) => (v ? v.toLowerCase() : null))
+  .describe('Email the link here; null to only create the link to copy');
+
+export const SendQuoteSchema = z
+  .object({ version: z.int().min(1), email: Recipient })
+  .meta({ id: 'SendQuote' });
+
+export const ShareQuoteSchema = z.object({ email: Recipient }).meta({ id: 'ShareQuote' });
+
+export const ReviseQuoteSchema = z.object({ version: z.int().min(1) }).meta({ id: 'ReviseQuote' });
+
+export const QuoteSharedSchema = z
+  .object({
+    quote: QuoteSchema,
+    /** Shown once; only a hash is stored. */
+    customerUrl: z.string(),
+    emailed: z.boolean(),
+  })
+  .meta({ id: 'QuoteShared' });
+
+const PublicToken = z.string().min(20).max(100);
+
+export const PublicQuoteLookupSchema = z
+  .object({ token: PublicToken })
+  .meta({ id: 'PublicQuoteLookup' });
+
+export const PUBLIC_QUOTE_STATUSES = [
+  'sent',
+  'changes_requested',
+  'approved',
+  'declined',
+  'expired',
+  'converted',
+  'being_revised',
+] as const;
+
+export const PublicQuoteSchema = z
+  .object({
+    document: QuoteDocumentSchema,
+    status: z.enum(PUBLIC_QUOTE_STATUSES),
+    /** Which answers the customer may give now. */
+    allowedResponses: z.array(z.enum(['approve', 'request_changes', 'decline'])),
+    /** The latest answer, if any. */
+    response: QuoteResponseSchema.nullable(),
+  })
+  .meta({ id: 'PublicQuote' });
+
+export const PublicQuoteResponseInputSchema = z
+  .object({
+    token: PublicToken,
+    /** The revision the customer is looking at; a superseded revision is refused (QUO-004). */
+    revision: z.int().min(1),
+    action: z.enum(['approve', 'request_changes', 'decline']),
+    name: z.string().trim().min(1, 'Enter your name').max(200),
+    comment: z.string().trim().max(5000).default(''),
+  })
+  .superRefine((v, ctx) => {
+    if (v.action === 'request_changes' && !v.comment) {
+      ctx.addIssue({ code: 'custom', path: ['comment'], message: 'Tell us what to change' });
+    }
+  })
+  .meta({ id: 'PublicQuoteResponseInput' });
+
 export type Quote = z.infer<typeof QuoteSchema>;
+export type QuoteDocument = z.infer<typeof QuoteDocumentSchema>;
+export type QuoteRevisionSummary = z.infer<typeof QuoteRevisionSummarySchema>;
+export type QuoteShared = z.infer<typeof QuoteSharedSchema>;
+export type PublicQuote = z.infer<typeof PublicQuoteSchema>;
+export type SendQuoteInput = z.output<typeof SendQuoteSchema>;
+export type ShareQuoteInput = z.output<typeof ShareQuoteSchema>;
+export type ReviseQuoteInput = z.output<typeof ReviseQuoteSchema>;
+export type PublicQuoteResponseInput = z.output<typeof PublicQuoteResponseInputSchema>;
 export type QuoteSummary = z.infer<typeof QuoteSummarySchema>;
 export type QuoteLine = z.infer<typeof QuoteLineSchema>;
 export type QuoteLineInput = z.output<typeof QuoteLineInputSchema>;
@@ -154,7 +302,9 @@ export type VoidQuoteInput = z.output<typeof VoidQuoteSchema>;
 export type QuoteListQuery = z.output<typeof QuoteListQuerySchema>;
 
 const read = { kind: 'organization', permission: 'quote.read' } as const;
+const send = { kind: 'organization', permission: 'quote.send' } as const;
 const params = z.object({ quoteId: z.uuid() });
+const revisionParams = z.object({ quoteId: z.uuid(), revision: z.coerce.number().int().min(1) });
 
 export const quoteRoutes = {
   list: defineRoute({
@@ -212,6 +362,110 @@ export const quoteRoutes = {
     access: { kind: 'organization', permission: 'quote.void' },
     request: { params, body: VoidQuoteSchema },
     responses: { 200: QuoteSchema },
+    errors: [404, 409],
+  }),
+  preview: defineRoute({
+    operationId: 'previewQuote',
+    method: 'get',
+    path: '/quotes/{quoteId}/preview',
+    summary:
+      'The customer-facing document built from the current draft, exactly as sending would issue it',
+    tags: ['Quotes'],
+    access: read,
+    request: { params },
+    responses: { 200: QuoteDocumentSchema },
+    errors: [404],
+  }),
+  send: defineRoute({
+    operationId: 'sendQuote',
+    method: 'post',
+    path: '/quotes/{quoteId}/send',
+    summary:
+      'Issue the draft as the next immutable revision and create a customer link, optionally emailing it (QUO-003, C-1)',
+    tags: ['Quotes'],
+    access: send,
+    request: { params, body: SendQuoteSchema },
+    responses: { 200: QuoteSharedSchema },
+    errors: [404, 409],
+  }),
+  share: defineRoute({
+    operationId: 'shareQuote',
+    method: 'post',
+    path: '/quotes/{quoteId}/share',
+    summary: 'Replace the customer link of an issued quote, optionally emailing it',
+    tags: ['Quotes'],
+    access: send,
+    request: { params, body: ShareQuoteSchema },
+    responses: { 200: QuoteSharedSchema },
+    errors: [404, 409],
+  }),
+  revokeLink: defineRoute({
+    operationId: 'revokeQuoteLink',
+    method: 'post',
+    path: '/quotes/{quoteId}/link/revoke',
+    summary: 'Turn off the customer link (QUO-003)',
+    tags: ['Quotes'],
+    access: send,
+    request: { params },
+    responses: { 200: QuoteSchema },
+    errors: [404],
+  }),
+  revise: defineRoute({
+    operationId: 'reviseQuote',
+    method: 'post',
+    path: '/quotes/{quoteId}/revise',
+    summary:
+      'Reopen a sent, changes-requested or expired quote as a draft for the next revision; issued revisions stay unchanged',
+    tags: ['Quotes'],
+    access: { kind: 'organization', permission: 'quote.create' },
+    request: { params, body: ReviseQuoteSchema },
+    responses: { 200: QuoteSchema },
+    errors: [404, 409],
+  }),
+  listRevisions: defineRoute({
+    operationId: 'listQuoteRevisions',
+    method: 'get',
+    path: '/quotes/{quoteId}/revisions',
+    summary: 'Issued revisions, newest first',
+    tags: ['Quotes'],
+    access: read,
+    request: { params },
+    responses: { 200: z.object({ data: z.array(QuoteRevisionSummarySchema) }) },
+    errors: [404],
+  }),
+  getRevision: defineRoute({
+    operationId: 'getQuoteRevision',
+    method: 'get',
+    path: '/quotes/{quoteId}/revisions/{revision}',
+    summary: 'The frozen customer-facing document of one issued revision',
+    tags: ['Quotes'],
+    access: read,
+    request: { params: revisionParams },
+    responses: { 200: QuoteDocumentSchema },
+    errors: [404],
+  }),
+  publicView: defineRoute({
+    operationId: 'viewPublicQuote',
+    method: 'post',
+    path: '/public/quotes/view',
+    summary:
+      'The customer page: the latest issued revision for a link token (sent in the body so it stays out of logs); records viewing (C-4)',
+    tags: ['Public'],
+    access: { kind: 'public' },
+    request: { body: PublicQuoteLookupSchema },
+    responses: { 200: PublicQuoteSchema },
+    errors: [404],
+  }),
+  publicRespond: defineRoute({
+    operationId: 'respondToPublicQuote',
+    method: 'post',
+    path: '/public/quotes/respond',
+    summary:
+      'Approve, request changes to or decline the revision on screen; a superseded revision is refused (QUO-004)',
+    tags: ['Public'],
+    access: { kind: 'public' },
+    request: { body: PublicQuoteResponseInputSchema },
+    responses: { 200: PublicQuoteSchema },
     errors: [404, 409],
   }),
 } as const;

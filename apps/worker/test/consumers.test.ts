@@ -84,3 +84,37 @@ describe('[ORG-003] invitation email consumer', () => {
     await expect(process({ data: event } as Job<DomainEventJob>)).rejects.toThrow();
   });
 });
+
+describe('[QUO-003] quote email consumer', () => {
+  it('emails the customer link once, escaped, without internal data', async () => {
+    const sent: OutgoingEmail[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({ mailer: { send: async (m) => void sent.push(m) }, redis }),
+    );
+    const event: DomainEventJob = {
+      ...invitationEvent(`evt-${Date.now()}-${Math.random()}`),
+      eventType: 'quote.email_requested',
+      aggregateType: 'quote',
+      payload: {
+        to: 'quinn@example.test',
+        organizationDisplayName: 'Acme <Heating>',
+        quoteNumber: 'Q-0007',
+        title: 'New boiler',
+        total: '$1,250.00',
+        expiryDate: '2030-01-31',
+        viewUrl: 'http://localhost:3000/portal/quote#tok',
+        linkId: '0190a0a0-0000-7000-8000-000000000003',
+      },
+    };
+    await process({ data: event } as Job<DomainEventJob>);
+    await process({ data: event } as Job<DomainEventJob>);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      to: 'quinn@example.test',
+      subject: 'Quote Q-0007 from Acme <Heating>',
+    });
+    expect(sent[0]!.text).toContain('http://localhost:3000/portal/quote#tok');
+    expect(sent[0]!.html).toContain('Acme &#60;Heating&#62;');
+  });
+});

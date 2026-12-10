@@ -36,3 +36,38 @@ export function invitationEmail(input: InvitationEmailInput): OutgoingEmail {
 </body></html>`,
   };
 }
+
+export interface QuoteEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  quoteNumber: string;
+  title: string;
+  /** Already formatted in the organization's locale, e.g. "$148.50". */
+  total: string;
+  expiryDate: string;
+  viewUrl: string;
+}
+
+/** QUO-003: the customer's link to view and answer a quote. No internal data is included. */
+export function quoteEmail(input: QuoteEmailInput): OutgoingEmail {
+  const org = escapeHtml(input.organizationDisplayName);
+  const url = escapeHtml(input.viewUrl);
+  return {
+    to: input.to,
+    subject: `Quote ${input.quoteNumber} from ${input.organizationDisplayName}`,
+    text: [
+      `${input.organizationDisplayName} sent you quote ${input.quoteNumber}: ${input.title}.`,
+      `Total: ${input.total}. Valid until ${input.expiryDate}.`,
+      '',
+      `View, approve or ask for changes: ${input.viewUrl}`,
+      '',
+      'Keep this link private: anyone with it can answer the quote.',
+    ].join('\n'),
+    html: `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;line-height:1.5;color:#111">
+<p><strong>${org}</strong> sent you quote ${escapeHtml(input.quoteNumber)}: ${escapeHtml(input.title)}.</p>
+<p>Total: <strong>${escapeHtml(input.total)}</strong>. Valid until ${escapeHtml(input.expiryDate)}.</p>
+<p><a href="${url}" style="display:inline-block;padding:10px 16px;background:#1d4ed8;color:#fff;border-radius:6px;text-decoration:none">View quote</a></p>
+<p style="color:#555">Keep this link private: anyone with it can answer the quote.</p>
+</body></html>`,
+  };
+}
