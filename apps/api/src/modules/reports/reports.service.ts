@@ -742,7 +742,7 @@ export class ReportsService {
     };
   }
 
-  private async revisionRow(
+  async revisionRow(
     tx: Transaction,
     tenant: TenantContext,
     reportId: string,

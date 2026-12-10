@@ -10,6 +10,7 @@ import { fieldRoutes } from './field.js';
 import { checklistRoutes } from './checklists.js';
 import { invoiceRoutes } from './invoices.js';
 import { reportRoutes } from './reports.js';
+import { shareRoutes } from './sharing.js';
 import { taskRoutes } from './tasks.js';
 import { customerRoutes } from './customers.js';
 import { healthRoutes } from './health.js';
@@ -41,5 +42,6 @@ export const ROUTES: readonly RouteContract[] = [
   ...Object.values(checklistRoutes),
   ...Object.values(invoiceRoutes),
   ...Object.values(reportRoutes),
+  ...Object.values(shareRoutes),
   ...Object.values(taskRoutes),
 ];

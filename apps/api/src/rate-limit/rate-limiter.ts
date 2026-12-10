@@ -39,6 +39,15 @@ export class RateLimiter implements OnApplicationShutdown {
     }
   }
 
+  /** Whether a counter is already over its limit, without counting this request. */
+  async exceeded(key: string, limit: number): Promise<boolean> {
+    try {
+      return Number((await this.redis.get(`fsm:rl:${key}`)) ?? 0) >= limit;
+    } catch {
+      return true;
+    }
+  }
+
   async onApplicationShutdown() {
     this.redis.disconnect();
   }

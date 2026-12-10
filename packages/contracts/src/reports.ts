@@ -142,7 +142,7 @@ export const ReportSchema = z
 
 // ---- Generated content (customer-facing) -------------------------------------------------------
 
-const ReportPhotoSchema = z.object({
+export const ReportPhotoSchema = z.object({
   mediaId: z.uuid(),
   /** Short-lived URL of the preview image; null if it can no longer be shown. */
   imageUrl: z.string().nullable(),

@@ -1,0 +1,690 @@
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+  AnnotationObject,
+  CreateShareLinkInput,
+  PublicShare,
+  PublicShareLookupInput,
+  ShareLink,
+  ShareLinkCreated,
+  ShareLinkDetail,
+} from '@fsm/contracts';
+import { shareLinkState, type ShareAccessOutcome } from '@fsm/domain';
+import {
+  and,
+  asc,
+  desc,
+  enqueueOutboxEvent,
+  eq,
+  inArray,
+  isNull,
+  mediaAnnotationRevisions,
+  mediaAssets,
+  mediaVariants,
+  organizations,
+  organizationSettings,
+  projectReports,
+  recordAuditEvent,
+  reportRevisions,
+  shareAccessEvents,
+  shareLinkMedia,
+  shareLinks,
+  sql,
+  users,
+  withTenant,
+  type DatabaseHandle,
+  type Transaction,
+} from '@fsm/database';
+import { ApiError, RequestValidationError } from '../../common/api-error.js';
+import type { TenantContext } from '../../common/request-auth.js';
+import { currentRequestContext } from '../../common/request-context.js';
+import { APP_CONFIG, type AppConfig } from '../../config.js';
+import { DATABASE } from '../../database/database.module.js';
+import { RateLimiter } from '../../rate-limit/rate-limiter.js';
+import { ObjectStorage, STORAGE } from '../../storage/storage.js';
+import { ProjectsService } from '../projects/projects.service.js';
+import {
+  presentReportContent,
+  ReportsService,
+  type StoredReportContent,
+} from '../reports/reports.service.js';
+
+type LinkRow = typeof shareLinks.$inferSelect;
+
+const scryptAsync = promisify(scrypt) as (
+  password: string,
+  salt: Buffer,
+  keylen: number,
+) => Promise<Buffer>;
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+/** Wrong passcodes allowed per link and client before a pause (C.5.8). */
+const PASSCODE_ATTEMPTS = 10;
+const PASSCODE_WINDOW_SECONDS = 15 * 60;
+const VIEW_URL_SECONDS = 15 * 60;
+
+async function hashPasscode(passcode: string) {
+  const salt = randomBytes(16);
+  const key = await scryptAsync(passcode, salt, 32);
+  return `scrypt$${salt.toString('hex')}$${key.toString('hex')}`;
+}
+
+async function passcodeMatches(passcode: string, stored: string) {
+  const [, salt, key] = stored.split('$');
+  if (!salt || !key) return false;
+  const actual = await scryptAsync(passcode, Buffer.from(salt, 'hex'), 32);
+  const expected = Buffer.from(key, 'hex');
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+const linkNotFound = () =>
+  new ApiError(
+    404,
+    'link_not_found',
+    'This link is no longer valid. Ask the business for a new one.',
+  );
+const notFound = () => new ApiError(404, 'share_link_not_found', 'Share link not found.');
+
+/** Customer share links of reports and photo galleries (VIS-019, C.5.8). */
+@Injectable()
+export class SharingService {
+  constructor(
+    @Inject(DATABASE) private readonly database: DatabaseHandle,
+    @Inject(ProjectsService) private readonly projects: ProjectsService,
+    @Inject(ReportsService) private readonly reports: ReportsService,
+    @Inject(STORAGE) private readonly storage: ObjectStorage,
+    @Inject(RateLimiter) private readonly limiter: RateLimiter,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  private tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
+    return withTenant(this.database.db, tenant, fn);
+  }
+
+  private audit(
+    tx: Transaction,
+    tenant: TenantContext,
+    action: string,
+    link: LinkRow,
+    metadata: Record<string, unknown> = {},
+  ) {
+    return recordAuditEvent(tx, {
+      organizationId: tenant.organizationId,
+      actor: { type: 'user', userId: tenant.userId },
+      action,
+      entityType: 'share_link',
+      entityId: link.id,
+      request: currentRequestContext(),
+      metadata: { projectId: link.projectId, kind: link.kind, title: link.title, ...metadata },
+    });
+  }
+
+  // ---- Staff ---------------------------------------------------------------------------------
+
+  private async present(tx: Transaction, org: string, rows: LinkRow[]): Promise<ShareLink[]> {
+    if (rows.length === 0) return [];
+    const now = new Date();
+    const userIds = [
+      ...new Set(rows.flatMap((r) => [r.createdByUserId, r.revokedByUserId]).filter(Boolean)),
+    ] as string[];
+    const names = new Map(
+      (
+        await tx
+          .select({ id: users.id, name: users.name })
+          .from(users)
+          .where(inArray(users.id, userIds))
+      ).map((u) => [u.id, u.name]),
+    );
+    const ref = (id: string | null) => (id ? { id, name: names.get(id) ?? 'Former member' } : null);
+    const revisionIds = rows.flatMap((r) => (r.reportRevisionId ? [r.reportRevisionId] : []));
+    const revisions = revisionIds.length
+      ? await tx
+          .select({
+            id: reportRevisions.id,
+            reportId: reportRevisions.reportId,
+            revision: reportRevisions.revision,
+            items: sql<number>`jsonb_array_length(${reportRevisions.content}->'items')`,
+            title: projectReports.title,
+          })
+          .from(reportRevisions)
+          .innerJoin(
+            projectReports,
+            and(
+              eq(projectReports.organizationId, reportRevisions.organizationId),
+              eq(projectReports.id, reportRevisions.reportId),
+            ),
+          )
+          .where(
+            and(eq(reportRevisions.organizationId, org), inArray(reportRevisions.id, revisionIds)),
+          )
+      : [];
+    const counts = await tx
+      .select({ linkId: shareLinkMedia.linkId, n: sql<number>`count(*)::int` })
+      .from(shareLinkMedia)
+      .where(
+        and(
+          eq(shareLinkMedia.organizationId, org),
+          inArray(
+            shareLinkMedia.linkId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      )
+      .groupBy(shareLinkMedia.linkId);
+    return rows.map((r) => {
+      const rev = revisions.find((v) => v.id === r.reportRevisionId);
+      return {
+        id: r.id,
+        projectId: r.projectId,
+        kind: r.kind,
+        report: rev ? { id: rev.reportId, title: rev.title, revision: rev.revision } : null,
+        title: r.title,
+        recipientEmail: r.recipientEmail,
+        hasPasscode: r.passcodeHash !== null,
+        itemCount: rev ? rev.items : (counts.find((c) => c.linkId === r.id)?.n ?? 0),
+        state: shareLinkState(r, now),
+        expiresAt: r.expiresAt.toISOString(),
+        revokedAt: r.revokedAt?.toISOString() ?? null,
+        revokedBy: ref(r.revokedByUserId),
+        createdBy: ref(r.createdByUserId),
+        createdAt: r.createdAt.toISOString(),
+        lastAccessedAt: r.lastAccessedAt?.toISOString() ?? null,
+        accessCount: r.accessCount,
+      };
+    });
+  }
+
+  list(tenant: TenantContext, projectId: string): Promise<{ data: ShareLink[] }> {
+    return this.tx(tenant, async (tx) => {
+      await this.projects.project(tx, tenant, projectId);
+      const rows = await tx
+        .select()
+        .from(shareLinks)
+        .where(
+          and(
+            eq(shareLinks.organizationId, tenant.organizationId),
+            eq(shareLinks.projectId, projectId),
+          ),
+        )
+        .orderBy(desc(shareLinks.createdAt), desc(shareLinks.id));
+      return { data: await this.present(tx, tenant.organizationId, rows) };
+    });
+  }
+
+  private async link(tx: Transaction, tenant: TenantContext, id: string, lock = false) {
+    const query = tx
+      .select()
+      .from(shareLinks)
+      .where(and(eq(shareLinks.organizationId, tenant.organizationId), eq(shareLinks.id, id)));
+    const [row] = lock ? await query.for('update') : await query;
+    if (!row) throw notFound();
+    try {
+      await this.projects.project(tx, tenant, row.projectId);
+    } catch {
+      throw notFound();
+    }
+    return row;
+  }
+
+  private async detail(tx: Transaction, tenant: TenantContext, row: LinkRow) {
+    const [link] = await this.present(tx, tenant.organizationId, [row]);
+    const access = await tx
+      .select({ outcome: shareAccessEvents.outcome, at: shareAccessEvents.createdAt })
+      .from(shareAccessEvents)
+      .where(
+        and(
+          eq(shareAccessEvents.organizationId, tenant.organizationId),
+          eq(shareAccessEvents.linkId, row.id),
+        ),
+      )
+      .orderBy(desc(shareAccessEvents.createdAt), desc(shareAccessEvents.id))
+      .limit(200);
+    return {
+      ...link!,
+      access: access.map((a) => ({ outcome: a.outcome, at: a.at.toISOString() })),
+    } satisfies ShareLinkDetail;
+  }
+
+  get(tenant: TenantContext, id: string): Promise<ShareLinkDetail> {
+    return this.tx(tenant, async (tx) => this.detail(tx, tenant, await this.link(tx, tenant, id)));
+  }
+
+  revoke(tenant: TenantContext, id: string): Promise<ShareLinkDetail> {
+    return this.tx(tenant, async (tx) => {
+      const row = await this.link(tx, tenant, id, true);
+      if (row.revokedAt) {
+        throw new ApiError(409, 'invalid_transition', 'This link is already turned off.');
+      }
+      const [updated] = await tx
+        .update(shareLinks)
+        .set({ revokedAt: sql`now()`, revokedByUserId: tenant.userId })
+        .where(and(eq(shareLinks.organizationId, tenant.organizationId), eq(shareLinks.id, id)))
+        .returning();
+      await this.audit(tx, tenant, 'share_link.revoked', row);
+      return this.detail(tx, tenant, updated!);
+    });
+  }
+
+  create(
+    tenant: TenantContext,
+    projectId: string,
+    input: CreateShareLinkInput,
+  ): Promise<ShareLinkCreated> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const project = await this.projects.project(tx, tenant, projectId);
+      if (project.archivedAt) {
+        throw new ApiError(409, 'project_archived', 'Restore the project before sharing from it.');
+      }
+      let revisionId: string | null = null;
+      let frozen: { assetId: string; caption: string; annotationRevision: number | null }[] = [];
+      if (input.kind === 'report') {
+        const report = await this.reports.report(tx, tenant, input.reportId);
+        if (report.projectId !== projectId)
+          throw new ApiError(404, 'report_not_found', 'Report not found.');
+        const revision = await this.reports.revisionRow(
+          tx,
+          tenant,
+          report.id,
+          input.revision,
+          true,
+        );
+        if (revision.state !== 'approved') {
+          throw new ApiError(
+            409,
+            'revision_not_approved',
+            'Only the approved revision of a report can be shared.',
+          );
+        }
+        revisionId = revision.id;
+      } else {
+        frozen = await this.freezeGallery(tx, org, projectId, input.items);
+      }
+
+      const token = randomBytes(32).toString('base64url');
+      const passcodeHash = input.passcode ? await hashPasscode(input.passcode) : null;
+      const [row] = await tx
+        .insert(shareLinks)
+        .values({
+          organizationId: org,
+          projectId,
+          kind: input.kind,
+          reportRevisionId: revisionId,
+          title: input.title,
+          recipientEmail: input.recipientEmail,
+          tokenHash: hashToken(token),
+          passcodeHash,
+          expiresAt: sql`now() + make_interval(days => ${input.expiresInDays})`,
+          createdByUserId: tenant.userId,
+        })
+        .returning();
+      if (frozen.length > 0) {
+        await tx.insert(shareLinkMedia).values(
+          frozen.map((f, position) => ({
+            organizationId: org,
+            linkId: row!.id,
+            position,
+            ...f,
+          })),
+        );
+      }
+      // The fragment never reaches servers or Referer headers, keeping the token out of logs.
+      const url = `${this.config.publicUrl.replace(/\/$/, '')}/share#${token}`;
+      if (input.recipientEmail) {
+        const [o] = await tx
+          .select({ name: organizations.displayName })
+          .from(organizations)
+          .where(eq(organizations.id, org));
+        await enqueueOutboxEvent(tx, {
+          organizationId: org,
+          eventType: 'share.email_requested',
+          aggregateType: 'share_link',
+          aggregateId: row!.id,
+          payload: {
+            to: input.recipientEmail,
+            organizationDisplayName: o!.name,
+            title: input.title,
+            kind: input.kind,
+            expiresAt: row!.expiresAt.toISOString(),
+            hasPasscode: passcodeHash !== null,
+            viewUrl: url,
+          },
+        });
+      }
+      await this.audit(tx, tenant, 'share_link.created', row!, {
+        expiresAt: row!.expiresAt.toISOString(),
+        protectedByCode: passcodeHash !== null,
+        emailed: Boolean(input.recipientEmail),
+        ...(input.kind === 'report'
+          ? { reportId: input.reportId, revision: input.revision }
+          : { items: frozen.length }),
+      });
+      const [link] = await this.present(tx, org, [row!]);
+      return { link: link!, url, emailed: Boolean(input.recipientEmail) };
+    });
+  }
+
+  /** Validates gallery photos and freezes caption and shareable markup revision (C.5.8). */
+  private async freezeGallery(
+    tx: Transaction,
+    org: string,
+    projectId: string,
+    items: { mediaId: string; caption: string | null }[],
+  ) {
+    const ids = items.map((i) => i.mediaId);
+    const assets = await tx
+      .select({
+        id: mediaAssets.id,
+        projectId: mediaAssets.projectId,
+        kind: mediaAssets.kind,
+        status: mediaAssets.status,
+        archivedAt: mediaAssets.archivedAt,
+        caption: mediaAssets.caption,
+      })
+      .from(mediaAssets)
+      .where(and(eq(mediaAssets.organizationId, org), inArray(mediaAssets.id, ids)));
+    const previews = new Set(
+      (
+        await tx
+          .select({ assetId: mediaVariants.assetId })
+          .from(mediaVariants)
+          .where(
+            and(
+              eq(mediaVariants.organizationId, org),
+              inArray(mediaVariants.assetId, ids),
+              eq(mediaVariants.purpose, 'preview'),
+            ),
+          )
+      ).map((v) => v.assetId),
+    );
+    const markup = await tx
+      .selectDistinctOn([mediaAnnotationRevisions.assetId], {
+        assetId: mediaAnnotationRevisions.assetId,
+        revision: mediaAnnotationRevisions.revision,
+        shareable: mediaAnnotationRevisions.shareable,
+      })
+      .from(mediaAnnotationRevisions)
+      .where(
+        and(
+          eq(mediaAnnotationRevisions.organizationId, org),
+          inArray(mediaAnnotationRevisions.assetId, ids),
+        ),
+      )
+      .orderBy(mediaAnnotationRevisions.assetId, desc(mediaAnnotationRevisions.revision));
+
+    const errors: { path: string; code: string; message: string }[] = [];
+    const seen = new Set<string>();
+    const frozen = items.map((item, index) => {
+      const a = assets.find((x) => x.id === item.mediaId);
+      if (seen.has(item.mediaId)) {
+        errors.push({
+          path: `body.items.${index}`,
+          code: 'duplicate_item',
+          message: 'This photo is already in the gallery',
+        });
+      } else if (
+        !a ||
+        a.projectId !== projectId ||
+        a.kind !== 'photo' ||
+        a.status !== 'ready' ||
+        a.archivedAt ||
+        !previews.has(a.id)
+      ) {
+        errors.push({
+          path: `body.items.${index}`,
+          code: 'invalid_item',
+          message: 'Choose a ready photo of this project',
+        });
+      }
+      seen.add(item.mediaId);
+      const latest = markup.find((m) => m.assetId === item.mediaId);
+      return {
+        assetId: item.mediaId,
+        caption: item.caption ?? a?.caption ?? '',
+        annotationRevision: latest?.shareable ? latest.revision : null,
+      };
+    });
+    if (errors.length > 0) throw new RequestValidationError(errors);
+    return frozen;
+  }
+
+  // ---- Recipients ----------------------------------------------------------------------------
+
+  private clientHash() {
+    const ip = currentRequestContext()?.ipAddress;
+    return ip ? createHmac('sha256', this.config.authSecret).update(ip).digest('hex') : null;
+  }
+
+  /**
+   * Checks a token and passcode and logs the attempt, allowed or not (C.5.8). Denied attempts
+   * are committed before the error is returned, so they always reach the access history.
+   */
+  private async open<T>(
+    input: PublicShareLookupInput,
+    outcome: Extract<ShareAccessOutcome, 'viewed' | 'downloaded'>,
+    serve: (tx: Transaction, link: LinkRow) => Promise<T>,
+  ): Promise<T> {
+    const lookup = await this.database.db.execute<{ organization_id: string; link_id: string }>(
+      sql`select * from share_link_lookup(${hashToken(input.token)})`,
+    );
+    const found = lookup.rows[0];
+    if (!found) throw linkNotFound();
+    const org = found.organization_id;
+    const clientHash = this.clientHash();
+    const limitKey = `share-passcode:${found.link_id}:${clientHash ?? 'unknown'}`;
+
+    const result = await withTenant(this.database.db, { organizationId: org }, async (tx) => {
+      const [link] = await tx
+        .select()
+        .from(shareLinks)
+        .where(and(eq(shareLinks.organizationId, org), eq(shareLinks.id, found.link_id)))
+        .for('update');
+      if (!link) return { error: linkNotFound() };
+      const log = (o: ShareAccessOutcome) =>
+        tx.insert(shareAccessEvents).values({
+          organizationId: org,
+          linkId: link.id,
+          outcome: o,
+          clientHash,
+          userAgent: currentRequestContext()?.userAgent?.slice(0, 300) ?? null,
+        });
+      const state = shareLinkState(link, new Date());
+      if (state !== 'active') {
+        await log(state === 'revoked' ? 'denied_revoked' : 'denied_expired');
+        return {
+          error: new ApiError(
+            404,
+            state === 'revoked' ? 'link_revoked' : 'link_expired',
+            state === 'revoked'
+              ? 'This link was turned off. Ask the business for a new one.'
+              : 'This link has expired. Ask the business for a new one.',
+          ),
+        };
+      }
+      if (link.passcodeHash) {
+        if (await this.limiter.exceeded(limitKey, PASSCODE_ATTEMPTS)) {
+          return {
+            error: new ApiError(429, 'rate_limited', 'Too many attempts. Try again later.', {
+              retryAfterSeconds: PASSCODE_WINDOW_SECONDS,
+            }),
+          };
+        }
+        if (!input.passcode) {
+          return {
+            error: new ApiError(403, 'passcode_required', 'Enter the passcode you were given.'),
+          };
+        }
+        if (!(await passcodeMatches(input.passcode, link.passcodeHash))) {
+          await log('denied_passcode');
+          await this.limiter.hit(limitKey, PASSCODE_ATTEMPTS, PASSCODE_WINDOW_SECONDS);
+          return {
+            error: new ApiError(403, 'passcode_incorrect', 'That passcode is not right.'),
+          };
+        }
+      }
+      const value = await serve(tx, link);
+      await log(outcome);
+      await tx
+        .update(shareLinks)
+        .set({ lastAccessedAt: sql`now()`, accessCount: sql`${shareLinks.accessCount} + 1` })
+        .where(and(eq(shareLinks.organizationId, org), eq(shareLinks.id, link.id)));
+      return { value };
+    });
+    if ('error' in result) throw result.error;
+    return result.value;
+  }
+
+  /** The approved (or since superseded) revision a report link shows. */
+  private async sharedRevision(tx: Transaction, link: LinkRow) {
+    const [row] = await tx
+      .select({ revision: reportRevisions, title: projectReports.title })
+      .from(reportRevisions)
+      .innerJoin(
+        projectReports,
+        and(
+          eq(projectReports.organizationId, reportRevisions.organizationId),
+          eq(projectReports.id, reportRevisions.reportId),
+        ),
+      )
+      .where(
+        and(
+          eq(reportRevisions.organizationId, link.organizationId),
+          eq(reportRevisions.id, link.reportRevisionId!),
+        ),
+      );
+    if (!row || !['approved', 'superseded'].includes(row.revision.state)) throw linkNotFound();
+    return row;
+  }
+
+  publicView(input: PublicShareLookupInput): Promise<PublicShare> {
+    return this.open(input, 'viewed', async (tx, link) => {
+      const base = {
+        kind: link.kind,
+        title: link.title,
+        expiresAt: link.expiresAt.toISOString(),
+      };
+      if (link.kind === 'report') {
+        const { revision } = await this.sharedRevision(tx, link);
+        const report = await presentReportContent(
+          this.storage,
+          revision.content as StoredReportContent,
+        );
+        const { address: _address, ...business } = report.business;
+        return { ...base, business, report, gallery: null };
+      }
+      return { ...base, ...(await this.gallery(tx, link)), report: null };
+    });
+  }
+
+  private async gallery(tx: Transaction, link: LinkRow) {
+    const org = link.organizationId;
+    const [facts] = await tx
+      .select({
+        name: organizations.displayName,
+        locale: organizations.locale,
+        timezone: organizations.timezone,
+        email: organizationSettings.contactEmail,
+        phone: organizationSettings.contactPhone,
+        logoKey: organizationSettings.logoKey,
+      })
+      .from(organizations)
+      .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
+      .where(eq(organizations.id, org));
+    const items = await tx
+      .select({
+        assetId: shareLinkMedia.assetId,
+        caption: shareLinkMedia.caption,
+        annotationRevision: shareLinkMedia.annotationRevision,
+        width: mediaAssets.width,
+        height: mediaAssets.height,
+        capturedAt: mediaAssets.capturedAt,
+        previewKey: mediaVariants.objectKey,
+      })
+      .from(shareLinkMedia)
+      .innerJoin(
+        mediaAssets,
+        and(
+          eq(mediaAssets.organizationId, shareLinkMedia.organizationId),
+          eq(mediaAssets.id, shareLinkMedia.assetId),
+        ),
+      )
+      .innerJoin(
+        mediaVariants,
+        and(
+          eq(mediaVariants.organizationId, shareLinkMedia.organizationId),
+          eq(mediaVariants.assetId, shareLinkMedia.assetId),
+          eq(mediaVariants.purpose, 'preview'),
+        ),
+      )
+      .where(
+        and(
+          eq(shareLinkMedia.organizationId, org),
+          eq(shareLinkMedia.linkId, link.id),
+          // Photos archived since sharing stop showing (least privilege).
+          isNull(mediaAssets.archivedAt),
+          eq(mediaAssets.status, 'ready'),
+        ),
+      )
+      .orderBy(asc(shareLinkMedia.position));
+    const pinned = items.filter((i) => i.annotationRevision !== null);
+    const markup = pinned.length
+      ? await tx
+          .select({
+            assetId: mediaAnnotationRevisions.assetId,
+            revision: mediaAnnotationRevisions.revision,
+            objects: mediaAnnotationRevisions.objects,
+          })
+          .from(mediaAnnotationRevisions)
+          .where(
+            and(
+              eq(mediaAnnotationRevisions.organizationId, org),
+              inArray(
+                mediaAnnotationRevisions.assetId,
+                pinned.map((p) => p.assetId),
+              ),
+            ),
+          )
+      : [];
+    const logoUrl =
+      facts!.logoKey && (await this.storage.head(facts!.logoKey))
+        ? await this.storage.presignDownload(facts!.logoKey, VIEW_URL_SECONDS)
+        : null;
+    return {
+      business: {
+        name: facts!.name,
+        email: facts!.email ?? null,
+        phone: facts!.phone ?? null,
+        logoUrl,
+      },
+      gallery: {
+        locale: facts!.locale,
+        timezone: facts!.timezone,
+        items: await Promise.all(
+          items.map(async (i) => ({
+            caption: i.caption,
+            photo: {
+              mediaId: i.assetId,
+              imageUrl: await this.storage.presignDownload(i.previewKey, VIEW_URL_SECONDS),
+              width: i.width,
+              height: i.height,
+              capturedAt: i.capturedAt?.toISOString() ?? null,
+              annotations: (markup.find(
+                (m) => m.assetId === i.assetId && m.revision === i.annotationRevision,
+              )?.objects ?? []) as AnnotationObject[],
+            },
+          })),
+        ),
+      },
+    };
+  }
+
+  async publicPdf(input: PublicShareLookupInput) {
+    return this.open(input, 'downloaded', async (tx, link) => {
+      if (link.kind !== 'report') {
+        throw new ApiError(409, 'no_pdf', 'Photo galleries have no PDF.');
+      }
+      const { revision, title } = await this.sharedRevision(tx, link);
+      return this.reports.readPdf(title, revision);
+    });
+  }
+}

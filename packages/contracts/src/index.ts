@@ -20,5 +20,6 @@ export * from './checklists.js';
 export * from './invoices.js';
 export * from './tasks.js';
 export * from './reports.js';
+export * from './sharing.js';
 export * from './routes.js';
 export { buildOpenApiDocument } from './openapi.js';

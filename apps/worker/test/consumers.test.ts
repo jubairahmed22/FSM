@@ -117,4 +117,34 @@ describe('[QUO-003] quote email consumer', () => {
     expect(sent[0]!.text).toContain('http://localhost:3000/portal/quote#tok');
     expect(sent[0]!.html).toContain('Acme &#60;Heating&#62;');
   });
+
+  it('[VIS-019] emails a share link without the passcode', async () => {
+    const sent: OutgoingEmail[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({ mailer: { send: async (m) => void sent.push(m) }, redis }),
+    );
+    await process({
+      data: {
+        ...invitationEvent(`evt-${Date.now()}-${Math.random()}`),
+        eventType: 'share.email_requested',
+        aggregateType: 'share_link',
+        payload: {
+          to: 'pat@example.test',
+          organizationDisplayName: 'Acme <Roofing>',
+          title: 'Roof photos',
+          kind: 'gallery',
+          expiresAt: '2030-02-01T10:00:00.000Z',
+          hasPasscode: true,
+          viewUrl: 'http://localhost:3000/share#tok',
+        },
+      },
+    } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toBe('Acme <Roofing> shared photos with you: Roof photos');
+    expect(sent[0]!.text).toContain('http://localhost:3000/share#tok');
+    expect(sent[0]!.text).toContain('until 2030-02-01');
+    expect(sent[0]!.text).toContain('passcode they gave you');
+    expect(sent[0]!.html).toContain('Acme &#60;Roofing&#62;');
+  });
 });

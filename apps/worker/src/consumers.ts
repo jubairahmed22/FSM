@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { Mailer } from './email/mailer.js';
-import { invitationEmail, invoiceEmail, quoteEmail } from './email/templates.js';
+import { invitationEmail, invoiceEmail, quoteEmail, shareEmail } from './email/templates.js';
 import type { DomainEventJob } from './queues.js';
 
 export type DomainEventHandler = (job: DomainEventJob, logger: Logger) => Promise<void>;
@@ -34,6 +34,16 @@ const InvoiceEmailPayload = z.object({
   title: z.string(),
   balance: z.string(),
   dueDate: z.iso.date(),
+  viewUrl: z.url(),
+});
+
+const ShareEmailPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  title: z.string(),
+  kind: z.enum(['report', 'gallery']),
+  expiresAt: z.iso.datetime({ offset: true }),
+  hasPasscode: z.boolean(),
   viewUrl: z.url(),
 });
 
@@ -89,6 +99,8 @@ export function createHandlers({ mailer, redis, processMedia, renderReport }: Ha
       sendOnce(event, log, quoteEmail(QuoteEmailPayload.parse(event.payload)), 'quote'),
     'invoice.email_requested': (event, log) =>
       sendOnce(event, log, invoiceEmail(InvoiceEmailPayload.parse(event.payload)), 'invoice'),
+    'share.email_requested': (event, log) =>
+      sendOnce(event, log, shareEmail(ShareEmailPayload.parse(event.payload)), 'share'),
     ...(processMedia ? { 'media.uploaded': processMedia } : {}),
     ...(renderReport ? { 'report.render_requested': renderReport } : {}),
   };

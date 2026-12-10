@@ -106,3 +106,42 @@ export function invoiceEmail(input: InvoiceEmailInput): OutgoingEmail {
 </body></html>`,
   };
 }
+
+export interface ShareEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  title: string;
+  kind: 'report' | 'gallery';
+  expiresAt: string;
+  hasPasscode: boolean;
+  viewUrl: string;
+}
+
+/** VIS-019: a link to a shared report or photo gallery. The passcode is never emailed. */
+export function shareEmail(input: ShareEmailInput): OutgoingEmail {
+  const org = escapeHtml(input.organizationDisplayName);
+  const url = escapeHtml(input.viewUrl);
+  const what = input.kind === 'report' ? 'a report' : 'photos';
+  const until = new Date(input.expiresAt).toISOString().slice(0, 10);
+  const passcode = input.hasPasscode
+    ? 'You will need the passcode they gave you to open it.'
+    : null;
+  return {
+    to: input.to,
+    subject: `${input.organizationDisplayName} shared ${what} with you: ${input.title}`,
+    text: [
+      `${input.organizationDisplayName} shared ${what} with you: ${input.title}.`,
+      ...(passcode ? [passcode] : []),
+      '',
+      `View it here until ${until}: ${input.viewUrl}`,
+      '',
+      'Keep this link private: anyone with it can see what was shared.',
+    ].join('\n'),
+    html: `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;line-height:1.5;color:#111">
+<p><strong>${org}</strong> shared ${what} with you: ${escapeHtml(input.title)}.</p>
+${passcode ? `<p>${passcode}</p>` : ''}
+<p><a href="${url}" style="display:inline-block;padding:10px 16px;background:#1d4ed8;color:#fff;border-radius:6px;text-decoration:none">View ${input.kind === 'report' ? 'report' : 'photos'}</a></p>
+<p style="color:#555">The link works until ${until}. Keep it private: anyone with it can see what was shared.</p>
+</body></html>`,
+  };
+}
