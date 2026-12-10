@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { FIELD_ACTIONS, JOB_PRIORITIES, VISIT_STATUSES } from '@fsm/domain';
 import { TimeEntrySchema } from './jobs.js';
+import { ChecklistAnswerSchema, ChecklistRunSchema, SignatureInputFields } from './checklists.js';
 import { CommentSchema } from './projects.js';
 import { defineRoute } from './route.js';
 
@@ -75,6 +76,12 @@ export const FieldVisitSchema = FieldVisitSummarySchema.extend({
     }),
   ),
   timeEntries: z.array(TimeEntrySchema),
+  /** Checklists for this visit and for the job as a whole (TEC-002/003). */
+  checklists: z.array(ChecklistRunSchema),
+  signatureRequired: z.boolean(),
+  signatures: z.array(
+    z.object({ id: z.uuid(), signerName: z.string(), purpose: z.string(), signedAt: Instant }),
+  ),
 }).meta({ id: 'FieldVisit' });
 
 export const FieldVisitListQuerySchema = z
@@ -106,6 +113,27 @@ export const FieldNoteSchema = z
   .object({ ...Operation, body: z.string().trim().min(1, 'Write a note').max(5000) })
   .meta({ id: 'FieldNote' });
 
+export const FieldChecklistAnswerSchema = ChecklistAnswerSchema.extend({
+  ...Operation,
+  runId: z.uuid(),
+}).meta({ id: 'FieldChecklistAnswer' });
+
+export const FieldChecklistSubmitSchema = z
+  .object({ ...Operation, runId: z.uuid() })
+  .meta({ id: 'FieldChecklistSubmit' });
+
+export const FieldSignatureSchema = z
+  .object({ ...Operation, ...SignatureInputFields })
+  .meta({ id: 'FieldSignature' });
+
+export const FieldChecklistResultSchema = z
+  .object({ run: ChecklistRunSchema, replayed: z.boolean() })
+  .meta({ id: 'FieldChecklistResult' });
+
+export const FieldSignatureResultSchema = z
+  .object({ signatureId: z.uuid(), replayed: z.boolean() })
+  .meta({ id: 'FieldSignatureResult' });
+
 export const FieldActionResultSchema = z
   .object({ visit: FieldVisitSchema, replayed: z.boolean() })
   .meta({ id: 'FieldActionResult' });
@@ -121,6 +149,11 @@ export type FieldActionInput = z.output<typeof FieldActionSchema>;
 export type FieldNoteInput = z.output<typeof FieldNoteSchema>;
 export type FieldActionResult = z.infer<typeof FieldActionResultSchema>;
 export type FieldNoteResult = z.infer<typeof FieldNoteResultSchema>;
+export type FieldChecklistAnswerInput = z.output<typeof FieldChecklistAnswerSchema>;
+export type FieldChecklistSubmitInput = z.output<typeof FieldChecklistSubmitSchema>;
+export type FieldSignatureInput = z.output<typeof FieldSignatureSchema>;
+export type FieldChecklistResult = z.infer<typeof FieldChecklistResultSchema>;
+export type FieldSignatureResult = z.infer<typeof FieldSignatureResultSchema>;
 
 const visitParams = z.object({ visitId: z.uuid() });
 const fieldRead = {
@@ -176,6 +209,40 @@ export const fieldRoutes = {
     access: fieldWrite,
     request: { params: visitParams, body: FieldNoteSchema },
     responses: { 200: FieldNoteResultSchema },
+    errors: [404, 409],
+  }),
+  checklistAnswer: defineRoute({
+    operationId: 'fieldChecklistAnswer',
+    method: 'post',
+    path: '/field/visits/{visitId}/checklist-responses',
+    summary: 'Answer a checklist field on an assigned visit; idempotent by operation id',
+    tags: ['Field'],
+    access: fieldWrite,
+    request: { params: visitParams, body: FieldChecklistAnswerSchema },
+    responses: { 200: FieldChecklistResultSchema },
+    errors: [404, 409],
+  }),
+  checklistSubmit: defineRoute({
+    operationId: 'fieldChecklistSubmit',
+    method: 'post',
+    path: '/field/visits/{visitId}/checklist-submissions',
+    summary: 'Submit a checklist on an assigned visit; idempotent by operation id',
+    tags: ['Field'],
+    access: fieldWrite,
+    request: { params: visitParams, body: FieldChecklistSubmitSchema },
+    responses: { 200: FieldChecklistResultSchema },
+    errors: [404, 409],
+  }),
+  signature: defineRoute({
+    operationId: 'fieldSignature',
+    method: 'post',
+    path: '/field/visits/{visitId}/signatures',
+    summary:
+      'Record a signature with signer, purpose and statement (TEC-005); idempotent by operation id',
+    tags: ['Field'],
+    access: fieldWrite,
+    request: { params: visitParams, body: FieldSignatureSchema },
+    responses: { 200: FieldSignatureResultSchema },
     errors: [404, 409],
   }),
 } as const;

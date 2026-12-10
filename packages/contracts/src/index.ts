@@ -16,5 +16,6 @@ export * from './jobs.js';
 export * from './projects.js';
 export * from './scheduling.js';
 export * from './field.js';
+export * from './checklists.js';
 export * from './routes.js';
 export { buildOpenApiDocument } from './openapi.js';

@@ -81,6 +81,8 @@ export const jobs = pgTable(
     /** Hidden from customer-facing views unless shareable (JOB-002). */
     instructions: text().notNull().default(''),
     instructionsShareable: boolean().notNull().default(false),
+    /** Completion needs a customer signature on the job (JOB-005, TEC-005). */
+    signatureRequired: boolean().notNull().default(false),
     currency: text().notNull(),
     taxRate: numeric({ precision: 7, scale: 4 }).notNull().default('0'),
     terms: text().notNull().default(''),

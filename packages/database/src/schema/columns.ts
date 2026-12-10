@@ -6,6 +6,11 @@ export const citext = customType<{ data: string }>({
   dataType: () => 'citext',
 });
 
+/** Raw bytes (small binary values only, such as a signature image). */
+export const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => 'bytea',
+});
+
 /** Opaque, time-ordered primary key generated in the application (PRD 8.2). */
 export const id = () => uuid().primaryKey().$defaultFn(newId);
 

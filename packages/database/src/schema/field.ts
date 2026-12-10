@@ -18,7 +18,12 @@ import { users } from './identity.js';
 import { jobVisits } from './jobs.js';
 import { memberships, organizations } from './tenancy.js';
 
-export const FIELD_OPERATION_KINDS = ['visit_action', 'visit_note'] as const;
+export const FIELD_OPERATION_KINDS = [
+  'visit_action',
+  'visit_note',
+  'visit_checklist',
+  'visit_signature',
+] as const;
 
 /**
  * Operations sent by field devices (TEC-006, C-2). The client generates the id before the
@@ -53,7 +58,10 @@ export const fieldOperations = pgTable(
       foreignColumns: [memberships.organizationId, memberships.userId],
     }),
     index('field_operations_visit_idx').on(t.organizationId, t.visitId),
-    check('field_operations_kind_check', sql`${t.kind} in ('visit_action', 'visit_note')`),
+    check(
+      'field_operations_kind_check',
+      sql`${t.kind} in ('visit_action', 'visit_note', 'visit_checklist', 'visit_signature')`,
+    ),
   ],
 );
 

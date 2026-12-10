@@ -55,6 +55,12 @@ export function jobActions(from: JobStatus): JobAction[] {
   return JOB_ACTIONS.filter((a) => JOB_RULES[a].from.includes(from));
 }
 
+/**
+ * Jobs that can be completed (JOB-005): booked or under way. Completion also needs every visit
+ * finished and the job's requirements met, or an audited override.
+ */
+export const COMPLETABLE_JOB_STATUSES: readonly JobStatus[] = ['ready', 'scheduled', 'in_progress'];
+
 /** Header, lines and visits can change until the job is completed or cancelled. */
 export function isJobEditable(status: JobStatus): boolean {
   return status !== 'completed' && status !== 'cancelled';

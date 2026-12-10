@@ -1264,6 +1264,7 @@ function detail(
     expectedDurationMinutes: j.expectedDurationMinutes,
     instructions: j.instructions,
     instructionsShareable: j.instructionsShareable,
+    signatureRequired: j.signatureRequired,
     statusReason: j.statusReason,
     taxRate: normalizeDecimal(j.taxRate),
     terms: j.terms,

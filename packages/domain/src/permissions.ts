@@ -63,6 +63,8 @@ export const PERMISSIONS = {
   'media.upload': 'Upload photos, videos and files; caption own uploads',
   'media.manage': "Edit and organize anyone's media",
   'media.delete': 'Archive original media (retention controls)',
+  'task.manage': 'Create, assign and edit project tasks',
+  'checklist.template.manage': 'Create and publish checklist templates',
   // Insights
   'reports.view': 'View dashboard and reports',
 } as const;

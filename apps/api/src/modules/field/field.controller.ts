@@ -2,6 +2,9 @@ import { Controller, Inject } from '@nestjs/common';
 import {
   fieldRoutes,
   type FieldActionInput,
+  type FieldChecklistAnswerInput,
+  type FieldChecklistSubmitInput,
+  type FieldSignatureInput,
   type FieldNoteInput,
   type FieldVisitListQuery,
 } from '@fsm/contracts';
@@ -42,5 +45,32 @@ export class FieldController {
     @Input('body') body: FieldNoteInput,
   ) {
     return this.field.note(t, p.visitId, body);
+  }
+
+  @Contract(fieldRoutes.checklistAnswer)
+  checklistAnswer(
+    @Tenant() t: TenantContext,
+    @Input('params') p: VisitParams,
+    @Input('body') body: FieldChecklistAnswerInput,
+  ) {
+    return this.field.checklistAnswer(t, p.visitId, body);
+  }
+
+  @Contract(fieldRoutes.checklistSubmit)
+  checklistSubmit(
+    @Tenant() t: TenantContext,
+    @Input('params') p: VisitParams,
+    @Input('body') body: FieldChecklistSubmitInput,
+  ) {
+    return this.field.checklistSubmit(t, p.visitId, body);
+  }
+
+  @Contract(fieldRoutes.signature)
+  signature(
+    @Tenant() t: TenantContext,
+    @Input('params') p: VisitParams,
+    @Input('body') body: FieldSignatureInput,
+  ) {
+    return this.field.signature(t, p.visitId, body);
   }
 }

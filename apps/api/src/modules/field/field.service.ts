@@ -1,6 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   FieldActionInput,
+  FieldChecklistAnswerInput,
+  FieldChecklistResult,
+  FieldChecklistSubmitInput,
+  FieldSignatureInput,
+  FieldSignatureResult,
   FieldActionResult,
   FieldNoteInput,
   FieldNoteResult,
@@ -34,6 +39,7 @@ import {
   or,
   recordAuditEvent,
   serviceLocations,
+  signatures,
   sql,
   timeEntries,
   users,
@@ -50,6 +56,18 @@ import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { timeEntriesByVisit } from './time-entries.js';
+import {
+  applyAnswer,
+  completionBlocked,
+  insertSignature,
+  loadRun,
+  loadRuns,
+  lockRun,
+  runNotFound,
+  submitRun,
+  visitBlockers,
+  visitRunsFilter,
+} from '../checklists/checklist-rules.js';
 
 const visitNotFound = () => new ApiError(404, 'visit_not_found', 'Visit not found.');
 const UNDER_WAY: VisitStatus[] = ['en_route', 'on_site', 'in_progress'];
@@ -211,6 +229,17 @@ export class FieldService {
       .from(workProjects)
       .where(and(eq(workProjects.organizationId, org), eq(workProjects.jobId, row.job.id)));
     const entries = await timeEntriesByVisit(tx, org, [visitId]);
+    const checklists = await loadRuns(tx, org, visitRunsFilter(row.job.id, visitId));
+    const signed = await tx
+      .select({
+        id: signatures.id,
+        signerName: signatures.signerName,
+        purpose: signatures.purpose,
+        signedAt: signatures.signedAt,
+      })
+      .from(signatures)
+      .where(and(eq(signatures.organizationId, org), eq(signatures.jobId, row.job.id)))
+      .orderBy(asc(signatures.signedAt));
     const l = row.location;
     const base = summary(row, team);
     return {
@@ -244,6 +273,9 @@ export class FieldService {
       projectId: project?.id ?? null,
       lines: lines.map((x) => ({ ...x, quantity: normalizeDecimal(x.quantity) })),
       timeEntries: entries.get(visitId) ?? [],
+      checklists,
+      signatureRequired: row.job.signatureRequired,
+      signatures: signed.map((x) => ({ ...x, signedAt: x.signedAt.toISOString() })),
     };
   }
 
@@ -260,7 +292,11 @@ export class FieldService {
     tx: Transaction,
     tenant: TenantContext,
     visitId: string,
-    operation: { operationId: string; occurredAt: string; kind: 'visit_action' | 'visit_note' },
+    operation: {
+      operationId: string;
+      occurredAt: string;
+      kind: 'visit_action' | 'visit_note' | 'visit_checklist' | 'visit_signature';
+    },
   ) {
     const org = tenant.organizationId;
     const [found] = await tx
@@ -360,6 +396,11 @@ export class FieldService {
         );
       }
       const check = checkFieldAction(visit.status, input.action);
+      if (check.ok && input.action === 'complete') {
+        // JOB-005: the visit's required checklists must be submitted first.
+        const blockers = await visitBlockers(tx, org, visitId);
+        if (blockers.length > 0) throw completionBlocked(blockers, 'visit');
+      }
       if (!check.ok) {
         throw new ApiError(
           409,
@@ -485,6 +526,127 @@ export class FieldService {
         occurredAt: start.occurred,
       });
       return { comment, replayed: false };
+    });
+  }
+
+  /** A run reachable from this visit: its own or the job-wide ones. */
+  private async visitRun(
+    tx: Transaction,
+    org: string,
+    jobId: string,
+    visitId: string,
+    runId: string,
+  ) {
+    const run = await lockRun(tx, org, runId);
+    if (run.jobId !== jobId || (run.visitId !== null && run.visitId !== visitId)) {
+      throw runNotFound();
+    }
+    return run;
+  }
+
+  checklistAnswer(
+    tenant: TenantContext,
+    visitId: string,
+    input: FieldChecklistAnswerInput,
+  ): Promise<FieldChecklistResult> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const start = await this.begin(tx, tenant, visitId, { ...input, kind: 'visit_checklist' });
+      if (start.replayed) {
+        return { run: await loadRun(tx, org, input.runId), replayed: true };
+      }
+      if (!tenant.permissions.has('job.execute_assigned')) {
+        throw new ApiError(403, 'forbidden', 'Your role cannot answer checklists.');
+      }
+      const run = await this.visitRun(tx, org, start.job.id, visitId, input.runId);
+      await applyAnswer(tx, tenant, run, input, start.occurred);
+      await tx.insert(fieldOperations).values({
+        organizationId: org,
+        operationId: input.operationId,
+        userId: tenant.userId,
+        kind: 'visit_checklist',
+        visitId,
+        result: { runId: run.id, fieldKey: input.fieldKey },
+        occurredAt: start.occurred,
+      });
+      return { run: await loadRun(tx, org, run.id), replayed: false };
+    });
+  }
+
+  checklistSubmit(
+    tenant: TenantContext,
+    visitId: string,
+    input: FieldChecklistSubmitInput,
+  ): Promise<FieldChecklistResult> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const start = await this.begin(tx, tenant, visitId, { ...input, kind: 'visit_checklist' });
+      if (start.replayed) {
+        return { run: await loadRun(tx, org, input.runId), replayed: true };
+      }
+      if (!tenant.permissions.has('job.execute_assigned')) {
+        throw new ApiError(403, 'forbidden', 'Your role cannot submit checklists.');
+      }
+      const run = await this.visitRun(tx, org, start.job.id, visitId, input.runId);
+      await submitRun(tx, tenant, run);
+      await tx.insert(fieldOperations).values({
+        organizationId: org,
+        operationId: input.operationId,
+        userId: tenant.userId,
+        kind: 'visit_checklist',
+        visitId,
+        result: { runId: run.id, submitted: true },
+        occurredAt: start.occurred,
+      });
+      return { run: await loadRun(tx, org, run.id), replayed: false };
+    });
+  }
+
+  signature(
+    tenant: TenantContext,
+    visitId: string,
+    input: FieldSignatureInput,
+  ): Promise<FieldSignatureResult> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const start = await this.begin(tx, tenant, visitId, { ...input, kind: 'visit_signature' });
+      if (start.replayed) {
+        const [previous] = await tx
+          .select({ result: fieldOperations.result })
+          .from(fieldOperations)
+          .where(
+            and(
+              eq(fieldOperations.organizationId, org),
+              eq(fieldOperations.operationId, input.operationId),
+            ),
+          );
+        return { signatureId: String(previous!.result.signatureId), replayed: true };
+      }
+      if (!tenant.permissions.has('job.execute_assigned')) {
+        throw new ApiError(403, 'forbidden', 'Your role cannot collect signatures.');
+      }
+      const [project] = await tx
+        .select({ id: workProjects.id })
+        .from(workProjects)
+        .where(and(eq(workProjects.organizationId, org), eq(workProjects.jobId, start.job.id)));
+      if (!project) throw new ApiError(409, 'no_project', 'This job has no project.');
+      const signatureId = await insertSignature(
+        tx,
+        tenant,
+        { jobId: start.job.id, projectId: project.id, visitId },
+        input,
+        start.occurred,
+      );
+      await tx.insert(fieldOperations).values({
+        organizationId: org,
+        operationId: input.operationId,
+        userId: tenant.userId,
+        kind: 'visit_signature',
+        visitId,
+        result: { signatureId },
+        occurredAt: start.occurred,
+      });
+      return { signatureId, replayed: false };
     });
   }
 }

@@ -28,6 +28,8 @@ const EditableFields = {
   /** Internal; shown to customers only when `instructionsShareable` (JOB-002). */
   instructions: z.string().trim().max(10000),
   instructionsShareable: z.boolean(),
+  /** Completing the job needs a customer signature (JOB-005, TEC-005). */
+  signatureRequired: z.boolean(),
   taxRate: TaxRateSchema,
   terms: z.string().trim().max(10000),
   /** The complete, ordered list of lines; it replaces the current lines. */
@@ -47,6 +49,7 @@ export const CreateJobSchema = z
     expectedDurationMinutes: EditableFields.expectedDurationMinutes.default(null),
     instructions: EditableFields.instructions.default(''),
     instructionsShareable: EditableFields.instructionsShareable.default(false),
+    signatureRequired: EditableFields.signatureRequired.default(false),
     /** Defaults to the organization's tax rate. */
     taxRate: EditableFields.taxRate.optional(),
     terms: EditableFields.terms.default(''),
@@ -183,6 +186,7 @@ export const JobSchema = JobSummarySchema.extend({
   expectedDurationMinutes: z.int().nullable(),
   instructions: z.string(),
   instructionsShareable: z.boolean(),
+  signatureRequired: z.boolean(),
   /** Why the job is on hold or cancelled. */
   statusReason: z.string().nullable(),
   taxRate: z.string(),
