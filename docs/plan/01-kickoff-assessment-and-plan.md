@@ -4,7 +4,7 @@
 | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Source of truth | [`docs/prd/fsm-prd-v1.0.md`](../prd/fsm-prd-v1.0.md) (PRD v1.0, original `.docx` alongside)                                 |
 | Responds to     | PRD Appendix A.4 kickoff prompt: planning deliverables **before** broad feature coding                                      |
-| Status          | **Sprints 1–4 delivered** — see §7.1–§7.4 for what shipped and deviations                                                   |
+| Status          | **Sprints 1–5 delivered** — see §7.1–§7.5 for what shipped and deviations                                                   |
 | Companion docs  | [Requirements traceability](02-requirements-traceability.md) · [ADR-0001](../adr/0001-modular-monolith-and-api-boundary.md) |
 
 Labels used below: **[ASSUMPTION]** = reversible default taken so work can proceed; **[DECISION NEEDED]** = owner input required; **[VERIFIED]** = checked in this environment on 2026-12-09.
@@ -347,7 +347,19 @@ Delivered in three slices: 4A catalog and requests API, 4B screens, 4C public re
 | REQ-004 | Hosted form at `/portal/request/{token}` (ruling C-9). Rotatable public token resolved by a SECURITY DEFINER lookup, then RLS as usual. Spam protection: honeypot plus a Valkey rate limit per client and form; a CAPTCHA (e.g. Turnstile) is deferred until abuse is seen. Matching customers are reused. |
 | Extra   | Customer profile Requests tab and timeline entries; quick-create “New request”; demo seed with catalog and requests.                                                                                                                                                                                       |
 
-Sprints 4–14 follow PRD §18.1 phases. They are mapped per requirement in the [traceability matrix](02-requirements-traceability.md).
+### 7.5 Sprint 5 delivery record — quotes (EPIC-06)
+
+Delivered in two slices: 5A quotes API and 5B screens. Automated tests: 347 unit/integration (domain 43, contracts 9, database 35, worker 6, API 254) and 28 Playwright E2E.
+
+| Area    | Outcome and deviations                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| QUO-001 | Draft quotes numbered from `document_sequences` (`Q-`), linked to a customer, an active service location and optionally a request. Issue date is today in the organization's time zone; expiry defaults to the new **quote validity** setting; currency comes from the organization. Voiding needs `quote.void` and a reason and keeps the quote.                                                                                                                                                          |
+| QUO-002 | Lines are added from the catalog (price, cost and tax treatment are copied, so later catalog edits never change a quote) or entered by hand, then edited, reordered and removed. The web preview and the server run the same `@fsm/domain` `computeTotals`; the server result is stored and authoritative. Tax is calculated (C-6) as the quote's tax rate on the sum of taxable lines, rounded half-even once per document — **[ASSUMPTION] pending D-1**. Discounts cannot exceed the rest of the quote. |
+| REQ-003 | Creating a quote from a request needs `request.convert` and moves an open request to `quoted` (C-5); declined, closed or converted requests must be reopened first. The job path follows in Sprint 7.                                                                                                                                                                                                                                                                                                      |
+| C-1/C-4 | Status vocabulary and lifecycle rules for all of PRD 7.2 are in `@fsm/domain`. Only drafts are editable. `issued_revision` and `first/last_viewed_at` exist now; the frozen revision snapshots and the customer link arrive with sending in Sprint 6, so no revision table was added before it had a writer.                                                                                                                                                                                               |
+| Extra   | Default tax rate and quote validity in business settings; Quotes in navigation and quick-create; quotes on the customer profile and request page; reusable reason dialog; demo seed draft quote.                                                                                                                                                                                                                                                                                                           |
+
+Sprints 6–14 follow PRD §18.1 phases. They are mapped per requirement in the [traceability matrix](02-requirements-traceability.md).
 
 ---
 

@@ -7,6 +7,7 @@ import { Plus } from 'lucide-react';
 /** Entries appear only when the member holds the permission (PRD 4.3 quick-create). */
 const ITEMS = [
   { label: 'Request', href: '/app/requests/new', permission: 'request.create' },
+  { label: 'Quote', href: '/app/quotes/new', permission: 'quote.create' },
   { label: 'Customer', href: '/app/customers/new', permission: 'customer.create' },
   { label: 'Invite teammate', href: '/app/team#invite', permission: 'users.invite' },
 ] as const;

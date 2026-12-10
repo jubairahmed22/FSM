@@ -73,7 +73,13 @@ export const OFFICE_NAV: NavGroup[] = [
   {
     label: 'Sales',
     items: [
-      { label: 'Quotes', href: '/app/quotes', icon: FileText, epic: 'EPIC-06' },
+      {
+        label: 'Quotes',
+        href: '/app/quotes',
+        icon: FileText,
+        epic: 'EPIC-06',
+        available: true,
+      },
       { label: 'Invoices', href: '/app/invoices', icon: Receipt, epic: 'EPIC-10' },
     ],
   },

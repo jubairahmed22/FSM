@@ -25,9 +25,9 @@ test.describe('[PLAT-003] office app shell', () => {
       'aria-current',
       'page',
     );
-    const quotes = nav.getByRole('link', { name: /Quotes/ });
-    await expect(quotes).toHaveAttribute('aria-disabled', 'true');
-    await expect(quotes).toContainText('not available yet');
+    const jobs = nav.getByRole('link', { name: /Jobs/ });
+    await expect(jobs).toHaveAttribute('aria-disabled', 'true');
+    await expect(jobs).toContainText('not available yet');
   });
 
   test('[UI-01] quick-create opens by keyboard, lists permitted actions and closes on Escape', async ({

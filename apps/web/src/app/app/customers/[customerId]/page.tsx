@@ -5,6 +5,7 @@ import { Building2, ClipboardList, MapPin, Pencil, Plus, User } from 'lucide-rea
 import type { Customer, RequestSummary, TimelineEntry } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { LinkedQuotes } from '../../quotes/linked-quotes';
 import { RequestStatusBadge } from '../../requests/status';
 import {
   AddContactForm,
@@ -21,7 +22,7 @@ const TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'activity', label: 'Activity' },
   { key: 'requests', label: 'Requests' },
-  { key: 'quotes', label: 'Quotes', epic: 'EPIC-06' },
+  { key: 'quotes', label: 'Quotes' },
   { key: 'jobs', label: 'Jobs', epic: 'EPIC-07' },
   { key: 'invoices', label: 'Invoices and payments', epic: 'EPIC-10' },
 ] as const;
@@ -44,6 +45,9 @@ const EVENT_LABELS: Record<string, string> = {
   'request.assigned': 'Assigned a request',
   'request.status_changed': 'Changed a request status',
   'request.reopened': 'Reopened a request',
+  'quote.created': 'Created a quote',
+  'quote.updated': 'Edited a quote',
+  'quote.voided': 'Voided a quote',
 };
 
 export default async function CustomerPage({
@@ -114,6 +118,15 @@ export default async function CustomerPage({
               >
                 <Plus aria-hidden="true" className="size-4" />
                 New request
+              </Link>
+            ) : null}
+            {can('quote.create') && customer.status === 'active' ? (
+              <Link
+                href={`/app/quotes/new?customerId=${customer.id}`}
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-surface px-4 font-medium hover:bg-surface-muted"
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                New quote
               </Link>
             ) : null}
             {can('customer.archive') ? (
@@ -329,6 +342,17 @@ export default async function CustomerPage({
           customerId={customer.id}
           canRead={can('request.read')}
         />
+      ) : tab.key === 'quotes' ? (
+        can('quote.read') ? (
+          <LinkedQuotes
+            organizationId={organization.id}
+            locale={organization.locale}
+            filter={{ customerId: customer.id }}
+            emptyText="Quotes prepared for this customer appear here."
+          />
+        ) : (
+          <p className="text-secondary">You do not have access to quotes.</p>
+        )
       ) : (
         <EmptyState
           icon={<MapPin className="size-8" />}

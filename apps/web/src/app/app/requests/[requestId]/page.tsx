@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Pencil } from 'lucide-react';
+import { FileText, Pencil } from 'lucide-react';
 import type { Request } from '@fsm/contracts';
 import { PageHeader } from '@fsm/design-system';
-import { secondaryButton } from '@/components/ui';
+import { primaryButton, secondaryButton } from '@/components/ui';
+import { LinkedQuotes } from '../../quotes/linked-quotes';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { REQUEST_SOURCE_LABELS, RequestStatusBadge, WINDOW_LABELS } from '../status';
 import { StatusActions } from './status-actions';
@@ -19,6 +20,11 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
   if (!r) notFound();
   const permissions = organization.membership.permissions;
   const canUpdate = permissions.includes('request.update');
+  // REQ-003: the quote path; quoting is open while the request is still open (C-5).
+  const canQuote =
+    permissions.includes('quote.create') &&
+    permissions.includes('request.convert') &&
+    ['new', 'contacted', 'qualified', 'quoted'].includes(r.status);
   const fmt = (iso: string) =>
     new Intl.DateTimeFormat(organization.locale, {
       dateStyle: 'medium',
@@ -41,12 +47,20 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
       <PageHeader
         title={`${r.number} · ${r.title}`}
         actions={
-          canUpdate && r.status !== 'converted' ? (
-            <Link href={`/app/requests/${r.id}/edit`} className={secondaryButton}>
-              <Pencil aria-hidden="true" className="size-4" />
-              Edit
-            </Link>
-          ) : null
+          <div className="flex flex-wrap gap-2">
+            {canQuote ? (
+              <Link href={`/app/quotes/new?requestId=${r.id}`} className={primaryButton}>
+                <FileText aria-hidden="true" className="size-4" />
+                Create quote
+              </Link>
+            ) : null}
+            {canUpdate && r.status !== 'converted' ? (
+              <Link href={`/app/requests/${r.id}/edit`} className={secondaryButton}>
+                <Pencil aria-hidden="true" className="size-4" />
+                Edit
+              </Link>
+            ) : null}
+          </div>
         }
       />
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -62,11 +76,6 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
             request={r}
             canReopen={permissions.includes('request.reopen')}
           />
-          {r.status === 'qualified' ? (
-            <p className="mt-2 text-label text-secondary">
-              Creating a quote or job from this request arrives with quotes and jobs.
-            </p>
-          ) : null}
         </section>
       ) : null}
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
@@ -117,6 +126,19 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
           </dd>
         </dl>
       </div>
+      {permissions.includes('quote.read') ? (
+        <section aria-labelledby="quotes-heading" className="mt-6">
+          <h2 id="quotes-heading" className="mb-2 text-title-sm font-semibold">
+            Quotes
+          </h2>
+          <LinkedQuotes
+            organizationId={organization.id}
+            locale={organization.locale}
+            filter={{ requestId: r.id }}
+            emptyText="Quotes created from this request appear here."
+          />
+        </section>
+      ) : null}
     </>
   );
 }

@@ -20,13 +20,21 @@ import {
   eq,
   memberships,
   organizations,
+  quoteLineItems,
+  quotes,
   serviceLocations,
   sql,
   users,
   withTenant,
   withUser,
 } from '@fsm/database';
-import { SYSTEM_ROLE_KEYS, ROLE_TEMPLATES, type SystemRoleKey } from '@fsm/domain';
+import {
+  computeTotals,
+  currencyMinorDigits,
+  ROLE_TEMPLATES,
+  SYSTEM_ROLE_KEYS,
+  type SystemRoleKey,
+} from '@fsm/domain';
 import { loadConfig } from '../config.js';
 import { displayNameOf, phoneDigitsOf } from '../modules/customers/customer-rules.js';
 import { provisionOrganization } from '../modules/organizations/provision-organization.js';
@@ -360,6 +368,86 @@ async function ensureDemoCatalogAndRequests(organizationId: string, dispatcherEm
   });
 }
 
+/** One draft quote from the first request whose customer has a location (QUO-001/002). */
+async function ensureDemoQuote(organizationId: string) {
+  await withTenant(db, { organizationId }, async (tx) => {
+    const [{ count }] = (await tx.select({ count: sql<number>`count(*)::int` }).from(quotes)) as [
+      { count: number },
+    ];
+    if (count > 0) return;
+    const [source] = await tx
+      .select({
+        requestId: requests.id,
+        title: requests.title,
+        customerId: requests.customerId,
+        branchId: requests.branchId,
+        locationId: serviceLocations.id,
+      })
+      .from(requests)
+      .innerJoin(serviceLocations, eq(serviceLocations.customerId, requests.customerId))
+      .orderBy(requests.number)
+      .limit(1);
+    const items = await tx
+      .select()
+      .from(catalogItems)
+      .where(eq(catalogItems.status, 'active'))
+      .orderBy(catalogItems.name)
+      .limit(2);
+    const [org] = await tx
+      .select({ currency: organizations.defaultCurrency })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    if (!source || items.length === 0 || !org) return;
+    const lines = items.map((item) => ({
+      catalogItemId: item.id,
+      itemType: item.itemType,
+      name: item.name,
+      description: item.description,
+      unit: item.unit,
+      quantity: '1',
+      unitPrice: item.unitPrice,
+      unitCost: item.internalCost,
+      taxTreatment: item.taxTreatment,
+    }));
+    const result = computeTotals(lines, '0', currencyMinorDigits(org.currency));
+    if (!result.ok) return;
+    const t = result.totals;
+    const [quote] = await tx
+      .insert(quotes)
+      .values({
+        organizationId,
+        branchId: source.branchId,
+        number: await allocateDocumentNumber(tx, organizationId, 'quote'),
+        customerId: source.customerId,
+        serviceLocationId: source.locationId,
+        requestId: source.requestId,
+        title: source.title,
+        currency: org.currency,
+        issueDate: sql`current_date`,
+        expiryDate: sql`current_date + 30`,
+        subtotalMinor: t.subtotalMinor,
+        discountMinor: t.discountMinor,
+        taxMinor: t.taxMinor,
+        totalMinor: t.totalMinor,
+      })
+      .returning({ id: quotes.id });
+    await tx.insert(quoteLineItems).values(
+      lines.map((line, position) => ({
+        ...line,
+        organizationId,
+        quoteId: quote!.id,
+        position,
+        lineTotalMinor: t.lines[position]!,
+      })),
+    );
+    await tx
+      .update(requests)
+      .set({ status: 'quoted', statusChangedAt: sql`now()` })
+      .where(eq(requests.id, source.requestId));
+    console.log('    + demo draft quote');
+  });
+}
+
 try {
   for (const demo of DEMO_ORGS) {
     const ownerId = await ensureUser(emailFor(demo.key, 'owner'), `DEMO ${demo.key} Owner`);
@@ -377,6 +465,7 @@ try {
       console.log(`= ${demo.organization.displayName} already exists (${existing.id})`);
       await ensureDemoCustomers(existing.id, demo);
       await ensureDemoCatalogAndRequests(existing.id, emailFor(demo.key, 'dispatcher'));
+      await ensureDemoQuote(existing.id);
       continue;
     }
 
@@ -398,6 +487,7 @@ try {
     console.log(`+ ${demo.organization.displayName} (${organizationId})`);
     await ensureDemoCustomers(organizationId, demo);
     await ensureDemoCatalogAndRequests(organizationId, emailFor(demo.key, 'dispatcher'));
+    await ensureDemoQuote(organizationId);
     for (const role of SYSTEM_ROLE_KEYS)
       console.log(`    ${role.padEnd(10)} ${emailFor(demo.key, role)}`);
   }

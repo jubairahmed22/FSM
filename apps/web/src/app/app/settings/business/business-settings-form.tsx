@@ -466,6 +466,35 @@ export function BusinessSettingsForm({
                 error={e('defaultVisitMinutes')}
               />
             </Field>
+            <Field
+              id="defaultTaxRate"
+              label="Default tax rate (%)"
+              hint="Applied to new quotes; each quote can change it"
+              error={e('defaultTaxRate')}
+            >
+              <TextInput
+                id="defaultTaxRate"
+                inputMode="decimal"
+                value={draft.defaultTaxRate}
+                onChange={(ev) => set('defaultTaxRate', ev.target.value)}
+                error={e('defaultTaxRate')}
+              />
+            </Field>
+            <Field
+              id="quoteValidityDays"
+              label="Quotes valid for (days)"
+              error={e('quoteValidityDays')}
+            >
+              <TextInput
+                id="quoteValidityDays"
+                type="number"
+                min={1}
+                max={365}
+                value={draft.quoteValidityDays}
+                onChange={(ev) => set('quoteValidityDays', Number(ev.target.value))}
+                error={e('quoteValidityDays')}
+              />
+            </Field>
           </div>
           <p className="text-label">
             <span className="text-secondary">Preview: </span>
