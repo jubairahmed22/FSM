@@ -306,6 +306,8 @@ const send = { kind: 'organization', permission: 'quote.send' } as const;
 const params = z.object({ quoteId: z.uuid() });
 const revisionParams = z.object({ quoteId: z.uuid(), revision: z.coerce.number().int().min(1) });
 
+const PdfSchema = z.string().meta({ format: 'binary' });
+
 export const quoteRoutes = {
   list: defineRoute({
     operationId: 'listQuotes',
@@ -467,5 +469,41 @@ export const quoteRoutes = {
     request: { body: PublicQuoteResponseInputSchema },
     responses: { 200: PublicQuoteSchema },
     errors: [404, 409],
+  }),
+  previewPdf: defineRoute({
+    operationId: 'previewQuotePdf',
+    method: 'get',
+    path: '/quotes/{quoteId}/preview/pdf',
+    summary: 'PDF of the draft preview (QUO-003)',
+    tags: ['Quotes'],
+    access: read,
+    request: { params },
+    produces: 'application/pdf',
+    responses: { 200: PdfSchema },
+    errors: [404],
+  }),
+  revisionPdf: defineRoute({
+    operationId: 'getQuoteRevisionPdf',
+    method: 'get',
+    path: '/quotes/{quoteId}/revisions/{revision}/pdf',
+    summary: 'PDF of an issued revision (QUO-003)',
+    tags: ['Quotes'],
+    access: read,
+    request: { params: revisionParams },
+    produces: 'application/pdf',
+    responses: { 200: PdfSchema },
+    errors: [404],
+  }),
+  publicPdf: defineRoute({
+    operationId: 'getPublicQuotePdf',
+    method: 'post',
+    path: '/public/quotes/pdf',
+    summary: 'PDF of the revision on the customer page; the token travels in the body',
+    tags: ['Public'],
+    access: { kind: 'public' },
+    request: { body: PublicQuoteLookupSchema },
+    produces: 'application/pdf',
+    responses: { 200: PdfSchema },
+    errors: [404],
   }),
 } as const;

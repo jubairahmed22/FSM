@@ -1,13 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Pencil } from 'lucide-react';
-import type { Quote } from '@fsm/contracts';
+import { Eye, Pencil } from 'lucide-react';
+import type { Customer, Quote, QuoteRevisionSummary } from '@fsm/contracts';
 import { checkQuoteAction } from '@fsm/domain';
 import { PageHeader } from '@fsm/design-system';
 import { formatMoney, secondaryButton } from '@/components/ui';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS, QuoteStatusBadge } from '../status';
+import { SharingActions } from './sharing-actions';
 import { VoidQuoteAction } from './void-action';
 
 export const metadata: Metadata = { title: 'Quote' };
@@ -16,9 +17,15 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
   const { quoteId } = await params;
   const me = await requireMe(`/app/quotes/${quoteId}`);
   const organization = await requireActiveOrganization(me);
-  const { body: q } = await apiGet<Quote>(`/quotes/${quoteId}`, organization.id);
-  if (!q) notFound();
   const permissions = organization.membership.permissions;
+  const [{ body: q }, revisions] = await Promise.all([
+    apiGet<Quote>(`/quotes/${quoteId}`, organization.id),
+    apiGet<{ data: QuoteRevisionSummary[] }>(`/quotes/${quoteId}/revisions`, organization.id),
+  ]);
+  if (!q) notFound();
+  const customer = permissions.includes('customer.read')
+    ? (await apiGet<Customer>(`/customers/${q.customer.id}`, organization.id)).body
+    : null;
   const canEdit = q.status === 'draft' && permissions.includes('quote.create');
   const canVoid = permissions.includes('quote.void') && checkQuoteAction(q.status, 'void').ok;
   const money = (amount: string, unitPrice = false) =>
@@ -45,17 +52,28 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
       <PageHeader
         title={`${q.number} · ${q.title}`}
         actions={
-          canEdit || canVoid ? (
-            <div className="flex flex-wrap gap-2">
-              {canEdit ? (
-                <Link href={`/app/quotes/${q.id}/edit`} className={secondaryButton}>
-                  <Pencil aria-hidden="true" className="size-4" />
-                  Edit
-                </Link>
-              ) : null}
-              {canVoid ? <VoidQuoteAction organizationId={organization.id} quote={q} /> : null}
-            </div>
-          ) : null
+          <div className="flex flex-wrap justify-end gap-2">
+            <SharingActions
+              organizationId={organization.id}
+              quote={q}
+              customerEmail={customer?.email ?? null}
+              canSend={permissions.includes('quote.send')}
+              canRevise={permissions.includes('quote.create')}
+            />
+            {q.status === 'draft' ? (
+              <Link href={`/app/quotes/${q.id}/preview`} className={secondaryButton}>
+                <Eye aria-hidden="true" className="size-4" />
+                Preview
+              </Link>
+            ) : null}
+            {canEdit ? (
+              <Link href={`/app/quotes/${q.id}/edit`} className={secondaryButton}>
+                <Pencil aria-hidden="true" className="size-4" />
+                Edit
+              </Link>
+            ) : null}
+            {canVoid ? <VoidQuoteAction organizationId={organization.id} quote={q} /> : null}
+          </div>
         }
       />
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -198,41 +216,117 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
             </section>
           ) : null}
         </div>
-        <dl className="grid content-start grid-cols-[7rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
-          <dt className="text-secondary">Customer</dt>
-          <dd>
-            <Link
-              href={`/app/customers/${q.customer.id}`}
-              className="font-medium text-brand underline"
+        <div className="grid content-start gap-6">
+          <dl className="grid content-start grid-cols-[7rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
+            <dt className="text-secondary">Customer</dt>
+            <dd>
+              <Link
+                href={`/app/customers/${q.customer.id}`}
+                className="font-medium text-brand underline"
+              >
+                {q.customer.name}
+              </Link>
+            </dd>
+            <dt className="text-secondary">Location</dt>
+            <dd>{q.serviceLocation.label}</dd>
+            {q.request ? (
+              <>
+                <dt className="text-secondary">Request</dt>
+                <dd>
+                  <Link href={`/app/requests/${q.request.id}`} className="text-brand underline">
+                    {q.request.number}
+                  </Link>
+                </dd>
+              </>
+            ) : null}
+            <dt className="text-secondary">Issue date</dt>
+            <dd>{date(q.issueDate)}</dd>
+            <dt className="text-secondary">Valid until</dt>
+            <dd>{date(q.expiryDate)}</dd>
+            <dt className="text-secondary">Currency</dt>
+            <dd>{q.currency}</dd>
+            <dt className="text-secondary">Created</dt>
+            <dd>
+              {fmt(q.createdAt)}
+              {q.createdBy ? ` by ${q.createdBy.name}` : ''}
+            </dd>
+            {q.issuedRevision > 0 ? (
+              <>
+                <dt className="text-secondary">Customer link</dt>
+                <dd data-testid="quote-link-state">
+                  {q.link
+                    ? `Active since ${fmt(q.link.createdAt)}`
+                    : 'Off — share a new link to let the customer answer'}
+                </dd>
+                <dt className="text-secondary">Viewed</dt>
+                <dd data-testid="quote-viewed">
+                  {q.firstViewedAt
+                    ? `First ${fmt(q.firstViewedAt)}${
+                        q.lastViewedAt && q.lastViewedAt !== q.firstViewedAt
+                          ? ` · last ${fmt(q.lastViewedAt)}`
+                          : ''
+                      }`
+                    : 'Not yet'}
+                </dd>
+              </>
+            ) : null}
+          </dl>
+          {q.responses.length > 0 ? (
+            <section
+              aria-labelledby="responses-heading"
+              className="rounded-lg border border-border bg-surface p-4"
             >
-              {q.customer.name}
-            </Link>
-          </dd>
-          <dt className="text-secondary">Location</dt>
-          <dd>{q.serviceLocation.label}</dd>
-          {q.request ? (
-            <>
-              <dt className="text-secondary">Request</dt>
-              <dd>
-                <Link href={`/app/requests/${q.request.id}`} className="text-brand underline">
-                  {q.request.number}
-                </Link>
-              </dd>
-            </>
+              <h2 id="responses-heading" className="mb-2 text-title-sm font-semibold">
+                Customer answers
+              </h2>
+              <ol className="grid gap-3 text-label" data-testid="quote-responses">
+                {q.responses.map((r) => (
+                  <li key={`${r.revision}-${r.at}`}>
+                    <p className="font-medium">
+                      {RESPONSE_LABELS[r.action]} revision {r.revision}
+                    </p>
+                    <p className="text-secondary">
+                      {r.signerName} · {fmt(r.at)}
+                    </p>
+                    {r.comment ? <p className="whitespace-pre-line">“{r.comment}”</p> : null}
+                  </li>
+                ))}
+              </ol>
+            </section>
           ) : null}
-          <dt className="text-secondary">Issue date</dt>
-          <dd>{date(q.issueDate)}</dd>
-          <dt className="text-secondary">Valid until</dt>
-          <dd>{date(q.expiryDate)}</dd>
-          <dt className="text-secondary">Currency</dt>
-          <dd>{q.currency}</dd>
-          <dt className="text-secondary">Created</dt>
-          <dd>
-            {fmt(q.createdAt)}
-            {q.createdBy ? ` by ${q.createdBy.name}` : ''}
-          </dd>
-        </dl>
+          {revisions.body && revisions.body.data.length > 0 ? (
+            <section
+              aria-labelledby="revisions-heading"
+              className="rounded-lg border border-border bg-surface p-4"
+            >
+              <h2 id="revisions-heading" className="mb-2 text-title-sm font-semibold">
+                Issued revisions
+              </h2>
+              <ul className="grid gap-2 text-label">
+                {revisions.body.data.map((r) => (
+                  <li key={r.revision} className="flex justify-between gap-2">
+                    <Link
+                      href={`/app/quotes/${q.id}/revisions/${r.revision}`}
+                      className="whitespace-nowrap text-brand underline"
+                    >
+                      Revision {r.revision}
+                    </Link>
+                    <span className="text-secondary">
+                      {fmt(r.issuedAt)} · <span className="tabular-nums">{money(r.total)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
       </div>
     </>
   );
 }
+
+const RESPONSE_LABELS: Record<Quote['responses'][number]['action'], string> = {
+  approved: 'Approved',
+  changes_requested: 'Asked for changes to',
+  declined: 'Declined',
+};

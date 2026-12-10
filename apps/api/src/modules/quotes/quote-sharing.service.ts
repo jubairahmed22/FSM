@@ -38,6 +38,7 @@ import { DATABASE } from '../../database/database.module.js';
 import { RateLimiter } from '../../rate-limit/rate-limiter.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
 import { buildQuoteSnapshot, presentQuoteDocument, type QuoteSnapshot } from './quote-document.js';
+import { renderQuotePdf } from './quote-pdf.js';
 import { presentResponse, QuotesService, revokeQuoteLinks } from './quotes.service.js';
 
 const notFound = () => new ApiError(404, 'quote_not_found', 'Quote not found.');
@@ -269,6 +270,72 @@ export class QuoteSharingService {
         );
       if (!row) throw new ApiError(404, 'revision_not_found', 'Revision not found.');
       return presentQuoteDocument(row.snapshot as QuoteSnapshot, this.storage);
+    });
+  }
+
+  // ---- PDF (QUO-003) -------------------------------------------------------------------------
+
+  private async pdf(snapshot: QuoteSnapshot): Promise<{ filename: string; body: Buffer }> {
+    const document = await presentQuoteDocument(snapshot, this.storage);
+    let logo: Buffer | null = null;
+    const key = snapshot.business.logoKey;
+    if (key) {
+      const head = await this.storage.head(key);
+      // PDFs embed PNG and JPEG; other logo formats are left out.
+      if (head && ['image/png', 'image/jpeg'].includes(head.contentType ?? '')) {
+        logo = Buffer.from(await this.storage.readPrefix(key, head.size));
+      }
+    }
+    const suffix = document.revision ? `-r${document.revision}` : '-preview';
+    return {
+      filename: `${document.number.replace(/[^\w-]/g, '')}${suffix}.pdf`,
+      body: await renderQuotePdf(document, logo),
+    };
+  }
+
+  previewPdf(tenant: TenantContext, id: string) {
+    return this.tx(tenant, async (tx) => {
+      const quote = await this.quotes.load(tx, tenant, id);
+      return this.pdf(await buildQuoteSnapshot(tx, tenant.organizationId, quote, null));
+    });
+  }
+
+  revisionPdf(tenant: TenantContext, id: string, revision: number) {
+    return this.tx(tenant, async (tx) => {
+      const [row] = await tx
+        .select({ snapshot: quoteRevisions.snapshot })
+        .from(quoteRevisions)
+        .where(
+          and(
+            eq(quoteRevisions.organizationId, tenant.organizationId),
+            eq(quoteRevisions.quoteId, id),
+            eq(quoteRevisions.revision, revision),
+          ),
+        );
+      if (!row) throw new ApiError(404, 'revision_not_found', 'Revision not found.');
+      return this.pdf(row.snapshot as QuoteSnapshot);
+    });
+  }
+
+  async publicPdf(token: string) {
+    const link = await this.resolveLink(token);
+    return withTenant(this.database.db, { organizationId: link.organizationId }, async (tx) => {
+      const [quote] = await tx
+        .select({ status: quotes.status, issuedRevision: quotes.issuedRevision })
+        .from(quotes)
+        .where(and(eq(quotes.organizationId, link.organizationId), eq(quotes.id, link.quoteId)));
+      if (!quote || quote.status === 'voided' || quote.issuedRevision === 0) throw linkNotFound();
+      const [row] = await tx
+        .select({ snapshot: quoteRevisions.snapshot })
+        .from(quoteRevisions)
+        .where(
+          and(
+            eq(quoteRevisions.organizationId, link.organizationId),
+            eq(quoteRevisions.quoteId, link.quoteId),
+            eq(quoteRevisions.revision, quote.issuedRevision),
+          ),
+        );
+      return this.pdf(row!.snapshot as QuoteSnapshot);
     });
   }
 

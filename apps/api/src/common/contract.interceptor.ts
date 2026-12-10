@@ -4,6 +4,7 @@ import {
   type ExecutionContext,
   Injectable,
   type NestInterceptor,
+  StreamableFile,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
@@ -61,6 +62,23 @@ export class ContractInterceptor implements NestInterceptor {
 
     const responseSchema =
       route.responses[successStatus(route) as keyof RouteContract['responses']];
+    if (route.produces === 'application/pdf') {
+      const res = ctx.switchToHttp().getResponse<Response>();
+      return next.handle().pipe(
+        map((result: { filename: string; body: Buffer }) => {
+          if (!Buffer.isBuffer(result.body)) {
+            throw new Error(`Response for ${route.operationId} is not a PDF buffer`);
+          }
+          res.setHeader('Cache-Control', 'no-store');
+          // StreamableFile makes Nest send raw bytes instead of serialising the Buffer as JSON.
+          return new StreamableFile(result.body, {
+            type: 'application/pdf',
+            disposition: `attachment; filename="${result.filename}"`,
+            length: result.body.length,
+          });
+        }),
+      );
+    }
     if (route.produces === 'text/csv') {
       const res = ctx.switchToHttp().getResponse<Response>();
       return next.handle().pipe(

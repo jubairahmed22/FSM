@@ -29,8 +29,8 @@ Maps every PRD v1.0 requirement to its epic, target sprint, migration and requir
 | CAT-003      | Unit/qty/price/tax/internal cost, decimal-safe      | EPIC-05       | S4     | 0010      | U I S   | C-11; default tax rate 0012; rounding rule pending D-1 | In progress |
 | QUO-001      | Quote linked to customer/location/request           | EPIC-06       | S5     | 0012      | I E     |                                                        | Done        |
 | QUO-002      | Line editing, server-authoritative totals           | EPIC-06       | S5     | 0012      | U I E   | Shared computeTotals (C-6, C-11)                       | Done        |
-| QUO-003      | Preview, PDF/email, secure link                     | EPIC-06       | S6     | 0013      | I E S   |                                                        | Planned     |
-| QUO-004      | Customer approve / request changes                  | EPIC-06       | S6     | 0013      | I E S   | C-1                                                    | Planned     |
+| QUO-003      | Preview, PDF/email, secure link                     | EPIC-06       | S6     | 0013      | I E S   |                                                        | Done        |
+| QUO-004      | Customer approve / request changes                  | EPIC-06       | S6     | 0013      | I E S   | C-1                                                    | Done        |
 | QUO-005      | Convert approved quote → job (idempotent)           | EPIC-06/07    | S7     | 0014      | I E R   |                                                        | Planned     |
 | JOB-001      | Create job from request/quote/direct                | EPIC-07       | S7     | 0011      | I E     |                                                        | Planned     |
 | JOB-002      | Job fields, internal instructions hidden externally | EPIC-07       | S7     | 0011      | I S     |                                                        | Planned     |

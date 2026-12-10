@@ -114,4 +114,19 @@ export class QuotesController {
   publicRespond(@Input('body') body: PublicQuoteResponseInput) {
     return this.sharing.publicRespond(body);
   }
+
+  @Contract(quoteRoutes.previewPdf)
+  previewPdf(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.sharing.previewPdf(t, p.quoteId);
+  }
+
+  @Contract(quoteRoutes.revisionPdf)
+  revisionPdf(@Tenant() t: TenantContext, @Input('params') p: Params & { revision: number }) {
+    return this.sharing.revisionPdf(t, p.quoteId, p.revision);
+  }
+
+  @Contract(quoteRoutes.publicPdf)
+  publicPdf(@Input('body') body: { token: string }) {
+    return this.sharing.publicPdf(body.token);
+  }
 }

@@ -341,4 +341,39 @@ describe('[QUO-003][QUO-004] sending quotes and customer responses', () => {
       .expect(404);
     await anonymous().post('/api/v1/public/quotes/view').send({ token: 'short' }).expect(422);
   });
+
+  it('renders preview, revision and customer PDFs', async () => {
+    const s = await draft();
+    const binary = (r: request.Test) =>
+      r.buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    const preview = await binary(s.owner.agent.get(s.at('/preview/pdf')).set(s.h)).expect(200);
+    expect(preview.headers['content-type']).toBe('application/pdf');
+    expect(preview.headers['content-disposition']).toMatch(/-preview\.pdf"$/);
+    expect((preview.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+
+    await s.owner.agent.get(s.at('/revisions/1/pdf')).set(s.h).expect(404);
+    const sent = await s.owner.agent
+      .post(s.at('/send'))
+      .set(s.h)
+      .send({ version: s.quote.version, email: null })
+      .expect(200);
+    const revision = await binary(s.owner.agent.get(s.at('/revisions/1/pdf')).set(s.h)).expect(200);
+    expect(revision.headers['content-disposition']).toMatch(/-r1\.pdf"$/);
+    expect(revision.headers['cache-control']).toContain('no-store');
+    expect((revision.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+
+    const token = tokenOf(sent.body.customerUrl);
+    const customer = await binary(
+      anonymous().post('/api/v1/public/quotes/pdf').send({ token }),
+    ).expect(200);
+    expect((customer.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+    await anonymous()
+      .post('/api/v1/public/quotes/pdf')
+      .send({ token: 'x'.repeat(43) })
+      .expect(404);
+  });
 });

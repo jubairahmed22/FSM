@@ -23,3 +23,25 @@ export async function invitationLinkFor(email: string): Promise<string> {
     await client.end();
   }
 }
+
+/** The customer quote link queued for `email` (QUO-003), as the fragment-bearing URL path. */
+export async function quoteLinkFor(email: string): Promise<string> {
+  const client = new pg.Client({
+    connectionString:
+      process.env.E2E_DATABASE_URL ?? 'postgres://fsm_migrator:fsm_migrator_dev@localhost:5432/fsm',
+  });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ url: string }>(
+      `select payload->>'viewUrl' as url from outbox_events
+       where event_type = 'quote.email_requested' and payload->>'to' = $1
+       order by id desc limit 1`,
+      [email],
+    );
+    if (!rows[0]) throw new Error(`no quote email queued for ${email}`);
+    const url = new URL(rows[0].url);
+    return `${url.pathname}${url.hash}`;
+  } finally {
+    await client.end();
+  }
+}

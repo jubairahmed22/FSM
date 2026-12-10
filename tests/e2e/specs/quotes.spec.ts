@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './a11y';
+import { quoteLinkFor } from './outbox';
 import { ORIGIN, signUpWithOrganization } from './session';
 
 async function api<T>(page: Page, organizationId: string, path: string, data: object) {
@@ -95,5 +96,123 @@ test.describe('[QUO-001][QUO-002][REQ-003] quotes', () => {
     await expect(page.getByText('No open quotes')).toBeVisible();
     await page.getByRole('link', { name: 'Voided' }).click();
     await expect(page.getByTestId('quote-row')).toContainText('Q-0001');
+  });
+});
+
+test.describe('[QUO-003][QUO-004] sending and customer approval', () => {
+  test('preview, send by email, customer asks for changes, revise, resend, customer approves', async ({
+    page,
+    browser,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Send Heating');
+    const org = user.organization.id;
+    const email = `quote-${Date.now()}@example.test`;
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Alex',
+      lastName: 'Approver',
+      email,
+    });
+    const location = await api<{ id: string }>(page, org, `/customers/${customer.id}/locations`, {
+      line1: '5 Pine St',
+      city: 'Springfield',
+      countryCode: 'US',
+    });
+    const quote = await api<{ id: string }>(page, org, '/quotes', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Heat pump install',
+      internalNotes: 'Margin is thin — do not discount',
+      lines: [
+        {
+          itemType: 'service',
+          name: 'Install',
+          quantity: '1',
+          unitPrice: '2000',
+          taxTreatment: 'taxable',
+        },
+      ],
+    });
+
+    await page.goto(`/app/quotes/${quote.id}`);
+    await page.getByRole('link', { name: 'Preview' }).click();
+    const doc = page.getByTestId('quote-document');
+    await expect(doc).toContainText('Preview — not yet sent');
+    await expect(doc).toContainText('Alex Approver');
+    await expect(doc).not.toContainText('Margin is thin');
+    await page.getByRole('link', { name: 'Back to Q-0001' }).click();
+
+    await page.getByRole('button', { name: 'Send quote' }).click();
+    let dialog = page.getByRole('dialog');
+    await expect(dialog.getByLabel('Email address')).toHaveValue(email);
+    await expectNoA11yViolations(page);
+    await dialog.getByRole('button', { name: 'Send quote' }).click();
+    dialog = page.getByRole('dialog', { name: 'Quote emailed' });
+    await expect(dialog.getByLabel('Customer link')).toHaveValue(/\/portal\/quote#/);
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByTestId('quote-status')).toContainText('Sent');
+    await expect(page.getByTestId('quote-link-state')).toContainText('Active');
+
+    const firstLink = await quoteLinkFor(email);
+    const customerContext = await browser.newContext();
+    const customerPage = await customerContext.newPage();
+    await customerPage.goto(firstLink);
+    await expect(customerPage.getByTestId('public-quote-status')).toContainText('Quote Q-0001');
+    const [pdf] = await Promise.all([
+      customerPage.waitForEvent('download'),
+      customerPage.getByRole('button', { name: 'Download PDF' }).click(),
+    ]);
+    expect(pdf.suggestedFilename()).toBe('Q-0001-r1.pdf');
+    await expect(customerPage.getByTestId('document-total')).toHaveText('$2,000.00');
+    await expect(customerPage.getByTestId('quote-document')).not.toContainText('Margin is thin');
+    await expectNoA11yViolations(customerPage);
+    await customerPage.getByLabel('Ask for changes').check();
+    await customerPage.getByLabel('Your full name').fill('Alex Approver');
+    await customerPage
+      .getByLabel('What should change?')
+      .fill('Please include removal of the old boiler');
+    await customerPage.getByRole('button', { name: 'Ask for changes' }).click();
+    await expect(customerPage.getByTestId('public-quote-status')).toContainText(
+      'You asked for changes',
+    );
+
+    await page.reload();
+    await expect(page.getByTestId('quote-status')).toContainText('Changes requested');
+    await expect(page.getByTestId('quote-responses')).toContainText('removal of the old boiler');
+    await expect(page.getByTestId('quote-viewed')).toContainText('First');
+    await page.getByRole('button', { name: 'Revise' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Revise quote' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Edit Q-0001');
+    await page.getByRole('button', { name: 'Add custom line' }).click();
+    await page.getByLabel('Line 2 name').fill('Remove old boiler');
+    await page.getByLabel('Line 2 unit price').fill('250');
+    await page.getByRole('button', { name: 'Save quote' }).click();
+    await expect(page.getByTestId('quote-total')).toHaveText('$2,250.00');
+
+    await page.getByRole('button', { name: 'Send quote' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Send quote' }).click();
+    await page
+      .getByRole('dialog', { name: 'Quote emailed' })
+      .getByRole('button', { name: 'Done' })
+      .click();
+    const secondLink = await quoteLinkFor(email);
+    expect(secondLink).not.toBe(firstLink);
+
+    await customerPage.goto('about:blank');
+    await customerPage.goto(firstLink);
+    await expect(customerPage.getByText('This link is not available')).toBeVisible();
+    await customerPage.goto('about:blank');
+    await customerPage.goto(secondLink);
+    await expect(customerPage.getByTestId('document-total')).toHaveText('$2,250.00');
+    await expect(customerPage.getByTestId('quote-document')).toContainText('Revision 2');
+    await customerPage.getByLabel('Your full name').fill('Alex Approver');
+    await customerPage.getByRole('button', { name: 'Approve quote' }).click();
+    await expect(customerPage.getByTestId('public-quote-status')).toContainText('Quote approved');
+    await customerContext.close();
+
+    await page.reload();
+    await expect(page.getByTestId('quote-status')).toContainText('Approved');
+    await page.getByRole('link', { name: 'Revision 1' }).click();
+    await expect(page.getByTestId('document-total')).toHaveText('$2,000.00');
   });
 });
