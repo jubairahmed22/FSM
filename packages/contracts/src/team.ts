@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineRoute } from './route.js';
+import { BusinessHoursSchema } from './settings.js';
 
 export const RoleSummarySchema = z
   .object({
@@ -18,8 +19,28 @@ export const MemberSchema = z
     role: z.object({ id: z.uuid(), name: z.string(), systemKey: z.string().nullable() }),
     status: z.enum(['active', 'deactivated']),
     joinedAt: z.iso.datetime({ offset: true }),
+    jobTitle: z.string(),
+    skills: z.array(z.string()),
+    /** Personal working week; null when the organization's business hours apply (TEAM-002). */
+    workingHours: BusinessHoursSchema.nullable(),
+    version: z.int(),
   })
   .meta({ id: 'Member' });
+
+const Skill = z.string().trim().min(1).max(40);
+
+/** TEAM-001/002. Skills are kept in the order given, without case-insensitive duplicates. */
+export const UpdateMemberProfileSchema = z
+  .object({
+    jobTitle: z.string().trim().max(80),
+    skills: z.array(Skill).max(30, 'Up to 30 skills'),
+    workingHours: BusinessHoursSchema.nullable(),
+  })
+  .partial()
+  .extend({ version: z.int().min(1) })
+  .meta({ id: 'UpdateMemberProfile' });
+
+export type UpdateMemberProfileInput = z.output<typeof UpdateMemberProfileSchema>;
 
 export const UpdateMemberSchema = z
   .object({
@@ -51,6 +72,17 @@ export const teamRoutes = {
     tags: ['Team'],
     access: { kind: 'organization', permission: 'users.manage' },
     request: { params: z.object({ membershipId: z.uuid() }), body: UpdateMemberSchema },
+    responses: { 200: MemberSchema },
+    errors: [404, 409],
+  }),
+  updateMemberProfile: defineRoute({
+    operationId: 'updateMemberProfile',
+    method: 'patch',
+    path: '/members/{membershipId}/profile',
+    summary: 'Edit a member’s job title, skills and working hours (TEAM-001/002); audited',
+    tags: ['Team'],
+    access: { kind: 'organization', permission: 'users.manage' },
+    request: { params: z.object({ membershipId: z.uuid() }), body: UpdateMemberProfileSchema },
     responses: { 200: MemberSchema },
     errors: [404, 409],
   }),

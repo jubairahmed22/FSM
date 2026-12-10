@@ -8,6 +8,7 @@ import {
   type Member,
   type RoleSummary,
   type UpdateMemberInput,
+  type UpdateMemberProfileInput,
 } from '@fsm/contracts';
 import { asc, rolePermissions, roles, withTenant, type DatabaseHandle } from '@fsm/database';
 import { Contract } from '../../common/contract.js';
@@ -42,6 +43,15 @@ export class TeamController {
     @Input('body') body: UpdateMemberInput,
   ): Promise<Member> {
     return this.members.update(tenant, params.membershipId, body);
+  }
+
+  @Contract(teamRoutes.updateMemberProfile)
+  updateMemberProfile(
+    @Tenant() tenant: TenantContext,
+    @Input('params') params: { membershipId: string },
+    @Input('body') body: UpdateMemberProfileInput,
+  ): Promise<Member> {
+    return this.members.updateProfile(tenant, params.membershipId, body);
   }
 
   @Contract(teamRoutes.listRoles)

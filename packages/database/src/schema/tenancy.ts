@@ -126,6 +126,20 @@ export const memberships = pgTable(
     status: text({ enum: ['active', 'deactivated'] })
       .notNull()
       .default('active'),
+    /** Employee profile (TEAM-001). */
+    jobTitle: text().notNull().default(''),
+    /** Free-form skill names, e.g. "Gas safe" (TEAM-001); used by advisory suggestions (P1). */
+    skills: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    /**
+     * Personal working week (TEAM-002), same shape as the organization's business hours, in
+     * the organization's time zone. Null means the organization's business hours apply.
+     */
+    workingHours: jsonb().$type<{ day: number; open: boolean; start: string; end: string }[]>(),
+    /** Optimistic concurrency for profile edits. */
+    version: integer().notNull().default(1),
     ...timestamps(),
   },
   (t) => [
@@ -139,6 +153,11 @@ export const memberships = pgTable(
       foreignColumns: [roles.organizationId, roles.id],
     }),
     check('memberships_status_check', sql`${t.status} in ('active', 'deactivated')`),
+    check(
+      'memberships_working_hours_check',
+      sql`${t.workingHours} is null or jsonb_array_length(${t.workingHours}) = 7`,
+    ),
+    check('memberships_skills_check', sql`cardinality(${t.skills}) <= 30`),
   ],
 );
 

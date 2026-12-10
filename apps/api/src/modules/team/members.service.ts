@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Member, UpdateMemberInput } from '@fsm/contracts';
+import type { Member, UpdateMemberInput, UpdateMemberProfileInput } from '@fsm/contracts';
 import {
   and,
   asc,
@@ -122,6 +122,82 @@ export class MembersService {
       return toMember(updated!);
     });
   }
+
+  /**
+   * Job title, skills and working hours (TEAM-001/002). Anyone with `users.manage` may edit any
+   * profile, their own included; every change is audited with before and after values.
+   */
+  updateProfile(
+    tenant: TenantContext,
+    membershipId: string,
+    input: UpdateMemberProfileInput,
+  ): Promise<Member> {
+    return withTenant(this.database.db, tenant, async (tx) => {
+      const [row] = await select(tx)
+        .where(eq(memberships.id, membershipId))
+        .for('update', { of: memberships });
+      if (!row) throw new ApiError(404, 'member_not_found', 'Team member not found.');
+      if (row.version !== input.version) {
+        throw new ApiError(
+          409,
+          'version_conflict',
+          'Someone else changed this profile. Reload and try again.',
+        );
+      }
+      const before = toMember(row);
+      const changes: Partial<typeof memberships.$inferInsert> = {};
+      const from: Record<string, unknown> = {};
+      const to: Record<string, unknown> = {};
+      if (input.jobTitle !== undefined && input.jobTitle !== before.jobTitle) {
+        changes.jobTitle = input.jobTitle;
+        from.jobTitle = before.jobTitle;
+        to.jobTitle = input.jobTitle;
+      }
+      if (input.skills !== undefined) {
+        const skills = uniqueSkills(input.skills);
+        if (skills.join('\n') !== before.skills.join('\n')) {
+          changes.skills = skills;
+          from.skills = before.skills;
+          to.skills = skills;
+        }
+      }
+      if (
+        input.workingHours !== undefined &&
+        JSON.stringify(input.workingHours) !== JSON.stringify(before.workingHours)
+      ) {
+        changes.workingHours = input.workingHours;
+        from.workingHours = before.workingHours;
+        to.workingHours = input.workingHours;
+      }
+      if (Object.keys(changes).length === 0) return before;
+      await tx
+        .update(memberships)
+        .set({ ...changes, version: sql`${memberships.version} + 1` })
+        .where(eq(memberships.id, membershipId));
+      await recordAuditEvent(tx, {
+        organizationId: tenant.organizationId,
+        actor: { type: 'user', userId: tenant.userId },
+        action: 'membership.profile_updated',
+        entityType: 'membership',
+        entityId: membershipId,
+        request: currentRequestContext(),
+        metadata: { userId: before.user.id, changed: Object.keys(to), from, to },
+      });
+      const [updated] = await select(tx).where(eq(memberships.id, membershipId));
+      return toMember(updated!);
+    });
+  }
+}
+
+/** First spelling wins; duplicates differing only in case are dropped. */
+function uniqueSkills(skills: readonly string[]) {
+  const seen = new Set<string>();
+  return skills.filter((s) => {
+    const key = s.toLocaleLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 async function assertHoldsRole(tx: Transaction, tenant: TenantContext, roleId: string) {
@@ -150,6 +226,10 @@ function select(tx: Transaction) {
       roleId: roles.id,
       roleName: roles.name,
       roleSystemKey: roles.systemKey,
+      jobTitle: memberships.jobTitle,
+      skills: memberships.skills,
+      workingHours: memberships.workingHours,
+      version: memberships.version,
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
@@ -167,6 +247,10 @@ function toMember(r: {
   roleId: string;
   roleName: string;
   roleSystemKey: string | null;
+  jobTitle: string;
+  skills: string[];
+  workingHours: { day: number; open: boolean; start: string; end: string }[] | null;
+  version: number;
 }): Member {
   return {
     id: r.id,
@@ -174,5 +258,9 @@ function toMember(r: {
     joinedAt: r.joinedAt.toISOString(),
     user: { id: r.userId, name: r.userName, email: r.userEmail },
     role: { id: r.roleId, name: r.roleName, systemKey: r.roleSystemKey },
+    jobTitle: r.jobTitle,
+    skills: r.skills,
+    workingHours: r.workingHours,
+    version: r.version,
   };
 }

@@ -134,6 +134,13 @@
       "when": 1796906675242,
       "tag": "0018_media_albums",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796928317167,
+      "tag": "0019_scheduling",
+      "breakpoints": true
     }
   ]
 }

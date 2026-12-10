@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  AssignInput,
   Assignee,
   CancelVisitInput,
   ConvertQuoteInput,
@@ -74,6 +75,7 @@ import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { likeEscape } from '../customers/customer-rules.js';
 import { createJobProject } from '../projects/project-rules.js';
+import { enforceAvailability } from '../scheduling/availability.js';
 import { catalogCosts, totalsOrThrow, validateServiceLocation } from '../quotes/quotes.service.js';
 
 const notFound = () => new ApiError(404, 'job_not_found', 'Job not found.');
@@ -794,6 +796,20 @@ export class JobsService {
     return { visit: locked!, job };
   }
 
+  private async activeAssignees(tx: Transaction, tenant: TenantContext, visitId: string) {
+    const rows = await tx
+      .select({ userId: visitAssignments.userId })
+      .from(visitAssignments)
+      .where(
+        and(
+          eq(visitAssignments.organizationId, tenant.organizationId),
+          eq(visitAssignments.visitId, visitId),
+          ne(visitAssignments.status, 'removed'),
+        ),
+      );
+    return rows.map((r) => r.userId);
+  }
+
   private async assertAssignable(
     tx: Transaction,
     tenant: TenantContext,
@@ -841,6 +857,20 @@ export class JobsService {
           createdByUserId: tenant.userId,
         })
         .returning({ id: jobVisits.id });
+      if (window) {
+        await enforceAvailability(tx, tenant, {
+          userIds: assigneeIds,
+          start: window.start,
+          end: window.end,
+          visitId: visit!.id,
+          override: input.override,
+          audit: {
+            entityType: 'job',
+            entityId: jobId,
+            metadata: { customerId: job.customer.id, number: job.number, visitId: visit!.id },
+          },
+        });
+      }
       if (assigneeIds.length > 0) {
         await tx.insert(visitAssignments).values(
           assigneeIds.map((userId) => ({
@@ -895,6 +925,24 @@ export class JobsService {
         }
         changes.startAt = window?.start ?? null;
         changes.endAt = window?.end ?? null;
+        const moved =
+          window !== null &&
+          (window.start.getTime() !== visit.startAt?.getTime() ||
+            window.end.getTime() !== visit.endAt?.getTime());
+        if (window && moved) {
+          await enforceAvailability(tx, tenant, {
+            userIds: await this.activeAssignees(tx, tenant, visitId),
+            start: window.start,
+            end: window.end,
+            visitId,
+            override: input.override,
+            audit: {
+              entityType: 'job',
+              entityId: job.id,
+              metadata: { customerId: job.customer.id, number: job.number, visitId },
+            },
+          });
+        }
         const status: VisitStatus = window ? 'scheduled' : 'unscheduled';
         if (status !== visit.status) {
           changes.status = status;
@@ -969,13 +1017,28 @@ export class JobsService {
     });
   }
 
-  assign(tenant: TenantContext, visitId: string, userId: string): Promise<Job> {
+  assign(tenant: TenantContext, visitId: string, input: AssignInput): Promise<Job> {
+    const { userId } = input;
     return this.tx(tenant, async (tx) => {
       const { visit, job } = await this.visitOf(tx, tenant, visitId);
       if (!isVisitAssignable(visit.status)) {
         throw new ApiError(409, 'visit_closed', `A ${visit.status} visit cannot be reassigned.`);
       }
       await this.assertAssignable(tx, tenant, userId, 'body.userId');
+      if (visit.startAt && visit.endAt && BOOKED_VISIT_STATUSES.includes(visit.status)) {
+        await enforceAvailability(tx, tenant, {
+          userIds: [userId],
+          start: visit.startAt,
+          end: visit.endAt,
+          visitId,
+          override: input.override,
+          audit: {
+            entityType: 'job',
+            entityId: job.id,
+            metadata: { customerId: job.customer.id, number: job.number, visitId },
+          },
+        });
+      }
       try {
         await tx.insert(visitAssignments).values({
           organizationId: tenant.organizationId,

@@ -9,6 +9,7 @@ import {
 import { TaxRateSchema } from './catalog.js';
 import { QuoteLineInputSchema, QuoteLineSchema, QuoteTotalsSchema } from './quotes.js';
 import { defineRoute } from './route.js';
+import { ConflictOverrideSchema } from './scheduling.js';
 
 const Instant = z.iso.datetime({ offset: true });
 const Ref = z.object({ id: z.uuid(), name: z.string() });
@@ -89,6 +90,8 @@ export const CreateVisitSchema = z
     timezone: VisitWindow.timezone.optional(),
     instructions: VisitWindow.instructions.default(''),
     assigneeIds: z.array(z.uuid()).max(20).default([]),
+    /** Books over conflicts deliberately (SCH-003); otherwise a conflict is a 409. */
+    override: ConflictOverrideSchema.optional(),
   })
   .meta({ id: 'CreateVisit' });
 
@@ -96,7 +99,7 @@ export const CreateVisitSchema = z
 export const UpdateVisitSchema = z
   .object(VisitWindow)
   .partial()
-  .extend({ version: z.int().min(1) })
+  .extend({ version: z.int().min(1), override: ConflictOverrideSchema.optional() })
   .meta({ id: 'UpdateVisit' });
 
 export const CancelVisitSchema = z
@@ -106,7 +109,11 @@ export const CancelVisitSchema = z
   })
   .meta({ id: 'CancelVisit' });
 
-export const AssignSchema = z.object({ userId: z.uuid() }).meta({ id: 'Assign' });
+export const AssignSchema = z
+  .object({ userId: z.uuid(), override: ConflictOverrideSchema.optional() })
+  .meta({ id: 'Assign' });
+
+export type AssignInput = z.output<typeof AssignSchema>;
 
 export const VisitSchema = z
   .object({
@@ -274,7 +281,8 @@ export const jobRoutes = {
     operationId: 'createVisit',
     method: 'post',
     path: '/jobs/{jobId}/visits',
-    summary: 'Add a visit, scheduled or not, optionally with technicians (JOB-003)',
+    summary:
+      'Add a visit, scheduled or not, optionally with technicians (JOB-003); conflicts are a 409 `schedule_conflict` unless overridden',
     tags: ['Jobs'],
     access: { kind: 'organization', permission: 'schedule.manage' },
     request: { params, body: CreateVisitSchema },
@@ -285,7 +293,8 @@ export const jobRoutes = {
     operationId: 'updateVisit',
     method: 'patch',
     path: '/visits/{visitId}',
-    summary: 'Schedule, reschedule or unschedule a visit, or change its instructions',
+    summary:
+      'Schedule, reschedule or unschedule a visit, or change its instructions; conflicts are a 409 `schedule_conflict` unless overridden',
     tags: ['Jobs'],
     access: { kind: 'organization', permission: 'schedule.manage' },
     request: { params: visitParams, body: UpdateVisitSchema },
@@ -307,7 +316,8 @@ export const jobRoutes = {
     operationId: 'assignTechnician',
     method: 'post',
     path: '/visits/{visitId}/assignments',
-    summary: 'Assign an active team member to a visit (JOB-003)',
+    summary:
+      'Assign an active team member to a visit (JOB-003); conflicts are a 409 `schedule_conflict` unless overridden',
     tags: ['Jobs'],
     access: { kind: 'organization', permission: 'job.assign' },
     request: { params: visitParams, body: AssignSchema },

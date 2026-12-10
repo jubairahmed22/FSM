@@ -5,6 +5,7 @@ import { requestFormRoutes } from './request-forms.js';
 import { quoteRoutes } from './quotes.js';
 import { jobRoutes } from './jobs.js';
 import { projectRoutes } from './projects.js';
+import { schedulingRoutes } from './scheduling.js';
 import { customerRoutes } from './customers.js';
 import { healthRoutes } from './health.js';
 import { invitationRoutes } from './invitations.js';
@@ -30,4 +31,5 @@ export const ROUTES: readonly RouteContract[] = [
   ...Object.values(quoteRoutes),
   ...Object.values(jobRoutes),
   ...Object.values(projectRoutes),
+  ...Object.values(schedulingRoutes),
 ];
