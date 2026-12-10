@@ -1,23 +1,15 @@
 import { z } from 'zod';
+import {
+  NOTIFICATION_CATEGORIES,
+  NOTIFICATION_STATUSES,
+  NOTIFICATION_SUPPRESS_REASONS,
+  NOTIFICATION_TEMPLATES,
+} from '@fsm/domain';
 import { defineRoute } from './route.js';
-
-// Mirrors @fsm/domain notifications; contracts stay free of the domain package.
-export const NOTIFICATION_TEMPLATE_VALUES = [
-  'invitation',
-  'quote',
-  'invoice',
-  'share',
-  'visit_staff',
-  'visit_customer',
-  'quote_response',
-  'test',
-] as const;
-export const NOTIFICATION_CATEGORY_VALUES = ['schedule', 'quote_responses'] as const;
-export const NOTIFICATION_STATUS_VALUES = ['queued', 'sent', 'failed', 'suppressed'] as const;
 
 export const NotificationPreferenceSchema = z
   .object({
-    category: z.enum(NOTIFICATION_CATEGORY_VALUES),
+    category: z.enum(NOTIFICATION_CATEGORIES),
     label: z.string(),
     description: z.string(),
     email: z.boolean(),
@@ -31,9 +23,9 @@ export const NotificationPreferencesSchema = z
 export const UpdateNotificationPreferencesSchema = z
   .object({
     preferences: z
-      .array(z.object({ category: z.enum(NOTIFICATION_CATEGORY_VALUES), email: z.boolean() }))
+      .array(z.object({ category: z.enum(NOTIFICATION_CATEGORIES), email: z.boolean() }))
       .min(1)
-      .max(NOTIFICATION_CATEGORY_VALUES.length),
+      .max(NOTIFICATION_CATEGORIES.length),
   })
   .meta({ id: 'UpdateNotificationPreferences' });
 
@@ -47,16 +39,16 @@ export const NotificationSettingsSchema = z
 export const NotificationMessageSchema = z
   .object({
     id: z.uuid(),
-    template: z.enum(NOTIFICATION_TEMPLATE_VALUES),
-    category: z.enum(NOTIFICATION_CATEGORY_VALUES).nullable(),
+    template: z.enum(NOTIFICATION_TEMPLATES),
+    category: z.enum(NOTIFICATION_CATEGORIES).nullable(),
     recipient: z.object({
       email: z.string().nullable(),
       userId: z.uuid().nullable(),
       customerId: z.uuid().nullable(),
       name: z.string().nullable(),
     }),
-    status: z.enum(NOTIFICATION_STATUS_VALUES),
-    suppressReason: z.enum(['opted_out', 'no_address', 'disabled_by_organization']).nullable(),
+    status: z.enum(NOTIFICATION_STATUSES),
+    suppressReason: z.enum(NOTIFICATION_SUPPRESS_REASONS).nullable(),
     attempts: z.int(),
     lastError: z.string().nullable(),
     sentAt: z.iso.datetime({ offset: true }).nullable(),
@@ -69,8 +61,8 @@ export const NotificationListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   /** The `nextCursor` of the previous page. */
   cursor: z.uuid().optional(),
-  status: z.enum(NOTIFICATION_STATUS_VALUES).optional(),
-  template: z.enum(NOTIFICATION_TEMPLATE_VALUES).optional(),
+  status: z.enum(NOTIFICATION_STATUSES).optional(),
+  template: z.enum(NOTIFICATION_TEMPLATES).optional(),
 });
 
 export type NotificationPreference = z.infer<typeof NotificationPreferenceSchema>;

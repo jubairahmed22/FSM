@@ -22,5 +22,6 @@ export * from './tasks.js';
 export * from './reports.js';
 export * from './sharing.js';
 export * from './notifications.js';
+export * from './insights.js';
 export * from './routes.js';
 export { buildOpenApiDocument } from './openapi.js';

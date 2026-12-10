@@ -1,0 +1,381 @@
+import { z } from 'zod';
+import {
+  INVOICE_DISPLAY_STATUSES,
+  JOB_PRIORITIES,
+  JOB_STATUSES,
+  QUOTE_STATUSES,
+  VISIT_STATUSES,
+} from '@fsm/domain';
+import { defineRoute } from './route.js';
+
+/**
+ * REP-001 / REP-002 (PRD 16.1, 16.3). Every figure is computed from stored records with the same
+ * filter as the report it drills down to, so a dashboard number, the report rows and the CSV
+ * export always agree. Dates are calendar days in the organization's timezone; a range covers
+ * `from` 00:00 to the end of `to`, local time.
+ */
+export const MAX_RANGE_DAYS = 366;
+
+const DAY_MS = 86_400_000;
+
+const rangeChecked = <T extends z.ZodObject>(schema: T) =>
+  schema.superRefine((value, ctx) => {
+    const { from, to } = value as { from?: string; to?: string };
+    if (Boolean(from) !== Boolean(to)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [from ? 'to' : 'from'],
+        message: 'Choose both a start and an end date, or neither',
+      });
+      return;
+    }
+    if (from && to) {
+      const days = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
+      if (days < 1) {
+        ctx.addIssue({ code: 'custom', path: ['to'], message: 'The end date is before the start' });
+      } else if (days > MAX_RANGE_DAYS) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['to'],
+          message: `Choose at most ${MAX_RANGE_DAYS} days`,
+        });
+      }
+    }
+  });
+
+const RangeFields = {
+  from: z.iso.date().optional().describe('First day, inclusive, in the organization timezone'),
+  to: z.iso.date().optional().describe('Last day, inclusive, in the organization timezone'),
+};
+
+export const DateRangeSchema = z
+  .object({ from: z.iso.date(), to: z.iso.date() })
+  .meta({ id: 'DateRange' });
+
+/** An amount in one currency. Currencies are never added together (PRD 16.1). */
+export const MoneyTotalSchema = z
+  .object({ currency: z.string().length(3), amount: z.string() })
+  .meta({ id: 'MoneyTotal' });
+
+const BucketSchema = z
+  .object({ count: z.int(), totals: z.array(MoneyTotalSchema) })
+  .meta({ id: 'DashboardBucket' });
+
+// ---- Dashboard (REP-001) ------------------------------------------------------------------------
+
+export const DashboardQuerySchema = rangeChecked(
+  z.object({
+    ...RangeFields,
+  }),
+).describe('Without dates, the current calendar month in the organization timezone');
+
+export const DashboardSchema = z
+  .object({
+    range: DateRangeSchema,
+    timezone: z.string(),
+    /** When the figures were read; "now" figures are as of this moment. */
+    asOf: z.iso.datetime({ offset: true }),
+    /** Needs job.read; null otherwise. */
+    work: z
+      .object({
+        /** Visits starting in the range, except cancelled ones. */
+        scheduledVisits: z.int(),
+        /** Now: open visits (unscheduled or booked) with nobody assigned. */
+        unassignedVisits: z.int(),
+        /** Now: jobs marked ready that wait for a visit. */
+        jobsToSchedule: z.int(),
+      })
+      .nullable(),
+    /** Needs request.read; null otherwise. */
+    requests: z
+      .object({
+        /** Now: requests that are new, contacted, qualified or quoted. */
+        open: z.int(),
+        /** Now: requests nobody has acted on yet. */
+        new: z.int(),
+      })
+      .nullable(),
+    /** Needs quote.read; null otherwise. */
+    quotes: z
+      .object({
+        /** Now: drafts, with their current totals. */
+        draft: BucketSchema,
+        /** Now: sent or changes requested, waiting for the customer. */
+        awaiting: BucketSchema,
+        /** Now: approved and not yet turned into a job. */
+        approved: BucketSchema,
+        /** Cohort: quotes first sent in the range. */
+        sent: z.int(),
+        /** Of `sent`, those approved since (including converted to a job). */
+        won: z.int(),
+        /** `won / sent`, or null when nothing was sent. */
+        approvalRate: z.number().nullable(),
+      })
+      .nullable(),
+    /** Needs invoice.read; null otherwise. */
+    invoices: z
+      .object({
+        /** Issued in the range and not voided; totals are invoice totals. */
+        issued: BucketSchema,
+        /** Now: issued and not fully paid; totals are balances due. */
+        outstanding: BucketSchema,
+        /** Now: outstanding and past the due date; totals are balances due. */
+        overdue: BucketSchema,
+      })
+      .nullable(),
+  })
+  .meta({ id: 'Dashboard' });
+
+// ---- Reports (REP-002) --------------------------------------------------------------------------
+
+export const REPORT_ROW_LIMIT = 500;
+export const REPORT_EXPORT_LIMIT = 10_000;
+
+const ReportFrame = {
+  /** The dates applied, or null for all dates. */
+  range: DateRangeSchema.nullable(),
+  timezone: z.string(),
+  /** Rows matching the filters; `rows` holds the first REPORT_ROW_LIMIT of them. */
+  total: z.int(),
+  truncated: z.boolean(),
+};
+
+export const VISIT_REPORT_STATUSES = [
+  'active',
+  'open',
+  'completed',
+  'cancelled',
+  'missed',
+  'all',
+] as const;
+
+export const VisitReportQuerySchema = rangeChecked(
+  z.object({
+    ...RangeFields,
+    status: z
+      .enum(VISIT_REPORT_STATUSES)
+      .default('active')
+      .describe(
+        '`active` is every visit except cancelled; `open` is unscheduled or booked but not finished',
+      ),
+    assignment: z
+      .enum(['any', 'unassigned'])
+      .default('any')
+      .describe('`unassigned` keeps visits with no active assignment'),
+  }),
+).describe('Dates filter on the visit start; unscheduled visits only appear without dates');
+
+export const VisitReportRowSchema = z
+  .object({
+    id: z.uuid(),
+    jobId: z.uuid(),
+    jobNumber: z.string(),
+    jobTitle: z.string(),
+    customerName: z.string(),
+    status: z.enum(VISIT_STATUSES),
+    startAt: z.iso.datetime({ offset: true }).nullable(),
+    endAt: z.iso.datetime({ offset: true }).nullable(),
+    assignees: z.array(z.string()),
+  })
+  .meta({ id: 'VisitReportRow' });
+
+export const VisitReportSchema = z
+  .object({ ...ReportFrame, rows: z.array(VisitReportRowSchema) })
+  .meta({ id: 'VisitReport' });
+
+export const JOB_REPORT_STATUSES = ['all', 'open', ...JOB_STATUSES] as const;
+
+export const JobReportQuerySchema = rangeChecked(
+  z.object({
+    ...RangeFields,
+    status: z
+      .enum(JOB_REPORT_STATUSES)
+      .default('all')
+      .describe('`open` is every status except completed and cancelled'),
+  }),
+).describe('Dates filter on when the job was created');
+
+export const JobReportRowSchema = z
+  .object({
+    id: z.uuid(),
+    number: z.string(),
+    title: z.string(),
+    customerName: z.string(),
+    status: z.enum(JOB_STATUSES),
+    priority: z.enum(JOB_PRIORITIES),
+    createdAt: z.iso.datetime({ offset: true }),
+    /** Visits that are not cancelled. */
+    visitCount: z.int(),
+  })
+  .meta({ id: 'JobReportRow' });
+
+export const JobReportSchema = z
+  .object({ ...ReportFrame, rows: z.array(JobReportRowSchema) })
+  .meta({ id: 'JobReport' });
+
+export const QUOTE_REPORT_STATUSES = ['all', 'open', 'awaiting', 'won', ...QUOTE_STATUSES] as const;
+
+export const QuoteReportQuerySchema = rangeChecked(
+  z.object({
+    ...RangeFields,
+    status: z
+      .enum(QUOTE_REPORT_STATUSES)
+      .default('all')
+      .describe(
+        '`open`: draft, sent, changes requested or approved; `awaiting`: sent or changes requested; `won`: approved or converted',
+      ),
+  }),
+).describe(
+  'Dates filter on when the quote was first sent; drafts never sent only appear without dates',
+);
+
+export const QuoteReportRowSchema = z
+  .object({
+    id: z.uuid(),
+    number: z.string(),
+    title: z.string(),
+    customerName: z.string(),
+    status: z.enum(QUOTE_STATUSES),
+    currency: z.string(),
+    total: z.string(),
+    firstSentAt: z.iso.datetime({ offset: true }).nullable(),
+    expiryDate: z.iso.date(),
+  })
+  .meta({ id: 'QuoteReportRow' });
+
+export const QuoteReportSchema = z
+  .object({
+    ...ReportFrame,
+    rows: z.array(QuoteReportRowSchema),
+    /** Over every matching row, not only those shown. */
+    totals: z.array(MoneyTotalSchema.extend({ count: z.int() })),
+  })
+  .meta({ id: 'QuoteReport' });
+
+export const INVOICE_REPORT_STATUSES = [
+  'all',
+  'billed',
+  'outstanding',
+  'overdue',
+  'paid',
+  'draft',
+  'void',
+] as const;
+
+export const InvoiceReportQuerySchema = rangeChecked(
+  z.object({
+    ...RangeFields,
+    status: z
+      .enum(INVOICE_REPORT_STATUSES)
+      .default('all')
+      .describe(
+        '`billed`: issued and not voided; `outstanding`: issued and not fully paid; `overdue`: outstanding and past due',
+      ),
+  }),
+).describe('Dates filter on the issue date; drafts only appear without dates');
+
+export const InvoiceReportRowSchema = z
+  .object({
+    id: z.uuid(),
+    number: z.string(),
+    title: z.string(),
+    customerName: z.string(),
+    status: z.enum(INVOICE_DISPLAY_STATUSES),
+    currency: z.string(),
+    total: z.string(),
+    paid: z.string(),
+    balance: z.string(),
+    issueDate: z.iso.date().nullable(),
+    dueDate: z.iso.date(),
+  })
+  .meta({ id: 'InvoiceReportRow' });
+
+export const InvoiceReportSchema = z
+  .object({
+    ...ReportFrame,
+    rows: z.array(InvoiceReportRowSchema),
+    /** Over every matching row, not only those shown. */
+    totals: z.array(
+      z.object({
+        currency: z.string(),
+        count: z.int(),
+        total: z.string(),
+        paid: z.string(),
+        balance: z.string(),
+      }),
+    ),
+  })
+  .meta({ id: 'InvoiceReport' });
+
+export type Dashboard = z.infer<typeof DashboardSchema>;
+export type DashboardQuery = z.output<typeof DashboardQuerySchema>;
+export type MoneyTotal = z.infer<typeof MoneyTotalSchema>;
+export type VisitReport = z.infer<typeof VisitReportSchema>;
+export type VisitReportQuery = z.output<typeof VisitReportQuerySchema>;
+export type JobReport = z.infer<typeof JobReportSchema>;
+export type JobReportQuery = z.output<typeof JobReportQuerySchema>;
+export type QuoteReport = z.infer<typeof QuoteReportSchema>;
+export type QuoteReportQuery = z.output<typeof QuoteReportQuerySchema>;
+export type InvoiceReport = z.infer<typeof InvoiceReportSchema>;
+export type InvoiceReportQuery = z.output<typeof InvoiceReportQuerySchema>;
+
+const view = { kind: 'organization', permission: 'reports.view' } as const;
+// Exports also need reports.view and read access to the records, checked in the handler.
+const exportAccess = { kind: 'organization', permission: 'data.export' } as const;
+
+const report = <Q extends z.ZodType, R extends z.ZodType>(
+  name: 'visits' | 'jobs' | 'quotes' | 'invoices',
+  label: string,
+  query: Q,
+  response: R,
+) => ({
+  list: defineRoute({
+    operationId: `${name}Report`,
+    method: 'get',
+    path: `/insights/${name}`,
+    summary: `Date-filtered ${label} report, first ${REPORT_ROW_LIMIT} rows (REP-002)`,
+    tags: ['Insights'],
+    access: view,
+    request: { query },
+    responses: { 200: response },
+  }),
+  export: defineRoute({
+    operationId: `export${name[0]!.toUpperCase()}${name.slice(1)}Report`,
+    method: 'get',
+    path: `/insights/${name}/export`,
+    summary: `CSV of the ${label} report with the same filters; audited (REP-002)`,
+    tags: ['Insights'],
+    access: exportAccess,
+    request: { query },
+    produces: 'text/csv',
+    responses: { 200: z.string() },
+    // 409 when more than REPORT_EXPORT_LIMIT rows match: narrow the dates instead.
+    errors: [409],
+  }),
+});
+
+const visitReport = report('visits', 'visit', VisitReportQuerySchema, VisitReportSchema);
+const jobReport = report('jobs', 'job', JobReportQuerySchema, JobReportSchema);
+const quoteReport = report('quotes', 'quote', QuoteReportQuerySchema, QuoteReportSchema);
+const invoiceReport = report('invoices', 'invoice', InvoiceReportQuerySchema, InvoiceReportSchema);
+
+export const insightRoutes = {
+  dashboard: defineRoute({
+    operationId: 'getDashboard',
+    method: 'get',
+    path: '/insights/dashboard',
+    summary: 'Operational figures for the Overview, each reconciled to a report (REP-001)',
+    tags: ['Insights'],
+    access: view,
+    request: { query: DashboardQuerySchema },
+    responses: { 200: DashboardSchema },
+  }),
+  visits: visitReport.list,
+  exportVisits: visitReport.export,
+  jobs: jobReport.list,
+  exportJobs: jobReport.export,
+  quotes: quoteReport.list,
+  exportQuotes: quoteReport.export,
+  invoices: invoiceReport.list,
+  exportInvoices: invoiceReport.export,
+} as const;
