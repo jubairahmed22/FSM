@@ -8,13 +8,14 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { id, organizationId, timestamps } from './columns.js';
+import { citext, id, organizationId, timestamps } from './columns.js';
 import { users } from './identity.js';
 import { customers, serviceLocations } from './crm.js';
 import { jobs, jobVisits } from './jobs.js';
@@ -228,3 +229,138 @@ export const mediaVariants = pgTable(
 export type WorkProject = typeof workProjects.$inferSelect;
 export type MediaAsset = typeof mediaAssets.$inferSelect;
 export type MediaVariant = typeof mediaVariants.$inferSelect;
+
+/** Media tags (VIS-012): an organization-wide vocabulary, matched case-insensitively. */
+export const mediaTags = pgTable(
+  'media_tags',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    name: citext().notNull(),
+    createdByUserId: uuid().references(() => users.id),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('media_tags_org_id_unique').on(t.organizationId, t.id),
+    unique('media_tags_org_name_unique').on(t.organizationId, t.name),
+    check('media_tags_name_check', sql`length(${t.name}) between 1 and 50`),
+  ],
+);
+
+/** Tags applied to media. Removing a tag deletes the row; the audit log keeps the history. */
+export const mediaAssetTags = pgTable(
+  'media_asset_tags',
+  {
+    organizationId: organizationId().references(() => organizations.id),
+    assetId: uuid().notNull(),
+    tagId: uuid().notNull(),
+    createdByUserId: uuid().references(() => users.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.assetId, t.tagId] }),
+    foreignKey({
+      name: 'media_asset_tags_asset_fk',
+      columns: [t.organizationId, t.assetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    foreignKey({
+      name: 'media_asset_tags_tag_fk',
+      columns: [t.organizationId, t.tagId],
+      foreignColumns: [mediaTags.organizationId, mediaTags.id],
+    }),
+    index('media_asset_tags_tag_idx').on(t.organizationId, t.tagId),
+  ],
+);
+
+/** Project labels (VIS-012): classify projects, e.g. "Warranty", "Insurance claim". */
+export const projectLabels = pgTable(
+  'project_labels',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    name: citext().notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('project_labels_org_id_unique').on(t.organizationId, t.id),
+    unique('project_labels_org_name_unique').on(t.organizationId, t.name),
+    check('project_labels_name_check', sql`length(${t.name}) between 1 and 50`),
+  ],
+);
+
+export const workProjectLabels = pgTable(
+  'work_project_labels',
+  {
+    organizationId: organizationId().references(() => organizations.id),
+    projectId: uuid().notNull(),
+    labelId: uuid().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.projectId, t.labelId] }),
+    foreignKey({
+      name: 'work_project_labels_project_fk',
+      columns: [t.organizationId, t.projectId],
+      foreignColumns: [workProjects.organizationId, workProjects.id],
+    }),
+    foreignKey({
+      name: 'work_project_labels_label_fk',
+      columns: [t.organizationId, t.labelId],
+      foreignColumns: [projectLabels.organizationId, projectLabels.id],
+    }),
+    index('work_project_labels_label_idx').on(t.organizationId, t.labelId),
+  ],
+);
+
+/**
+ * Project and media comments (VIS-018, C.5). A comment on a photo may be anchored to a point
+ * (0–1 of width and height). Comments are withdrawn, never deleted, so threads keep their
+ * history; the body of a withdrawn comment is cleared.
+ */
+export const projectComments = pgTable(
+  'project_comments',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    projectId: uuid().notNull(),
+    assetId: uuid(),
+    body: text().notNull(),
+    anchorX: numeric({ precision: 5, scale: 4 }),
+    anchorY: numeric({ precision: 5, scale: 4 }),
+    authorUserId: uuid().notNull(),
+    withdrawnAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'project_comments_project_fk',
+      columns: [t.organizationId, t.projectId],
+      foreignColumns: [workProjects.organizationId, workProjects.id],
+    }),
+    foreignKey({
+      name: 'project_comments_asset_fk',
+      columns: [t.organizationId, t.assetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    foreignKey({
+      name: 'project_comments_author_fk',
+      columns: [t.organizationId, t.authorUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    index('project_comments_project_idx').on(t.organizationId, t.projectId, t.id),
+    index('project_comments_asset_idx').on(t.organizationId, t.assetId, t.id),
+    check(
+      'project_comments_body_check',
+      sql`(${t.withdrawnAt} is null and length(${t.body}) between 1 and 5000) or (${t.withdrawnAt} is not null and ${t.body} = '')`,
+    ),
+    check(
+      'project_comments_anchor_check',
+      sql`(${t.anchorX} is null) = (${t.anchorY} is null)
+        and (${t.anchorX} is null or (${t.assetId} is not null and ${t.anchorX} between 0 and 1 and ${t.anchorY} between 0 and 1))`,
+    ),
+  ],
+);
+
+export type MediaTag = typeof mediaTags.$inferSelect;
+export type ProjectComment = typeof projectComments.$inferSelect;

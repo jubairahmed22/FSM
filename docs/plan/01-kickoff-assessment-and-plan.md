@@ -4,7 +4,7 @@
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Source of truth | [`docs/prd/fsm-prd-v1.1.md`](../prd/fsm-prd-v1.1.md) (PRD v1.1, original `.docx` alongside; supersedes v1.0 from Sprint 8, see §12) |
 | Responds to     | PRD Appendix A.4 kickoff prompt: planning deliverables **before** broad feature coding                                              |
-| Status          | **Sprints 1–8 delivered** — see §7.1–§7.8 for what shipped and deviations; §12 adopts PRD v1.1 Appendix C                           |
+| Status          | **Sprints 1–8 and 9A delivered** — see §7.1–§7.9 for what shipped and deviations; §12 adopts PRD v1.1 Appendix C                    |
 | Companion docs  | [Requirements traceability](02-requirements-traceability.md) · [ADR-0001](../adr/0001-modular-monolith-and-api-boundary.md)         |
 
 Labels used below: **[ASSUMPTION]** = reversible default taken so work can proceed; **[DECISION NEEDED]** = owner input required; **[VERIFIED]** = checked in this environment on 2026-12-09.
@@ -403,6 +403,19 @@ Automated tests: 494 unit/integration (domain 62, contracts 9, database 35, work
 | VIS-034 | Archive hides an asset and keeps the original and its row; only `media.delete` (Owner/Admin) can archive. Retention policies and legal hold are P1.                                                                                                                                                                                                                                                                                                  |
 | C.9     | Six new permissions, seeded into role templates and added to existing organizations by migration. Technicians see only the projects of jobs they are assigned to and edit only their own uploads.                                                                                                                                                                                                                                                    |
 | UX      | Projects directory, project detail (photos, videos and files; activity; details), and an accessible viewer: arrow-key navigation, caption as text alternative, device and server metadata kept apart, checksum shown. The job page links to its project.                                                                                                                                                                                             |
+
+### 7.9 Sprint 9 delivery record — organizing and discussing media (E-VIS-03)
+
+Delivered in slices. **9A** added migration `0016_media_tags_comments`, tags, labels, comments and search.
+
+Automated tests after 9A: 514 unit/integration (domain 62, contracts 9, database 35, worker 11, API 397) and 33 Playwright E2E.
+
+| Area    | Outcome and deviations                                                                                                                                                                                                                                                                      |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VIS-012 | Media tags form one organization vocabulary, matched without regard to case; anyone who may edit an asset may tag it, and every change is audited with tag names. Project labels are set as a whole by `project.manage` and filter the directory. Folders and saved filters are P1.         |
+| VIS-018 | Comments on a project or on one photo, optionally pinned to a point (stored as fractions of width and height, so derivatives agree). Withdrawing clears the text but keeps the comment's place; the application role cannot delete comments. Mentions and notifications are P1 (C-12).      |
+| VIS-033 | Library search: each word must prefix-match the caption or file name (GIN full-text index) or start a tag name. Tag filter alongside type and category. OCR search is P1.                                                                                                                   |
+| UX      | Viewer gains tag chips, a comment thread and "Mark a point on the photo"; tiles show comment counts; the project page has a discussion thread and labels; the directory shows labels and filters by them. Pinning a point needs a pointer; comments without a point work from the keyboard. |
 
 From Sprint 8 the order follows §12.5, which folds the PRD v1.1 visual-documentation foundation into PRD §18.1. Every requirement is mapped in the [traceability matrix](02-requirements-traceability.md).
 

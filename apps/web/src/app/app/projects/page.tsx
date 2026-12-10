@@ -1,14 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Camera, Images, Plus, ShieldAlert } from 'lucide-react';
-import type { ProjectSummary } from '@fsm/contracts';
+import type { MediaTagSummary, ProjectSummary } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { primaryButton, secondaryButton, textLink } from '@/components/ui';
 
 export const metadata: Metadata = { title: 'Projects' };
 
-type Search = { q?: string; state?: string; cursor?: string; customerId?: string };
+type Search = { q?: string; state?: string; cursor?: string; customerId?: string; label?: string };
 
 const STATES = [
   ['active', 'Active'],
@@ -18,7 +18,7 @@ const STATES = [
 
 function href(search: Search, extra: Partial<Search>) {
   const params = new URLSearchParams();
-  for (const key of ['q', 'state', 'cursor', 'customerId'] as const) {
+  for (const key of ['q', 'state', 'cursor', 'customerId', 'label'] as const) {
     const value = key in extra ? extra[key] : search[key];
     if (value) params.set(key, value);
   }
@@ -48,13 +48,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const search = await searchParams;
   const state = search.state ?? 'active';
   const query = new URLSearchParams({ limit: '24', state });
-  for (const key of ['q', 'cursor', 'customerId'] as const) {
+  for (const key of ['q', 'cursor', 'customerId', 'label'] as const) {
     if (search[key]) query.set(key, search[key]!);
   }
-  const list = await apiGet<{ data: ProjectSummary[]; nextCursor: string | null }>(
-    `/projects?${query}`,
-    organization.id,
-  );
+  const [list, labels] = await Promise.all([
+    apiGet<{ data: ProjectSummary[]; nextCursor: string | null }>(
+      `/projects?${query}`,
+      organization.id,
+    ),
+    apiGet<{ data: MediaTagSummary[] }>('/project-labels', organization.id),
+  ]);
   const date = new Intl.DateTimeFormat(organization.locale, {
     dateStyle: 'medium',
     timeZone: organization.timezone,
@@ -113,10 +116,27 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             className="h-10 rounded-md border border-border-strong bg-surface px-3 text-body font-normal"
           />
         </label>
+        {labels.body && (labels.body.data.length > 0 || search.label) ? (
+          <label className="flex flex-col gap-1 text-label font-medium">
+            Label
+            <select
+              name="label"
+              defaultValue={search.label ?? ''}
+              className="h-10 rounded-md border border-border-strong bg-surface px-2 text-body font-normal"
+            >
+              <option value="">Any</option>
+              {labels.body.data.map((l) => (
+                <option key={l.id} value={l.name}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <button type="submit" className={secondaryButton}>
           Search
         </button>
-        {search.q || search.customerId ? (
+        {search.q || search.customerId || search.label ? (
           <Link
             href={href({ state: search.state }, {})}
             className={`h-10 content-center ${textLink}`}
@@ -162,6 +182,18 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                     {p.lastMediaAt ? ` · last added ${date.format(new Date(p.lastMediaAt))}` : ''}
                     {p.archivedAt ? ' · archived' : ''}
                   </span>
+                  {p.labels.length > 0 ? (
+                    <span className="flex flex-wrap gap-1">
+                      {p.labels.map((l) => (
+                        <span
+                          key={l}
+                          className="rounded-full border border-border bg-surface-muted px-2 py-0.5 text-caption"
+                        >
+                          {l}
+                        </span>
+                      ))}
+                    </span>
+                  ) : null}
                 </div>
               </Link>
             </li>

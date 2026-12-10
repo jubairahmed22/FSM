@@ -1,6 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   ArchiveMediaInput,
+  Comment,
+  CommentListQuery,
+  CreateCommentInput,
+  MediaTagSummary,
+  TagMediaInput,
   CreateProjectInput,
   CreateUploadInput,
   Media,
@@ -38,7 +43,11 @@ import {
   jobVisits,
   lt,
   mediaAssets,
+  mediaAssetTags,
+  mediaTags,
   mediaVariants,
+  projectComments,
+  projectLabels,
   ne,
   or,
   organizations,
@@ -48,9 +57,11 @@ import {
   users,
   newId,
   withTenant,
+  workProjectLabels,
   workProjects,
   type DatabaseHandle,
   type MediaAsset,
+  type ProjectComment,
   type SQL,
   type Transaction,
 } from '@fsm/database';
@@ -71,6 +82,7 @@ const conflict = (what: string) =>
   );
 const archived = () =>
   new ApiError(409, 'project_archived', 'This project is archived. Restore it first.');
+const commentNotFound = () => new ApiError(404, 'comment_not_found', 'Comment not found.');
 const invalid = (path: string, code: string, message: string) =>
   new RequestValidationError([{ path, code, message }]);
 
@@ -97,7 +109,19 @@ type ProjectRow = {
   mediaCount: number;
   lastMediaAt: string | null;
   coverKey: string | null;
+  labels: string[];
 };
+
+/** Names without case-insensitive repeats, keeping the first spelling. */
+function firstSpellings(names: string[]) {
+  const seen = new Set<string>();
+  return names.filter((n) => !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()));
+}
+
+/** Words for prefix search: letters and digits only, at most five. */
+function searchWords(q: string) {
+  return (q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 5);
+}
 
 /**
  * Work Projects and their media (PRD v1.1 Appendix C, E-VIS-01). Bytes never pass through the
@@ -120,7 +144,7 @@ export class ProjectsService {
     tx: Transaction,
     tenant: TenantContext,
     action: string,
-    entity: { type: 'project' | 'media'; id: string },
+    entity: { type: 'project' | 'media' | 'comment'; id: string },
     metadata: Record<string, unknown>,
   ) {
     return recordAuditEvent(tx, {
@@ -169,6 +193,11 @@ export class ProjectsService {
             and m.project_id = "work_projects"."id"
             and m.status = 'ready' and m.archived_at is null
           order by m.id desc limit 1)`,
+        labels: sql<string[]>`(select coalesce(json_agg(l.name::text order by l.name), '[]'::json)
+          from work_project_labels wl join project_labels l
+            on l.organization_id = wl.organization_id and l.id = wl.label_id
+          where wl.organization_id = "work_projects"."organization_id"
+            and wl.project_id = "work_projects"."id")`,
       })
       .from(workProjects)
       .innerJoin(customers, eq(customers.id, workProjects.customerId))
@@ -203,6 +232,7 @@ export class ProjectsService {
             }
           : null,
       mediaCount: row.mediaCount,
+      labels: row.labels,
       coverUrl: row.coverKey
         ? await this.storage.presignDownload(row.coverKey, VIEW_URL_SECONDS)
         : null,
@@ -224,6 +254,12 @@ export class ProjectsService {
       if (query.state === 'archived') conditions.push(isNotNull(workProjects.archivedAt));
       if (query.customerId) conditions.push(eq(workProjects.customerId, query.customerId));
       if (query.jobId) conditions.push(eq(workProjects.jobId, query.jobId));
+      if (query.label) {
+        conditions.push(sql`exists (select 1 from work_project_labels wl join project_labels l
+          on l.organization_id = wl.organization_id and l.id = wl.label_id
+          where wl.organization_id = "work_projects"."organization_id"
+            and wl.project_id = "work_projects"."id" and l.name = ${query.label}::citext)`);
+      }
       if (query.q) {
         const pattern = `%${likeEscape(query.q)}%`;
         conditions.push(
@@ -384,7 +420,7 @@ export class ProjectsService {
       const before = await this.project(tx, tenant, id, true);
       if (before.version !== input.version) throw conflict('project');
       if (before.archivedAt) throw archived();
-      const { version, ...changes } = input;
+      const { version, labels, ...changes } = input;
       if (changes.serviceLocationId) {
         await this.checkLocation(tx, tenant, {
           customerId: before.customerId,
@@ -394,6 +430,7 @@ export class ProjectsService {
       const changed = Object.keys(changes).filter(
         (k) => changes[k as keyof typeof changes] !== before[k as keyof typeof before],
       );
+      if (labels && (await this.setLabels(tx, tenant, id, labels))) changed.push('labels');
       if (changed.length > 0) {
         await tx
           .update(workProjects)
@@ -406,10 +443,75 @@ export class ProjectsService {
           tenant,
           'project.updated',
           { type: 'project', id },
-          { projectId: id, changed },
+          { projectId: id, changed, ...(labels && changed.includes('labels') ? { labels } : {}) },
         );
       }
       return this.loadProject(tx, tenant, id);
+    });
+  }
+
+  /** Replaces a project's labels, creating unknown ones. True when the set changed. */
+  private async setLabels(tx: Transaction, tenant: TenantContext, id: string, names: string[]) {
+    const org = tenant.organizationId;
+    const wanted = firstSpellings(names);
+    if (wanted.length > 0) {
+      await tx
+        .insert(projectLabels)
+        .values(wanted.map((name) => ({ organizationId: org, name })))
+        .onConflictDoNothing();
+    }
+    const ids =
+      wanted.length === 0
+        ? []
+        : (
+            await tx
+              .select({ id: projectLabels.id })
+              .from(projectLabels)
+              .where(
+                and(eq(projectLabels.organizationId, org), inArray(projectLabels.name, wanted)),
+              )
+          ).map((r) => r.id);
+    const current = (
+      await tx
+        .select({ id: workProjectLabels.labelId })
+        .from(workProjectLabels)
+        .where(and(eq(workProjectLabels.organizationId, org), eq(workProjectLabels.projectId, id)))
+    ).map((r) => r.id);
+    const add = ids.filter((l) => !current.includes(l));
+    const remove = current.filter((l) => !ids.includes(l));
+    if (remove.length > 0) {
+      await tx
+        .delete(workProjectLabels)
+        .where(
+          and(
+            eq(workProjectLabels.organizationId, org),
+            eq(workProjectLabels.projectId, id),
+            inArray(workProjectLabels.labelId, remove),
+          ),
+        );
+    }
+    if (add.length > 0) {
+      await tx
+        .insert(workProjectLabels)
+        .values(add.map((labelId) => ({ organizationId: org, projectId: id, labelId })));
+    }
+    return add.length + remove.length > 0;
+  }
+
+  labels(tenant: TenantContext): Promise<{ data: MediaTagSummary[] }> {
+    return this.tx(tenant, async (tx) => {
+      const rows = await tx
+        .select({
+          id: projectLabels.id,
+          name: projectLabels.name,
+          count: sql<number>`(select count(*)::int from work_project_labels wl
+            where wl.organization_id = "project_labels"."organization_id"
+              and wl.label_id = "project_labels"."id")`,
+        })
+        .from(projectLabels)
+        .where(eq(projectLabels.organizationId, tenant.organizationId))
+        .orderBy(asc(projectLabels.name));
+      return { data: rows.filter((r) => r.count > 0) };
     });
   }
 
@@ -518,6 +620,29 @@ export class ProjectsService {
             .select({ id: jobs.id, number: jobs.number })
             .from(jobs)
             .where(and(eq(jobs.organizationId, org), inArray(jobs.id, jobIds)));
+    const tagRows = await tx
+      .select({ assetId: mediaAssetTags.assetId, id: mediaTags.id, name: mediaTags.name })
+      .from(mediaAssetTags)
+      .innerJoin(
+        mediaTags,
+        and(
+          eq(mediaTags.organizationId, mediaAssetTags.organizationId),
+          eq(mediaTags.id, mediaAssetTags.tagId),
+        ),
+      )
+      .where(and(eq(mediaAssetTags.organizationId, org), inArray(mediaAssetTags.assetId, ids)))
+      .orderBy(asc(mediaTags.name));
+    const commentCounts = await tx
+      .select({ assetId: projectComments.assetId, n: sql<number>`count(*)::int` })
+      .from(projectComments)
+      .where(
+        and(
+          eq(projectComments.organizationId, org),
+          inArray(projectComments.assetId, ids),
+          isNull(projectComments.withdrawnAt),
+        ),
+      )
+      .groupBy(projectComments.assetId);
     const sign = (key: string | undefined) =>
       key ? this.storage.presignDownload(key, VIEW_URL_SECONDS) : Promise.resolve(null);
     return Promise.all(
@@ -566,6 +691,8 @@ export class ProjectsService {
             preview: await sign(variant('preview')),
             original: stored ? await sign(a.objectKey) : null,
           },
+          tags: tagRows.filter((t) => t.assetId === a.id).map((t) => ({ id: t.id, name: t.name })),
+          commentCount: commentCounts.find((c) => c.assetId === a.id)?.n ?? 0,
           canEdit: this.canEdit(tenant, a),
           version: a.version,
         };
@@ -609,6 +736,25 @@ export class ProjectsService {
       if (query.kind) conditions.push(eq(mediaAssets.kind, query.kind));
       if (query.category) conditions.push(eq(mediaAssets.category, query.category));
       if (query.visitId) conditions.push(eq(mediaAssets.visitId, query.visitId));
+      if (query.tagId) {
+        conditions.push(sql`exists (select 1 from media_asset_tags t
+          where t.organization_id = "media_assets"."organization_id"
+            and t.asset_id = "media_assets"."id" and t.tag_id = ${query.tagId})`);
+      }
+      for (const word of searchWords(query.q ?? '')) {
+        // VIS-033: every word must prefix-match the caption or file name, or start a tag.
+        conditions.push(
+          or(
+            sql`to_tsvector('simple', ${mediaAssets.caption} || ' ' || ${mediaAssets.originalFilename})
+              @@ to_tsquery('simple', ${`${word}:*`})`,
+            sql`${mediaAssets.originalFilename} ilike ${`%${likeEscape(word)}%`}`,
+            sql`exists (select 1 from media_asset_tags t join media_tags g
+              on g.organization_id = t.organization_id and g.id = t.tag_id
+              where t.organization_id = "media_assets"."organization_id"
+                and t.asset_id = "media_assets"."id" and g.name ilike ${`${likeEscape(word)}%`})`,
+          ),
+        );
+      }
       if (query.cursor) {
         if (!/^[0-9a-f-]{36}$/.test(query.cursor)) {
           throw invalid('query.cursor', 'invalid_cursor', 'Invalid cursor');
@@ -933,6 +1079,258 @@ export class ProjectsService {
         );
       }
       return this.one(tx, tenant, id);
+    });
+  }
+
+  // ---- Tags (VIS-012) ---------------------------------------------------------------------------
+
+  tags(tenant: TenantContext): Promise<{ data: MediaTagSummary[] }> {
+    return this.tx(tenant, async (tx) => {
+      const rows = await tx
+        .select({
+          id: mediaTags.id,
+          name: mediaTags.name,
+          count: sql<number>`(select count(*)::int from media_asset_tags t
+            join media_assets m on m.organization_id = t.organization_id and m.id = t.asset_id
+            where t.organization_id = "media_tags"."organization_id" and t.tag_id = "media_tags"."id"
+              and m.archived_at is null and m.status in ('processing', 'ready'))`,
+        })
+        .from(mediaTags)
+        .where(eq(mediaTags.organizationId, tenant.organizationId))
+        .orderBy(asc(mediaTags.name));
+      return { data: rows.filter((r) => r.count > 0) };
+    });
+  }
+
+  tagMedia(tenant: TenantContext, id: string, input: TagMediaInput): Promise<Media> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const asset = await this.asset(tx, tenant, id, true);
+      if (!this.canEdit(tenant, asset)) {
+        throw new ApiError(403, 'forbidden', 'You can only tag your own uploads.');
+      }
+      if (asset.archivedAt) {
+        throw new ApiError(409, 'media_archived', 'This photo is archived.');
+      }
+      const add = firstSpellings(input.add);
+      if (add.length > 0) {
+        await tx
+          .insert(mediaTags)
+          .values(
+            add.map((name) => ({ organizationId: org, name, createdByUserId: tenant.userId })),
+          )
+          .onConflictDoNothing();
+      }
+      const addIds =
+        add.length === 0
+          ? []
+          : await tx
+              .select({ id: mediaTags.id, name: mediaTags.name })
+              .from(mediaTags)
+              .where(and(eq(mediaTags.organizationId, org), inArray(mediaTags.name, add)));
+      const remove = input.remove.filter((r) => !addIds.some((a) => a.id === r));
+      const removed =
+        remove.length === 0
+          ? []
+          : await tx
+              .delete(mediaAssetTags)
+              .where(
+                and(
+                  eq(mediaAssetTags.organizationId, org),
+                  eq(mediaAssetTags.assetId, id),
+                  inArray(mediaAssetTags.tagId, remove),
+                ),
+              )
+              .returning({ tagId: mediaAssetTags.tagId });
+      const added =
+        addIds.length === 0
+          ? []
+          : await tx
+              .insert(mediaAssetTags)
+              .values(
+                addIds.map((t) => ({
+                  organizationId: org,
+                  assetId: id,
+                  tagId: t.id,
+                  createdByUserId: tenant.userId,
+                })),
+              )
+              .onConflictDoNothing()
+              .returning({ tagId: mediaAssetTags.tagId });
+      if (added.length + removed.length > 0) {
+        const names = async (tagIds: string[]) =>
+          tagIds.length === 0
+            ? []
+            : (
+                await tx
+                  .select({ name: mediaTags.name })
+                  .from(mediaTags)
+                  .where(and(eq(mediaTags.organizationId, org), inArray(mediaTags.id, tagIds)))
+              ).map((r) => r.name);
+        await this.audit(
+          tx,
+          tenant,
+          'media.tagged',
+          { type: 'media', id },
+          {
+            projectId: asset.projectId,
+            fileName: asset.originalFilename,
+            added: await names(added.map((a) => a.tagId)),
+            removed: await names(removed.map((r) => r.tagId)),
+          },
+        );
+      }
+      return this.one(tx, tenant, id);
+    });
+  }
+
+  // ---- Comments (VIS-018) -----------------------------------------------------------------------
+
+  private async presentComments(
+    tx: Transaction,
+    tenant: TenantContext,
+    rows: ProjectComment[],
+  ): Promise<Comment[]> {
+    const authorIds = [...new Set(rows.map((r) => r.authorUserId))];
+    const people =
+      authorIds.length === 0
+        ? []
+        : await tx
+            .select({ id: users.id, name: users.name })
+            .from(users)
+            .where(inArray(users.id, authorIds));
+    return rows.map((c) => ({
+      id: c.id,
+      projectId: c.projectId,
+      mediaId: c.assetId,
+      body: c.body,
+      anchor:
+        c.anchorX !== null && c.anchorY !== null
+          ? { x: Number(c.anchorX), y: Number(c.anchorY) }
+          : null,
+      author: { id: c.authorUserId, name: people.find((p) => p.id === c.authorUserId)?.name ?? '' },
+      createdAt: c.createdAt.toISOString(),
+      withdrawnAt: c.withdrawnAt?.toISOString() ?? null,
+      canWithdraw:
+        !c.withdrawnAt &&
+        (c.authorUserId === tenant.userId || tenant.permissions.has('media.manage')),
+    }));
+  }
+
+  comments(
+    tenant: TenantContext,
+    projectId: string,
+    query: CommentListQuery,
+  ): Promise<{ data: Comment[] }> {
+    return this.tx(tenant, async (tx) => {
+      await this.project(tx, tenant, projectId);
+      const rows = await tx
+        .select()
+        .from(projectComments)
+        .where(
+          and(
+            eq(projectComments.organizationId, tenant.organizationId),
+            eq(projectComments.projectId, projectId),
+            query.mediaId ? eq(projectComments.assetId, query.mediaId) : undefined,
+          ),
+        )
+        .orderBy(asc(projectComments.id))
+        .limit(500);
+      return { data: await this.presentComments(tx, tenant, rows) };
+    });
+  }
+
+  comment(tenant: TenantContext, projectId: string, input: CreateCommentInput): Promise<Comment> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const project = await this.project(tx, tenant, projectId);
+      if (project.archivedAt) throw archived();
+      let fileName: string | undefined;
+      if (input.mediaId) {
+        const [asset] = await tx
+          .select({ name: mediaAssets.originalFilename, status: mediaAssets.status })
+          .from(mediaAssets)
+          .where(
+            and(
+              eq(mediaAssets.organizationId, org),
+              eq(mediaAssets.id, input.mediaId),
+              eq(mediaAssets.projectId, projectId),
+            ),
+          );
+        if (!asset || asset.status === 'uploading') {
+          throw invalid('body.mediaId', 'invalid_media', 'Choose a photo or file in this project');
+        }
+        fileName = asset.name;
+      } else if (input.anchor) {
+        throw invalid(
+          'body.anchor',
+          'anchor_without_media',
+          'Only a photo comment can mark a point',
+        );
+      }
+      const [row] = await tx
+        .insert(projectComments)
+        .values({
+          organizationId: org,
+          projectId,
+          assetId: input.mediaId,
+          body: input.body,
+          anchorX: input.anchor ? input.anchor.x.toFixed(4) : null,
+          anchorY: input.anchor ? input.anchor.y.toFixed(4) : null,
+          authorUserId: tenant.userId,
+        })
+        .returning();
+      await this.audit(
+        tx,
+        tenant,
+        'comment.created',
+        { type: 'comment', id: row!.id },
+        {
+          projectId,
+          mediaId: input.mediaId,
+          ...(fileName ? { fileName } : {}),
+          excerpt: input.body.length > 120 ? `${input.body.slice(0, 119)}…` : input.body,
+        },
+      );
+      return (await this.presentComments(tx, tenant, [row!]))[0]!;
+    });
+  }
+
+  withdrawComment(tenant: TenantContext, id: string): Promise<Comment> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const [found] = await tx
+        .select({ comment: projectComments })
+        .from(projectComments)
+        .innerJoin(workProjects, eq(workProjects.id, projectComments.projectId))
+        .where(
+          and(
+            eq(projectComments.organizationId, org),
+            eq(projectComments.id, id),
+            this.visibility(tenant),
+          ),
+        )
+        .for('update', { of: projectComments });
+      if (!found) throw commentNotFound();
+      let c = found.comment;
+      if (!c.withdrawnAt) {
+        if (c.authorUserId !== tenant.userId && !tenant.permissions.has('media.manage')) {
+          throw new ApiError(403, 'forbidden', 'You can only withdraw your own comments.');
+        }
+        [c] = (await tx
+          .update(projectComments)
+          .set({ body: '', withdrawnAt: sql`now()` })
+          .where(and(eq(projectComments.organizationId, org), eq(projectComments.id, id)))
+          .returning()) as [ProjectComment];
+        await this.audit(
+          tx,
+          tenant,
+          'comment.withdrawn',
+          { type: 'comment', id },
+          { projectId: c.projectId, mediaId: c.assetId },
+        );
+      }
+      return (await this.presentComments(tx, tenant, [c]))[0]!;
     });
   }
 }

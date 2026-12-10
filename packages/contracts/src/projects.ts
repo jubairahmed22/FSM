@@ -18,6 +18,8 @@ const contentTypes = Object.keys(MEDIA_CONTENT_TYPES) as [
   ...(keyof typeof MEDIA_CONTENT_TYPES)[],
 ];
 
+const LabelName = z.string().trim().min(1).max(50);
+
 // ---- Work Projects (PRD v1.1 Appendix C.1, C.4) ------------------------------------------------
 
 export const CreateProjectSchema = z
@@ -35,6 +37,8 @@ export const UpdateProjectSchema = z
     description: z.string().trim().max(10000),
     serviceLocationId: z.uuid().nullable(),
     status: z.enum(['active', 'completed']),
+    /** The complete set of label names; unknown names create labels (VIS-012). */
+    labels: z.array(LabelName).max(10, 'Up to 10 labels'),
   })
   .partial()
   .extend({ version: Version })
@@ -54,6 +58,7 @@ export const ProjectSummarySchema = z
       .object({ id: z.uuid(), number: z.string(), title: z.string(), status: z.enum(JOB_STATUSES) })
       .nullable(),
     mediaCount: z.int(),
+    labels: z.array(z.string()),
     /** A recent photo's thumbnail (short-lived signed URL). */
     coverUrl: z.string().nullable(),
     lastMediaAt: Instant.nullable(),
@@ -85,6 +90,7 @@ export const ProjectListQuerySchema = z.object({
   state: z.enum(['active', 'archived', 'all']).default('active'),
   customerId: z.uuid().optional(),
   jobId: z.uuid().optional(),
+  label: z.string().trim().max(50).optional().describe('Projects with this label'),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   cursor: z.string().max(100).optional().describe('The `nextCursor` of the previous page'),
 });
@@ -184,7 +190,9 @@ export const MediaSchema = z
       preview: z.string().nullable(),
       original: z.string().nullable(),
     }),
-    /** True when the caller may edit captions and category. */
+    tags: z.array(z.object({ id: z.uuid(), name: z.string() })),
+    commentCount: z.int(),
+    /** True when the caller may edit captions, category and tags. */
     canEdit: z.boolean(),
     version: z.int(),
   })
@@ -209,10 +217,62 @@ export const MediaListQuerySchema = z.object({
   kind: z.enum(MEDIA_KINDS).optional(),
   category: z.enum(MEDIA_CATEGORIES).optional(),
   visitId: z.uuid().optional(),
+  tagId: z.uuid().optional(),
+  q: z.string().trim().max(100).optional().describe('Words in captions, file names or tags'),
   archived: z.stringbool().default(false),
   limit: z.coerce.number().int().min(1).max(100).default(48),
   cursor: z.string().max(100).optional().describe('The `nextCursor` of the previous page'),
 });
+
+// ---- Tags and comments (VIS-012, VIS-018) -----------------------------------------------------
+
+export const TagMediaSchema = z
+  .object({
+    /** Tag names to apply; unknown names create tags. */
+    add: z.array(LabelName).max(20).default([]),
+    remove: z.array(z.uuid()).max(20).default([]),
+  })
+  .meta({ id: 'TagMedia' });
+
+export const TagSchema = z
+  .object({ id: z.uuid(), name: z.string(), count: z.int() })
+  .meta({ id: 'MediaTag' });
+
+export const CreateCommentSchema = z
+  .object({
+    body: z.string().trim().min(1, 'Write a comment').max(5000),
+    mediaId: z.uuid().nullable().default(null),
+    /** A point on the photo, as fractions of its width and height. */
+    anchor: z
+      .object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })
+      .nullable()
+      .default(null),
+  })
+  .meta({ id: 'CreateComment' });
+
+export const CommentSchema = z
+  .object({
+    id: z.uuid(),
+    projectId: z.uuid(),
+    mediaId: z.uuid().nullable(),
+    body: z.string(),
+    anchor: z.object({ x: z.number(), y: z.number() }).nullable(),
+    author: Ref,
+    createdAt: Instant,
+    withdrawnAt: Instant.nullable(),
+    canWithdraw: z.boolean(),
+  })
+  .meta({ id: 'Comment' });
+
+export const CommentListQuerySchema = z.object({
+  mediaId: z.uuid().optional().describe('Only comments on this photo or file'),
+});
+
+export type TagMediaInput = z.output<typeof TagMediaSchema>;
+export type MediaTagSummary = z.infer<typeof TagSchema>;
+export type CreateCommentInput = z.output<typeof CreateCommentSchema>;
+export type Comment = z.infer<typeof CommentSchema>;
+export type CommentListQuery = z.output<typeof CommentListQuerySchema>;
 
 export type CreateProjectInput = z.output<typeof CreateProjectSchema>;
 export type UpdateProjectInput = z.output<typeof UpdateProjectSchema>;
@@ -235,6 +295,7 @@ const manage = { kind: 'organization', permission: 'project.manage' } as const;
 const upload = { kind: 'organization', permission: 'media.upload' } as const;
 const projectParams = z.object({ projectId: z.uuid() });
 const mediaParams = z.object({ mediaId: z.uuid() });
+const commentParams = z.object({ commentId: z.uuid() });
 
 export const projectRoutes = {
   list: defineRoute({
@@ -393,6 +454,68 @@ export const projectRoutes = {
     access: { kind: 'organization', permission: 'media.delete' },
     request: { params: mediaParams, body: ArchiveMediaSchema },
     responses: { 200: MediaSchema },
+    errors: [404, 409],
+  }),
+  tags: defineRoute({
+    operationId: 'listMediaTags',
+    method: 'get',
+    path: '/media-tags',
+    summary: 'The organization’s media tags with how often each is used',
+    tags: ['Media'],
+    access: read,
+    responses: { 200: z.object({ data: z.array(TagSchema) }) },
+  }),
+  labels: defineRoute({
+    operationId: 'listProjectLabels',
+    method: 'get',
+    path: '/project-labels',
+    summary: 'The organization’s project labels',
+    tags: ['Projects'],
+    access: read,
+    responses: { 200: z.object({ data: z.array(TagSchema) }) },
+  }),
+  tagMedia: defineRoute({
+    operationId: 'tagMedia',
+    method: 'post',
+    path: '/media/{mediaId}/tags',
+    summary: 'Add and remove tags on an asset (VIS-012)',
+    tags: ['Media'],
+    access: upload,
+    request: { params: mediaParams, body: TagMediaSchema },
+    responses: { 200: MediaSchema },
+    errors: [404, 409],
+  }),
+  comments: defineRoute({
+    operationId: 'listComments',
+    method: 'get',
+    path: '/projects/{projectId}/comments',
+    summary: 'Project and media comments, oldest first (VIS-018)',
+    tags: ['Projects'],
+    access: read,
+    request: { params: projectParams, query: CommentListQuerySchema },
+    responses: { 200: z.object({ data: z.array(CommentSchema) }) },
+    errors: [404],
+  }),
+  comment: defineRoute({
+    operationId: 'createComment',
+    method: 'post',
+    path: '/projects/{projectId}/comments',
+    summary: 'Comment on a project, or on a photo at an optional point',
+    tags: ['Projects'],
+    access: upload,
+    request: { params: projectParams, body: CreateCommentSchema },
+    responses: { 201: CommentSchema },
+    errors: [404, 409],
+  }),
+  withdrawComment: defineRoute({
+    operationId: 'withdrawComment',
+    method: 'post',
+    path: '/comments/{commentId}/withdraw',
+    summary: 'Withdraw a comment; the thread keeps its place (author or `media.manage`)',
+    tags: ['Projects'],
+    access: upload,
+    request: { params: commentParams },
+    responses: { 200: CommentSchema },
     errors: [404, 409],
   }),
 };

@@ -100,20 +100,62 @@ test.describe('[VIS-001][VIS-005][VIS-011] work projects and photos', () => {
 
     // The viewer edits the caption and shows device and server metadata separately.
     await tile.click();
-    const viewer = page.getByRole('dialog', { name: 'north-slope.png' });
+    let viewer = page.getByRole('dialog', { name: 'north-slope.png' });
     await expect(viewer.getByText('Reported by the device')).toBeVisible();
     await expect(viewer.getByText(/SHA-256 [0-9a-f]{12}… · verified/)).toBeVisible();
     await expect(viewer.getByRole('img', { name: 'Photo north-slope.png' })).toBeVisible();
     await viewer.getByLabel('Caption').fill('North slope, cracked flashing');
     await viewer.getByRole('button', { name: 'Save details' }).click();
     await expect(page.getByText('Saved.')).toBeVisible();
-    await expect(page.getByRole('dialog', { name: 'North slope, cracked flashing' })).toBeVisible();
+    viewer = page.getByRole('dialog', { name: 'North slope, cracked flashing' });
+    await expect(viewer).toBeVisible();
+
+    // Tags (VIS-012) and a comment pinned to a point on the photo (VIS-018).
+    await viewer.getByLabel('Add tags').fill('Roof, Insurance');
+    await viewer.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(viewer.getByTestId('media-tags')).toHaveText(/Insurance.*Roof/);
+    await viewer.getByRole('button', { name: 'Mark a point on the photo' }).click();
+    await viewer.getByRole('img', { name: 'North slope, cracked flashing' }).click();
+    await expect(viewer.getByTestId('new-point')).toBeVisible();
+    await viewer.getByLabel('Comment on this photo').fill('Flashing lifts here');
+    await viewer.getByRole('button', { name: 'Post comment' }).click();
+    const comment = viewer.getByTestId('comment');
+    await expect(comment).toContainText('Flashing lifts here');
+    await expect(comment).toContainText('Point 1');
+    await expect(viewer.getByTestId('photo-stage').getByText('1', { exact: true })).toBeVisible();
     await expectNoA11yViolations(page);
     await page.keyboard.press('Escape');
+    const captioned = page.getByRole('button', { name: /Open North slope, cracked flashing/ });
+    await expect(captioned).toContainText('1 comment');
+
+    // Search (VIS-033) and the tag filter narrow the library.
+    const search = page.getByRole('searchbox', { name: 'Search captions, file names and tags' });
+    await search.fill('insur');
+    await search.press('Enter');
+    await expect(page.getByTestId('media-tile')).toHaveCount(1);
+    await search.fill('gutter');
+    await search.press('Enter');
+    await expect(page.getByText('Nothing matches these filters.')).toBeVisible();
+    // Clearing the search brings back everything, including the rejected upload.
+    await search.fill('');
+    await expect(page.getByTestId('media-tile')).toHaveCount(2);
+
+    // A project-level comment.
+    const discussion = page.getByRole('region', { name: 'Comments' });
+    await expect(discussion).toContainText('On a photo');
+    await discussion.getByLabel('Add a comment').fill('Customer wants the ridge photographed too.');
+    await discussion.getByRole('button', { name: 'Post comment' }).click();
+    await expect(discussion.getByTestId('comment')).toHaveCount(2);
 
     await page.reload();
     await expect(page.getByTestId('project-counts')).toHaveText('1 photo · 0 videos · 0 files');
     const activity = page.getByTestId('project-activity');
+    await expect(activity).toContainText(
+      'Test Owner tagged north-slope.png — added Roof, Insurance',
+    );
+    await expect(activity).toContainText(
+      'Test Owner commented north-slope.png — “Flashing lifts here”',
+    );
     await expect(activity).toContainText('Test Owner edited north-slope.png');
     await expect(activity).toContainText('Test Owner uploaded north-slope.png');
     await expect(activity).toContainText('upload rejected not-a-photo.png');
@@ -144,6 +186,17 @@ test.describe('[VIS-001][VIS-005][VIS-011] work projects and photos', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: 'Annual warranty inspection' }),
     ).toBeVisible();
+
+    // Labels classify projects and filter the directory (VIS-012).
+    await page.getByLabel('Add labels').fill('Warranty');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(page.getByTestId('project-labels')).toHaveText('Warranty');
+    await page.goto('/app/projects');
+    await expect(page.getByTestId('project-card')).toContainText('Warranty');
+    await page.getByLabel('Label').selectOption('Warranty');
+    await page.getByRole('button', { name: 'Search' }).click();
+    await expect(page.getByTestId('project-card')).toHaveCount(1);
+    await page.getByTestId('project-card').getByRole('link').click();
 
     await page.getByRole('button', { name: 'Archive' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Archive' }).click();

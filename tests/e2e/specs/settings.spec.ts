@@ -48,7 +48,10 @@ test.describe('[ORG-002][CFG-001][PLAT-008] business settings and audit log', ()
   test('closing before opening is reported on the field', async ({ page }) => {
     await signUpWithOrganization(page);
     await page.goto('/app/settings/business');
+    // A value typed before hydration is reset by React, so wait for the page to settle.
+    await page.waitForLoadState('networkidle');
     await page.getByLabel('Monday closes').fill('07:00');
+    await expect(page.getByLabel('Monday closes')).toHaveValue('07:00');
     await page.getByRole('button', { name: 'Save settings' }).click();
     await expect(page.getByText('Closing time must be after opening time')).toBeVisible();
     await expect(page.getByLabel('Monday closes')).toHaveAttribute('aria-invalid', 'true');

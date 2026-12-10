@@ -2,6 +2,9 @@ import { Controller, Inject } from '@nestjs/common';
 import {
   projectRoutes,
   type ArchiveMediaInput,
+  type CommentListQuery,
+  type CreateCommentInput,
+  type TagMediaInput,
   type CreateProjectInput,
   type CreateUploadInput,
   type MediaListQuery,
@@ -17,6 +20,7 @@ import { ProjectsService } from './projects.service.js';
 
 type Params = { projectId: string };
 type MediaParams = { mediaId: string };
+type CommentParams = { commentId: string };
 
 @Controller()
 export class ProjectsController {
@@ -122,5 +126,47 @@ export class ProjectsController {
     @Input('body') body: ArchiveMediaInput,
   ) {
     return this.projects.archiveMedia(t, p.mediaId, body);
+  }
+
+  @Contract(projectRoutes.tags)
+  tags(@Tenant() t: TenantContext) {
+    return this.projects.tags(t);
+  }
+
+  @Contract(projectRoutes.labels)
+  labels(@Tenant() t: TenantContext) {
+    return this.projects.labels(t);
+  }
+
+  @Contract(projectRoutes.tagMedia)
+  tagMedia(
+    @Tenant() t: TenantContext,
+    @Input('params') p: MediaParams,
+    @Input('body') body: TagMediaInput,
+  ) {
+    return this.projects.tagMedia(t, p.mediaId, body);
+  }
+
+  @Contract(projectRoutes.comments)
+  comments(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('query') q: CommentListQuery,
+  ) {
+    return this.projects.comments(t, p.projectId, q);
+  }
+
+  @Contract(projectRoutes.comment)
+  comment(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: CreateCommentInput,
+  ) {
+    return this.projects.comment(t, p.projectId, body);
+  }
+
+  @Contract(projectRoutes.withdrawComment)
+  withdrawComment(@Tenant() t: TenantContext, @Input('params') p: CommentParams) {
+    return this.projects.withdrawComment(t, p.commentId);
   }
 }

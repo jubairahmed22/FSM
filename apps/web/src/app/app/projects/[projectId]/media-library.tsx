@@ -9,9 +9,11 @@ import {
   Film,
   Image as ImageIcon,
   Loader2,
+  MessageSquare,
+  Search,
   Upload,
 } from 'lucide-react';
-import type { Media, Project, UploadSession } from '@fsm/contracts';
+import type { Media, MediaTagSummary, Project, UploadSession } from '@fsm/contracts';
 import {
   checkMediaUpload,
   isMediaContentType,
@@ -59,6 +61,9 @@ async function sha256(file: File) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+type Filters = { kind: string; category: string; tagId: string; q: string };
+const NO_FILTERS: Filters = { kind: '', category: '', tagId: '', q: '' };
+
 const KIND_FILTERS = [
   ['', 'All'],
   ['photo', 'Photos'],
@@ -79,6 +84,7 @@ export function MediaLibrary({
   canUpload,
   canMove,
   canArchive,
+  canComment,
 }: {
   organizationId: string;
   locale: string;
@@ -88,13 +94,15 @@ export function MediaLibrary({
   canUpload: boolean;
   canMove: boolean;
   canArchive: boolean;
+  canComment: boolean;
 }) {
   const router = useRouter();
   const { toast } = useFeedback();
   const [items, setItems] = useState(initial.data);
   const [cursor, setCursor] = useState(initial.nextCursor);
-  const [kind, setKind] = useState('');
-  const [category, setCategory] = useState('');
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [search, setSearch] = useState('');
+  const [tags, setTags] = useState<MediaTagSummary[]>([]);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [uploadCategory, setUploadCategory] = useState<MediaCategory | ''>('');
   const [uploadVisit, setUploadVisit] = useState('');
@@ -104,10 +112,9 @@ export function MediaLibrary({
   const base = `/api/v1/projects/${project.id}/media`;
 
   const load = useCallback(
-    async (next: { kind: string; category: string }, after?: string) => {
+    async (next: Filters, after?: string) => {
       const params = new URLSearchParams({ limit: '48' });
-      if (next.kind) params.set('kind', next.kind);
-      if (next.category) params.set('category', next.category);
+      for (const [key, value] of Object.entries(next)) if (value) params.set(key, value);
       if (after) params.set('cursor', after);
       const result = await getJson<{ data: Media[]; nextCursor: string | null }>(
         `${base}?${params}`,
@@ -119,6 +126,21 @@ export function MediaLibrary({
     },
     [base, organizationId, toast],
   );
+
+  const refreshTags = useCallback(
+    () =>
+      void getJson<{ data: MediaTagSummary[] }>('/api/v1/media-tags', organizationId).then((r) =>
+        setTags(r.ok ? r.data.data : []),
+      ),
+    [organizationId],
+  );
+  useEffect(refreshTags, [refreshTags]);
+
+  function filter(patch: Partial<Filters>) {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    void load(next);
+  }
 
   // Files still being checked by the worker are refreshed until they settle.
   const processing = items.filter((m) => m.status === 'processing').map((m) => m.id);
@@ -339,16 +361,40 @@ export function MediaLibrary({
       </ul>
 
       <div className="mb-3 flex flex-wrap items-end gap-3">
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            filter({ q: search.trim() });
+          }}
+          className="flex items-center gap-1"
+        >
+          <label htmlFor="media-search" className="sr-only">
+            Search captions, file names and tags
+          </label>
+          <input
+            id="media-search"
+            type="search"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              if (!e.target.value && filters.q) filter({ q: '' });
+            }}
+            maxLength={100}
+            placeholder="Search captions, names, tags"
+            className="h-9 w-56 rounded-md border border-border-strong bg-surface px-2 text-body"
+          />
+          <button type="submit" aria-label="Search" className={`${secondaryButton} h-9 px-2`}>
+            <Search aria-hidden="true" className="size-4" />
+          </button>
+        </form>
         <div role="group" aria-label="Type" className="flex gap-1">
           {KIND_FILTERS.map(([value, label]) => (
             <button
               key={value}
               type="button"
-              aria-pressed={kind === value}
-              onClick={() => {
-                setKind(value);
-                void load({ kind: value, category });
-              }}
+              aria-pressed={filters.kind === value}
+              onClick={() => filter({ kind: value })}
               className="h-9 rounded-md border border-border px-3 text-label font-medium aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-brand-contrast"
             >
               {label}
@@ -358,11 +404,8 @@ export function MediaLibrary({
         <label className="flex items-center gap-2 text-label font-medium">
           Category
           <select
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
-              void load({ kind, category: e.target.value });
-            }}
+            value={filters.category}
+            onChange={(e) => filter({ category: e.target.value })}
             className="h-9 rounded-md border border-border-strong bg-surface px-2 text-body font-normal"
           >
             <option value="">Any</option>
@@ -373,11 +416,28 @@ export function MediaLibrary({
             ))}
           </select>
         </label>
+        {tags.length > 0 || filters.tagId ? (
+          <label className="flex items-center gap-2 text-label font-medium">
+            Tag
+            <select
+              value={filters.tagId}
+              onChange={(e) => filter({ tagId: e.target.value })}
+              className="h-9 rounded-md border border-border-strong bg-surface px-2 text-body font-normal"
+            >
+              <option value="">Any</option>
+              {tags.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
 
       {items.length === 0 ? (
         <p className="py-8 text-center text-body text-secondary">
-          {kind || category
+          {Object.values(filters).some(Boolean)
             ? 'Nothing matches these filters.'
             : canUpload
               ? 'No photos yet. Take a photo or add files to start the record.'
@@ -417,6 +477,15 @@ export function MediaLibrary({
                         {m.status === 'failed' ? 'Failed' : 'Processing'}
                       </span>
                     ) : null}
+                    {m.commentCount > 0 ? (
+                      <span className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-sm bg-surface/90 px-1.5 py-0.5 text-caption font-medium">
+                        <MessageSquare aria-hidden="true" className="size-3" />
+                        {m.commentCount}
+                        <span className="sr-only">
+                          {m.commentCount === 1 ? ' comment' : ' comments'}
+                        </span>
+                      </span>
+                    ) : null}
                     {m.category ? (
                       <span className="absolute bottom-1 left-1 rounded-sm bg-surface/90 px-1.5 py-0.5 text-caption font-medium">
                         {CATEGORY_LABELS[m.category]}
@@ -442,7 +511,7 @@ export function MediaLibrary({
         <button
           type="button"
           className={`${secondaryButton} mt-4`}
-          onClick={() => void load({ kind, category }, cursor)}
+          onClick={() => void load(filters, cursor)}
         >
           Load more
         </button>
@@ -458,11 +527,13 @@ export function MediaLibrary({
           position={{ index, total: items.length }}
           canMove={canMove}
           canArchive={canArchive}
+          canComment={canComment}
           onNavigate={(step) => setOpen(items[(index + step + items.length) % items.length]!.id)}
           onClose={() => setOpen(null)}
-          onChange={(next) =>
-            setItems((current) => current.map((m) => (m.id === next.id ? next : m)))
-          }
+          onChange={(next) => {
+            setItems((current) => current.map((m) => (m.id === next.id ? next : m)));
+            refreshTags();
+          }}
           onRemove={(id) => {
             setOpen(null);
             setItems((current) => current.filter((m) => m.id !== id));

@@ -7,10 +7,37 @@ import { PageHeader, StatusBadge } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { JobStatusBadge } from '../../jobs/status';
 import { ACTIVITY_LABELS, FAILURE_LABELS } from '../labels';
+import { CommentThread } from './comments';
 import { MediaLibrary } from './media-library';
 import { ProjectActions } from './project-actions';
+import { ProjectLabels } from './project-labels';
 
 export const metadata: Metadata = { title: 'Project' };
+
+const names = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+
+/** The useful part of a tag, label or comment event. */
+function activityDetail(action: string, metadata: Record<string, unknown>) {
+  if (action === 'media.tagged') {
+    const added = names(metadata.added);
+    const removed = names(metadata.removed);
+    return [
+      added.length ? `added ${added.join(', ')}` : '',
+      removed.length ? `removed ${removed.join(', ')}` : '',
+    ]
+      .filter(Boolean)
+      .join('; ');
+  }
+  if (action === 'comment.created' && typeof metadata.excerpt === 'string') {
+    return `“${metadata.excerpt}”`;
+  }
+  if (action === 'project.updated' && Array.isArray(metadata.labels)) {
+    return metadata.labels.length
+      ? `labels ${names(metadata.labels).join(', ')}`
+      : 'labels cleared';
+  }
+  return '';
+}
 
 /** PRD v1.1 C.4/C.5 project detail: the jobsite's photos, videos, files and activity. */
 export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
@@ -67,7 +94,18 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
             canUpload={permissions.has('media.upload') && !p.archivedAt}
             canMove={permissions.has('project.manage')}
             canArchive={permissions.has('media.delete')}
+            canComment={permissions.has('media.upload')}
           />
+          <div className="rounded-lg border border-border bg-surface p-4">
+            <CommentThread
+              organizationId={organization.id}
+              projectId={p.id}
+              locale={organization.locale}
+              timezone={organization.timezone}
+              canComment={permissions.has('media.upload') && !p.archivedAt}
+              headingLevel="h2"
+            />
+          </div>
           <section
             aria-labelledby="activity-heading"
             className="rounded-lg border border-border bg-surface p-4"
@@ -81,6 +119,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
               <ol className="grid gap-2" data-testid="project-activity">
                 {activity.body.data.map((e) => {
                   const file = e.metadata.fileName;
+                  const detail = activityDetail(e.body, e.metadata);
                   const reason =
                     typeof e.metadata.reason === 'string'
                       ? (FAILURE_LABELS[e.metadata.reason] ?? e.metadata.reason)
@@ -92,6 +131,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
                         {(ACTIVITY_LABELS[e.body] ?? e.body).toLowerCase()}
                         {typeof file === 'string' ? ` ${file}` : ''}
                         {reason ? ` — ${reason}` : ''}
+                        {detail ? ` — ${detail}` : ''}
                       </span>
                       <time dateTime={e.occurredAt} className="text-caption text-secondary">
                         {fmt(e.occurredAt)}
@@ -138,6 +178,14 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
               <dd>{p.serviceLocation.label}</dd>
             </>
           ) : null}
+          <dt className="text-secondary">Labels</dt>
+          <dd>
+            <ProjectLabels
+              organizationId={organization.id}
+              project={p}
+              canEdit={permissions.has('project.manage')}
+            />
+          </dd>
           <dt className="text-secondary">Contents</dt>
           <dd data-testid="project-counts">
             {[

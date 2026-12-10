@@ -453,4 +453,196 @@ describe('[VIS-001][VIS-005][VIS-011][VIS-034] work projects and media (PRD v1.1
       await appDb.end();
     }
   });
+
+  it('[VIS-012][VIS-033] tags media, labels projects and searches captions, names and tags', async () => {
+    const s = await setup();
+    const finance = await s.owner.addMember('finance', 'Fin Ance');
+    const a = await upload(s.owner.agent, s.h, s.projectId, png, {
+      fileName: 'north-slope.png',
+      caption: 'Cracked ridge tile',
+    });
+    const b = await upload(
+      s.owner.agent,
+      s.h,
+      s.projectId,
+      Buffer.concat([png, Buffer.from([0])]),
+      {
+        fileName: 'gutter.png',
+      },
+    );
+
+    const tagged = await s.owner.agent
+      .post(`/api/v1/media/${a.id}/tags`)
+      .set(s.h)
+      .send({ add: ['Roof', 'Insurance', 'roof'] });
+    expect(tagged.status, JSON.stringify(tagged.body)).toBe(200);
+    expect(tagged.body.tags.map((t: { name: string }) => t.name)).toEqual(['Insurance', 'Roof']);
+    // Tags match case-insensitively and are shared across the organization.
+    const tb = await s.owner.agent
+      .post(`/api/v1/media/${b.id}/tags`)
+      .set(s.h)
+      .send({ add: ['ROOF'] })
+      .expect(200);
+    expect(tb.body.tags).toEqual([{ id: tagged.body.tags[1].id, name: 'Roof' }]);
+    // Finance may tag only its own uploads.
+    await finance.agent
+      .post(`/api/v1/media/${a.id}/tags`)
+      .set(s.h)
+      .send({ add: ['Mine'] })
+      .expect(403);
+
+    const tags = (await s.owner.agent.get('/api/v1/media-tags').set(s.h).expect(200)).body.data;
+    expect(tags).toEqual([
+      { id: expect.any(String), name: 'Insurance', count: 1 },
+      { id: expect.any(String), name: 'Roof', count: 2 },
+    ]);
+
+    const search = async (query: string) =>
+      (
+        await s.owner.agent
+          .get(`/api/v1/projects/${s.projectId}/media?${query}`)
+          .set(s.h)
+          .expect(200)
+      ).body.data.map((m: { originalFilename: string }) => m.originalFilename);
+    expect(await search('q=crack')).toEqual(['north-slope.png']);
+    expect(await search('q=gutt')).toEqual(['gutter.png']);
+    expect(await search('q=insur')).toEqual(['north-slope.png']);
+    expect(await search('q=roof%20ridge')).toEqual(['north-slope.png']);
+    expect(await search(`tagId=${tagged.body.tags[1].id}`)).toEqual([
+      'gutter.png',
+      'north-slope.png',
+    ]);
+    expect(await search('q=%27%3A*%26')).toEqual(['gutter.png', 'north-slope.png']);
+
+    // Removing a tag is audited with names.
+    const untagged = await s.owner.agent
+      .post(`/api/v1/media/${a.id}/tags`)
+      .set(s.h)
+      .send({ remove: [tagged.body.tags[0].id] })
+      .expect(200);
+    expect(untagged.body.tags.map((t: { name: string }) => t.name)).toEqual(['Roof']);
+    const feed = (await s.owner.agent.get(`/api/v1/projects/${s.projectId}/activity`).set(s.h)).body
+      .data;
+    expect(feed[0]).toMatchObject({
+      body: 'media.tagged',
+      metadata: { added: [], removed: ['Insurance'], fileName: 'north-slope.png' },
+    });
+
+    // Project labels: a full set on update, a filter on the list.
+    const project = (await s.owner.agent.get(`/api/v1/projects/${s.projectId}`).set(s.h)).body;
+    const labelled = await s.owner.agent
+      .patch(`/api/v1/projects/${s.projectId}`)
+      .set(s.h)
+      .send({ labels: ['Warranty', 'Insurance claim'], version: project.version })
+      .expect(200);
+    expect(labelled.body.labels).toEqual(['Insurance claim', 'Warranty']);
+    await s.owner.agent
+      .patch(`/api/v1/projects/${s.projectId}`)
+      .set(s.h)
+      .send({ labels: ['warranty'], version: labelled.body.version })
+      .expect(200);
+    const byLabel = (
+      await s.owner.agent.get('/api/v1/projects?label=WARRANTY').set(s.h).expect(200)
+    ).body.data;
+    expect(byLabel.map((p: { id: string; labels: string[] }) => [p.id, p.labels])).toEqual([
+      [s.projectId, ['Warranty']],
+    ]);
+    expect(
+      (await s.owner.agent.get('/api/v1/projects?label=Insurance%20claim').set(s.h)).body.data,
+    ).toEqual([]);
+    expect((await s.owner.agent.get('/api/v1/project-labels').set(s.h)).body.data).toEqual([
+      { id: expect.any(String), name: 'Warranty', count: 1 },
+    ]);
+    await finance.agent
+      .patch(`/api/v1/projects/${s.projectId}`)
+      .set(s.h)
+      .send({ labels: [], version: labelled.body.version + 1 })
+      .expect(403);
+  });
+
+  it('[VIS-018] comments on projects and photos, anchored to a point, and withdraws them', async () => {
+    const s = await setup();
+    const tech = await s.owner.addMember('technician', 'Tara Tech');
+    const readOnly = await s.owner.addMember('read_only', 'Rita Reader');
+    const media = await upload(s.owner.agent, s.h, s.projectId, png, { fileName: 'tile.png' });
+
+    const general = await s.owner.agent
+      .post(`/api/v1/projects/${s.projectId}/comments`)
+      .set(s.h)
+      .send({ body: 'Customer asked for extra photos of the ridge.' });
+    expect(general.status, JSON.stringify(general.body)).toBe(201);
+    expect(general.body).toMatchObject({ mediaId: null, anchor: null, canWithdraw: true });
+
+    const pinned = await s.owner.agent
+      .post(`/api/v1/projects/${s.projectId}/comments`)
+      .set(s.h)
+      .send({ body: 'Crack starts here', mediaId: media.id, anchor: { x: 0.25, y: 0.5 } })
+      .expect(201);
+    expect(pinned.body.anchor).toEqual({ x: 0.25, y: 0.5 });
+    await s.owner.agent
+      .post(`/api/v1/projects/${s.projectId}/comments`)
+      .set(s.h)
+      .send({ body: 'No photo', anchor: { x: 0.1, y: 0.1 } })
+      .expect(422);
+    await s.owner.agent
+      .post(`/api/v1/projects/${s.projectId}/comments`)
+      .set(s.h)
+      .send({ body: '   ' })
+      .expect(422);
+
+    // Read-only members read but cannot comment; unassigned technicians cannot see the project.
+    await readOnly.agent
+      .post(`/api/v1/projects/${s.projectId}/comments`)
+      .set(s.h)
+      .send({ body: 'Hello' })
+      .expect(403);
+    expect(
+      (await readOnly.agent.get(`/api/v1/projects/${s.projectId}/comments`).set(s.h).expect(200))
+        .body.data,
+    ).toHaveLength(2);
+    await tech.agent.get(`/api/v1/projects/${s.projectId}/comments`).set(s.h).expect(404);
+    await tech.agent.post(`/api/v1/comments/${pinned.body.id}/withdraw`).set(s.h).expect(404);
+
+    const onPhoto = (
+      await s.owner.agent
+        .get(`/api/v1/projects/${s.projectId}/comments?mediaId=${media.id}`)
+        .set(s.h)
+        .expect(200)
+    ).body.data;
+    expect(onPhoto.map((c: { body: string }) => c.body)).toEqual(['Crack starts here']);
+    expect((await s.owner.agent.get(`/api/v1/media/${media.id}`).set(s.h)).body.commentCount).toBe(
+      1,
+    );
+
+    // Withdrawing keeps the thread's place and clears the body.
+    const withdrawn = await s.owner.agent
+      .post(`/api/v1/comments/${pinned.body.id}/withdraw`)
+      .set(s.h)
+      .expect(200);
+    expect(withdrawn.body).toMatchObject({ body: '', canWithdraw: false });
+    expect(withdrawn.body.withdrawnAt).not.toBeNull();
+    expect((await s.owner.agent.get(`/api/v1/media/${media.id}`).set(s.h)).body.commentCount).toBe(
+      0,
+    );
+    const feed = (
+      await s.owner.agent.get(`/api/v1/projects/${s.projectId}/activity`).set(s.h)
+    ).body.data.map((e: { body: string }) => e.body);
+    expect(feed.slice(0, 3)).toEqual(['comment.withdrawn', 'comment.created', 'comment.created']);
+    // The application role cannot delete comments.
+    const appDb = new pg.Client({ connectionString: inject('databaseUrls').app });
+    await appDb.connect();
+    try {
+      await expect(
+        appDb.query(`delete from project_comments where id = $1`, [general.body.id]),
+      ).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await appDb.end();
+    }
+    const other = await ownerWithOrg();
+    await other.agent
+      .post(`/api/v1/projects/${s.projectId}/comments`)
+      .set({ 'X-Organization-Id': other.organizationId })
+      .send({ body: 'x' })
+      .expect(404);
+  });
 });

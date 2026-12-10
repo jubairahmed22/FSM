@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronLeft, ChevronRight, Download, FileText, X } from 'lucide-react';
-import type { Media, Project, ProjectSummary } from '@fsm/contracts';
+import { ChevronLeft, ChevronRight, Download, FileText, MapPin, X } from 'lucide-react';
+import type { Comment, Media, MediaTagSummary, Project, ProjectSummary } from '@fsm/contracts';
 import { MEDIA_CATEGORIES, type MediaCategory } from '@fsm/domain';
 import { useFeedback } from '@/components/feedback';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
 import { CATEGORY_LABELS, FAILURE_LABELS, formatBytes } from '../labels';
+import { CommentThread, pointNumbers, type Anchor } from './comments';
 
 const control = 'h-10 rounded-md border border-border-strong bg-surface px-2 text-body font-normal';
 
@@ -25,6 +26,7 @@ export function MediaViewer({
   position,
   canMove,
   canArchive,
+  canComment,
   onNavigate,
   onClose,
   onChange,
@@ -38,6 +40,7 @@ export function MediaViewer({
   position: { index: number; total: number };
   canMove: boolean;
   canArchive: boolean;
+  canComment: boolean;
   onNavigate: (step: 1 | -1) => void;
   onClose: () => void;
   onChange: (media: Media) => void;
@@ -47,6 +50,19 @@ export function MediaViewer({
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<'archive' | 'move' | null>(null);
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [placing, setPlacing] = useState(false);
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  const points = pointNumbers(comments);
+
+  // Moving to another photo starts its comments and point afresh.
+  const [shownId, setShownId] = useState(m.id);
+  if (shownId !== m.id) {
+    setShownId(m.id);
+    setPlacing(false);
+    setAnchor(null);
+    setComments([]);
+  }
 
   useEffect(() => {
     const dialog = ref.current;
@@ -127,13 +143,53 @@ export function MediaViewer({
             />
           ) : m.urls.preview ||
             (m.kind === 'photo' && m.contentType !== 'image/heic' && m.urls.original) ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              key={m.id}
-              src={m.urls.preview ?? m.urls.original!}
-              alt={m.caption || `Photo ${m.originalFilename}`}
-              className="max-h-full max-w-full object-contain"
-            />
+            <div className="relative" data-testid="photo-stage">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                key={m.id}
+                src={m.urls.preview ?? m.urls.original!}
+                alt={m.caption || `Photo ${m.originalFilename}`}
+                onClick={(e) => {
+                  if (!placing) return;
+                  const box = e.currentTarget.getBoundingClientRect();
+                  const clamp = (v: number) => Math.min(1, Math.max(0, Math.round(v * 1e4) / 1e4));
+                  setAnchor({
+                    x: clamp((e.clientX - box.left) / box.width),
+                    y: clamp((e.clientY - box.top) / box.height),
+                  });
+                  setPlacing(false);
+                }}
+                className={`block max-h-[60vh] max-w-full object-contain lg:max-h-[min(56rem,95vh)] ${placing ? 'cursor-crosshair' : ''}`}
+              />
+              {comments
+                .filter((c) => points.has(c.id))
+                .map((c) => (
+                  <span
+                    key={c.id}
+                    aria-hidden="true"
+                    title={c.body}
+                    style={{ left: `${c.anchor!.x * 100}%`, top: `${c.anchor!.y * 100}%` }}
+                    className="pointer-events-none absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-brand text-caption font-semibold text-brand-contrast shadow"
+                  >
+                    {points.get(c.id)}
+                  </span>
+                ))}
+              {anchor ? (
+                <span
+                  aria-hidden="true"
+                  data-testid="new-point"
+                  style={{ left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%` }}
+                  className="pointer-events-none absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-brand bg-white text-brand shadow"
+                >
+                  <MapPin className="size-3.5" />
+                </span>
+              ) : null}
+              {placing ? (
+                <p className="pointer-events-none absolute inset-x-0 top-2 mx-auto w-fit rounded-md bg-surface/95 px-3 py-1 text-label">
+                  Click the photo where your comment applies.
+                </p>
+              ) : null}
+            </div>
           ) : (
             <div className="grid justify-items-center gap-2 p-6 text-center text-white">
               <FileText aria-hidden="true" className="size-10" />
@@ -232,6 +288,8 @@ export function MediaViewer({
             <p className="whitespace-pre-line text-body">{m.caption}</p>
           ) : null}
 
+          <TagEditor key={m.id} organizationId={organizationId} media={m} onChange={onChange} />
+
           <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-label">
             <dt className="text-secondary">File</dt>
             <dd className="break-all">
@@ -299,6 +357,36 @@ export function MediaViewer({
                 onClick={() => setAsking('archive')}
               >
                 Archive
+              </button>
+            ) : null}
+          </div>
+
+          <div className="grid gap-2 border-t border-border pt-4">
+            <CommentThread
+              key={m.id}
+              organizationId={organizationId}
+              projectId={m.projectId}
+              mediaId={m.id}
+              locale={locale}
+              timezone={timezone}
+              canComment={canComment && !project.archivedAt && m.status !== 'failed'}
+              anchor={anchor}
+              onClearAnchor={() => setAnchor(null)}
+              onComments={(list) => {
+                setComments(list);
+                const live = list.filter((c) => !c.withdrawnAt).length;
+                if (live !== m.commentCount) onChange({ ...m, commentCount: live });
+              }}
+            />
+            {canComment && !project.archivedAt && m.kind === 'photo' && m.urls.preview ? (
+              <button
+                type="button"
+                aria-pressed={placing}
+                onClick={() => setPlacing((v) => !v)}
+                className={`${secondaryButton} justify-self-start`}
+              >
+                <MapPin aria-hidden="true" className="size-4" />
+                {placing ? 'Cancel marking' : 'Mark a point on the photo'}
               </button>
             ) : null}
           </div>
@@ -415,5 +503,98 @@ function MoveDialog({
         </div>
       </form>
     </dialog>
+  );
+}
+
+/** Tags on one asset (VIS-012): chips that can be removed, and a field to add more. */
+function TagEditor({
+  organizationId,
+  media,
+  onChange,
+}: {
+  organizationId: string;
+  media: Media;
+  onChange: (media: Media) => void;
+}) {
+  const { toast } = useFeedback();
+  const [known, setKnown] = useState<MediaTagSummary[]>([]);
+  const [value, setValue] = useState('');
+  useEffect(() => {
+    if (!media.canEdit) return;
+    void getJson<{ data: MediaTagSummary[] }>('/api/v1/media-tags', organizationId).then((r) =>
+      setKnown(r.ok ? r.data.data : []),
+    );
+  }, [organizationId, media.canEdit]);
+
+  async function change(body: { add?: string[]; remove?: string[] }) {
+    const result = await sendJson<Media>(`/api/v1/media/${media.id}/tags`, body, {
+      organizationId,
+    });
+    if (result.ok) onChange(result.data);
+    else toast(result.problem.detail ?? 'Tags not saved.', 'error');
+    return result.ok;
+  }
+
+  if (!media.canEdit && media.tags.length === 0) return null;
+  return (
+    <div className="grid gap-2">
+      <h3 className="text-label font-medium">Tags</h3>
+      {media.tags.length > 0 ? (
+        <ul className="flex flex-wrap gap-1.5" data-testid="media-tags">
+          {media.tags.map((t) => (
+            <li
+              key={t.id}
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-muted px-2.5 py-0.5 text-label"
+            >
+              {t.name}
+              {media.canEdit ? (
+                <button
+                  type="button"
+                  aria-label={`Remove tag ${t.name}`}
+                  onClick={() => void change({ remove: [t.id] })}
+                  className="inline-flex size-5 items-center justify-center rounded-full hover:bg-surface"
+                >
+                  <X aria-hidden="true" className="size-3" />
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {media.canEdit ? (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const names = value
+              .split(',')
+              .map((n) => n.trim())
+              .filter(Boolean);
+            if (names.length > 0 && (await change({ add: names }))) setValue('');
+          }}
+          className="flex gap-2"
+        >
+          <label className="sr-only" htmlFor={`tag-${media.id}`}>
+            Add tags
+          </label>
+          <input
+            id={`tag-${media.id}`}
+            list={`known-tags-${media.id}`}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            maxLength={200}
+            placeholder="Add tags, separated by commas"
+            className={`${control} min-w-0 flex-1`}
+          />
+          <datalist id={`known-tags-${media.id}`}>
+            {known.map((t) => (
+              <option key={t.id} value={t.name} />
+            ))}
+          </datalist>
+          <button type="submit" className={secondaryButton}>
+            Add
+          </button>
+        </form>
+      ) : null}
+    </div>
   );
 }
