@@ -309,4 +309,65 @@ test.describe('[VIS-001][VIS-005][VIS-011] work projects and photos', () => {
     await expect(activity).toContainText('Test Owner marked up sink-after.png — revision 2');
     await expect(page.getByTestId('comparison')).toContainText('Approved for customers');
   });
+
+  test('[VIS-013] albums, bulk actions and the company photo feed', async ({ page }) => {
+    const user = await signUpWithOrganization(page, 'Album Builders');
+    const org = user.organization.id;
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'business',
+      companyName: 'Hillside Homes',
+    });
+    const project = await api<{ id: string }>(page, org, '/projects', {
+      name: 'Loft conversion',
+      customerId: customer.id,
+    });
+    await page.goto(`/app/projects/${project.id}`);
+    await page.getByTestId('media-file-input').setInputFiles([
+      { name: 'beam.png', mimeType: 'image/png', buffer: png(64, 48) },
+      { name: 'stairs.png', mimeType: 'image/png', buffer: png(48, 64) },
+      { name: 'window.png', mimeType: 'image/png', buffer: png(40, 40) },
+    ]);
+    await expect(page.getByTestId('media-tile')).toHaveCount(3);
+
+    // An album, then a bulk add and a bulk tag.
+    await page.getByRole('button', { name: 'New album' }).click();
+    await page.getByLabel('Album name').fill('Structure');
+    await page.getByRole('button', { name: 'Create album' }).click();
+    const albums = page.getByRole('group', { name: 'Albums' });
+    await expect(albums.getByRole('button', { name: 'Structure (0)' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.getByLabel('Select beam.png').check();
+    await page.getByLabel('Select stairs.png').check();
+    const bar = page.getByRole('region', { name: 'Selected items' });
+    await expect(bar).toContainText('2 selected');
+    await bar.getByLabel('Album').selectOption({ label: 'Structure' });
+    await bar.getByRole('button', { name: 'Add to album' }).click();
+    await expect(page.getByText('Added 2 items.')).toBeVisible();
+    await expect(albums.getByRole('button', { name: 'Structure (2)' })).toBeVisible();
+
+    await page.getByLabel('Select window.png').check();
+    await bar.getByLabel('Add tags').fill('Glazing');
+    await bar.getByRole('button', { name: 'Tag', exact: true }).click();
+    await expect(page.getByText('Tagged 1 item.')).toBeVisible();
+    await expectNoA11yViolations(page);
+    await page.getByRole('button', { name: 'Done selecting' }).click();
+
+    await albums.getByRole('button', { name: 'Structure (2)' }).click();
+    await expect(page.getByTestId('media-tile')).toHaveCount(2);
+
+    // The company feed shows everything and filters by tag; an item opens in its project.
+    await page.getByRole('link', { name: 'Photos', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Photos' })).toBeVisible();
+    await expect(page.getByTestId('feed-item')).toHaveCount(3);
+    await expect(page.getByTestId('feed-item').first()).toContainText(
+      'Loft conversion · Hillside Homes',
+    );
+    await page.getByLabel('Tag').selectOption({ label: 'Glazing' });
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByTestId('feed-item')).toHaveCount(1);
+    await expectNoA11yViolations(page);
+    await page.getByTestId('feed-item').getByRole('link').click();
+    await expect(page.getByRole('dialog', { name: 'window.png' })).toBeVisible();
+  });
 });

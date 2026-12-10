@@ -2,6 +2,10 @@ import { Controller, Inject } from '@nestjs/common';
 import {
   projectRoutes,
   type AnnotationQuery,
+  type BulkActionInput,
+  type CreateAlbumInput,
+  type MediaFeedQuery,
+  type UpdateAlbumInput,
   type ArchiveMediaInput,
   type CreateComparisonInput,
   type SaveAnnotationInput,
@@ -20,6 +24,7 @@ import {
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
 import { Tenant, type TenantContext } from '../../common/request-auth.js';
+import { LibraryService } from './library.service.js';
 import { MarkupService } from './markup.service.js';
 import { ProjectsService } from './projects.service.js';
 
@@ -27,12 +32,14 @@ type Params = { projectId: string };
 type MediaParams = { mediaId: string };
 type CommentParams = { commentId: string };
 type ComparisonParams = { comparisonId: string };
+type AlbumParams = { albumId: string };
 
 @Controller()
 export class ProjectsController {
   constructor(
     @Inject(ProjectsService) private readonly projects: ProjectsService,
     @Inject(MarkupService) private readonly markup: MarkupService,
+    @Inject(LibraryService) private readonly library: LibraryService,
   ) {}
 
   @Contract(projectRoutes.list)
@@ -223,5 +230,47 @@ export class ProjectsController {
     @Input('body') body: { version: number },
   ) {
     return this.markup.archiveComparison(t, p.comparisonId, body.version);
+  }
+
+  @Contract(projectRoutes.feed)
+  feed(@Tenant() t: TenantContext, @Input('query') q: MediaFeedQuery) {
+    return this.library.feed(t, q);
+  }
+
+  @Contract(projectRoutes.bulk)
+  bulk(@Tenant() t: TenantContext, @Input('body') body: BulkActionInput) {
+    return this.library.bulk(t, body);
+  }
+
+  @Contract(projectRoutes.albums)
+  albums(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.library.albums(t, p.projectId);
+  }
+
+  @Contract(projectRoutes.createAlbum)
+  createAlbum(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: CreateAlbumInput,
+  ) {
+    return this.library.createAlbum(t, p.projectId, body);
+  }
+
+  @Contract(projectRoutes.updateAlbum)
+  updateAlbum(
+    @Tenant() t: TenantContext,
+    @Input('params') p: AlbumParams,
+    @Input('body') body: UpdateAlbumInput,
+  ) {
+    return this.library.updateAlbum(t, p.albumId, body);
+  }
+
+  @Contract(projectRoutes.archiveAlbum)
+  archiveAlbum(
+    @Tenant() t: TenantContext,
+    @Input('params') p: AlbumParams,
+    @Input('body') body: { version: number },
+  ) {
+    return this.library.archiveAlbum(t, p.albumId, body.version);
   }
 }

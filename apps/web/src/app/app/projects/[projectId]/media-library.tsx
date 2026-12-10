@@ -13,7 +13,7 @@ import {
   Search,
   Upload,
 } from 'lucide-react';
-import type { Media, MediaTagSummary, Project, UploadSession } from '@fsm/contracts';
+import type { Album, Media, MediaTagSummary, Project, UploadSession } from '@fsm/contracts';
 import {
   checkMediaUpload,
   isMediaContentType,
@@ -25,6 +25,7 @@ import { useFeedback } from '@/components/feedback';
 import { secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
 import { CATEGORY_LABELS, FAILURE_LABELS } from '../labels';
+import { AlbumDialog, BulkBar } from './bulk-bar';
 import { MediaViewer } from './media-viewer';
 
 const ACCEPT =
@@ -61,8 +62,8 @@ async function sha256(file: File) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-type Filters = { kind: string; category: string; tagId: string; q: string };
-const NO_FILTERS: Filters = { kind: '', category: '', tagId: '', q: '' };
+type Filters = { kind: string; category: string; tagId: string; q: string; albumId: string };
+const NO_FILTERS: Filters = { kind: '', category: '', tagId: '', q: '', albumId: '' };
 
 const KIND_FILTERS = [
   ['', 'All'],
@@ -86,6 +87,7 @@ export function MediaLibrary({
   canArchive,
   canComment,
   canManageMedia,
+  initialOpen,
 }: {
   organizationId: string;
   locale: string;
@@ -97,6 +99,8 @@ export function MediaLibrary({
   canArchive: boolean;
   canComment: boolean;
   canManageMedia: boolean;
+  /** A media id to open on arrival, e.g. from the company feed. */
+  initialOpen?: string;
 }) {
   const router = useRouter();
   const { toast } = useFeedback();
@@ -108,7 +112,14 @@ export function MediaLibrary({
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [uploadCategory, setUploadCategory] = useState<MediaCategory | ''>('');
   const [uploadVisit, setUploadVisit] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(
+    initialOpen && initial.data.some((m) => m.id === initialOpen) ? initialOpen : null,
+  );
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [albumDialog, setAlbumDialog] = useState<Album | 'new' | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const { confirm } = useFeedback();
   const filesInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const base = `/api/v1/projects/${project.id}/media`;
@@ -137,6 +148,36 @@ export function MediaLibrary({
     [organizationId],
   );
   useEffect(refreshTags, [refreshTags]);
+
+  const refreshAlbums = useCallback(
+    () =>
+      void getJson<{ data: Album[] }>(`/api/v1/projects/${project.id}/albums`, organizationId).then(
+        (r) => setAlbums(r.ok ? r.data.data : []),
+      ),
+    [organizationId, project.id],
+  );
+  useEffect(refreshAlbums, [refreshAlbums]);
+  const currentAlbum = albums.find((a) => a.id === filters.albumId) ?? null;
+
+  async function archiveAlbum(album: Album) {
+    const ok = await confirm({
+      title: `Archive the album “${album.name}”?`,
+      body: 'Its photos stay in the project.',
+      confirmLabel: 'Archive',
+    });
+    if (!ok) return;
+    const result = await sendJson<Album>(
+      `/api/v1/albums/${album.id}/archive`,
+      { version: album.version },
+      { organizationId },
+    );
+    if (!result.ok) return toast(result.problem.detail ?? 'Not archived.', 'error');
+    filter({ albumId: '' });
+    refreshAlbums();
+  }
+
+  const toggle = (id: string) =>
+    setSelected((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
 
   function filter(patch: Partial<Filters>) {
     const next = { ...filters, ...patch };
@@ -362,6 +403,95 @@ export function MediaLibrary({
         ))}
       </ul>
 
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="Albums" className="flex flex-wrap gap-1">
+          <button
+            type="button"
+            aria-pressed={!filters.albumId}
+            onClick={() => filter({ albumId: '' })}
+            className="h-9 rounded-full border border-border px-3 text-label font-medium aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-brand-contrast"
+          >
+            All media
+          </button>
+          {albums.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              aria-pressed={filters.albumId === a.id}
+              onClick={() => filter({ albumId: a.id })}
+              className="h-9 rounded-full border border-border px-3 text-label font-medium aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-brand-contrast"
+            >
+              {a.name} <span className="font-normal">({a.itemCount})</span>
+            </button>
+          ))}
+        </div>
+        {canUpload ? (
+          <button
+            type="button"
+            className="text-label text-brand underline"
+            onClick={() => setAlbumDialog('new')}
+          >
+            New album
+          </button>
+        ) : null}
+        {currentAlbum?.canEdit ? (
+          <>
+            <button
+              type="button"
+              className="text-label text-brand underline"
+              onClick={() => setAlbumDialog(currentAlbum)}
+            >
+              Rename album
+            </button>
+            <button
+              type="button"
+              className="text-label text-danger underline"
+              onClick={() => void archiveAlbum(currentAlbum)}
+            >
+              Archive album
+            </button>
+          </>
+        ) : null}
+        {canComment ? (
+          <button
+            type="button"
+            aria-pressed={selecting}
+            onClick={() => {
+              setSelecting((v) => !v);
+              setSelected([]);
+            }}
+            className={`${secondaryButton} ml-auto h-9`}
+          >
+            {selecting ? 'Done selecting' : 'Select'}
+          </button>
+        ) : null}
+      </div>
+      {currentAlbum?.description ? (
+        <p className="mb-3 text-label text-secondary">{currentAlbum.description}</p>
+      ) : null}
+      {selecting ? (
+        <BulkBar
+          organizationId={organizationId}
+          projectId={project.id}
+          selected={selected}
+          albums={albums}
+          currentAlbum={currentAlbum}
+          canMove={canMove}
+          canArchive={canArchive}
+          onSelectAll={() =>
+            setSelected(items.filter((m) => m.status !== 'failed').map((m) => m.id))
+          }
+          onClear={() => setSelected([])}
+          onDone={() => {
+            setSelected([]);
+            void load(filters);
+            refreshAlbums();
+            refreshTags();
+            router.refresh();
+          }}
+        />
+      ) : null}
+
       <div className="mb-3 flex flex-wrap items-end gap-3">
         <form
           role="search"
@@ -450,10 +580,24 @@ export function MediaLibrary({
           {items.map((m) => {
             const name = m.caption || m.originalFilename;
             return (
-              <li key={m.id} data-testid="media-tile">
+              <li key={m.id} data-testid="media-tile" className="relative">
+                {selecting && m.status !== 'failed' ? (
+                  <label className="absolute right-1 top-1 z-10 flex size-8 items-center justify-center rounded-md bg-surface/95">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(m.id)}
+                      onChange={() => toggle(m.id)}
+                      className="size-4"
+                    />
+                    <span className="sr-only">Select {name}</span>
+                  </label>
+                ) : null}
                 <button
                   type="button"
-                  onClick={() => setOpen(m.id)}
+                  onClick={() =>
+                    selecting && m.status !== 'failed' ? toggle(m.id) : setOpen(m.id)
+                  }
+                  aria-pressed={selecting ? selected.includes(m.id) : undefined}
                   className="group block w-full overflow-hidden rounded-md border border-border text-left focus-visible:outline-2 focus-visible:outline-brand"
                 >
                   <span className="relative flex aspect-square items-center justify-center bg-surface-muted">
@@ -519,6 +663,19 @@ export function MediaLibrary({
         </button>
       ) : null}
 
+      {albumDialog ? (
+        <AlbumDialog
+          organizationId={organizationId}
+          projectId={project.id}
+          album={albumDialog === 'new' ? null : albumDialog}
+          onCancel={() => setAlbumDialog(null)}
+          onSaved={() => {
+            setAlbumDialog(null);
+            toast(albumDialog === 'new' ? 'Album created.' : 'Album saved.');
+            refreshAlbums();
+          }}
+        />
+      ) : null}
       {open && index >= 0 ? (
         <MediaViewer
           organizationId={organizationId}

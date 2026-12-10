@@ -47,8 +47,15 @@ function activityDetail(action: string, metadata: Record<string, unknown>) {
 }
 
 /** PRD v1.1 C.4/C.5 project detail: the jobsite's photos, videos, files and activity. */
-export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
+export default async function ProjectPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<{ media?: string }>;
+}) {
   const { projectId } = await params;
+  const { media: openMedia } = await searchParams;
   const me = await requireMe(`/app/projects/${projectId}`);
   const organization = await requireActiveOrganization(me);
   const permissions = new Set(organization.membership.permissions);
@@ -103,6 +110,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
             canArchive={permissions.has('media.delete')}
             canComment={permissions.has('media.upload')}
             canManageMedia={permissions.has('media.manage')}
+            initialOpen={openMedia}
           />
           <Comparisons
             organizationId={organization.id}

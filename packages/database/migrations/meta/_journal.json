@@ -127,6 +127,13 @@
       "when": 1796905943278,
       "tag": "0017_media_annotations_comparisons",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796906675242,
+      "tag": "0018_media_albums",
+      "breakpoints": true
     }
   ]
 }

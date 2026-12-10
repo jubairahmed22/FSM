@@ -880,4 +880,157 @@ describe('[VIS-001][VIS-005][VIS-011][VIS-034] work projects and media (PRD v1.1
       .expect(422);
     await other.agent.get(`/api/v1/media/${before.id}/annotations`).set(oh).expect(404);
   });
+
+  it('[VIS-013] albums, per-item bulk actions and the company feed', async () => {
+    const s = await setup();
+    const finance = await s.owner.addMember('finance', 'Fin Ance');
+    const tech = await s.owner.addMember('technician', 'Tara Tech');
+    const bytes = (n: number) => Buffer.concat([png, Buffer.from([n])]);
+    const mine = await upload(s.owner.agent, s.h, s.projectId, bytes(1), { fileName: 'a.png' });
+    const theirs = await upload(finance.agent, s.h, s.projectId, bytes(2), { fileName: 'b.png' });
+    const other = (
+      await s.owner.agent
+        .post('/api/v1/projects')
+        .set(s.h)
+        .send({ name: 'Other site', customerId: s.customer.id })
+        .expect(201)
+    ).body;
+    const elsewhere = await upload(s.owner.agent, s.h, other.id, bytes(3), { fileName: 'c.png' });
+
+    // Albums belong to a project.
+    const album = await finance.agent
+      .post(`/api/v1/projects/${s.projectId}/albums`)
+      .set(s.h)
+      .send({ name: 'Roof', description: 'Ridge and flashing' });
+    expect(album.status, JSON.stringify(album.body)).toBe(201);
+    expect(album.body).toMatchObject({ name: 'Roof', itemCount: 0, canEdit: true });
+
+    const bulk = (agent: Agent, body: object) =>
+      agent.post('/api/v1/media/bulk-actions').set(s.h).send(body);
+    const added = await bulk(finance.agent, {
+      action: 'add_to_album',
+      albumId: album.body.id,
+      mediaIds: [mine.id, theirs.id, elsewhere.id],
+    });
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    expect(added.body).toEqual({
+      action: 'add_to_album',
+      succeeded: [mine.id, theirs.id],
+      failed: [{ id: elsewhere.id, code: 'other_project', message: expect.any(String) }],
+    });
+    const inAlbum = (
+      await s.owner.agent
+        .get(`/api/v1/projects/${s.projectId}/media?albumId=${album.body.id}`)
+        .set(s.h)
+        .expect(200)
+    ).body.data;
+    expect(inAlbum).toHaveLength(2);
+    expect(
+      (await s.owner.agent.get(`/api/v1/projects/${s.projectId}/albums`).set(s.h)).body.data[0]
+        .itemCount,
+    ).toBe(2);
+
+    // Per-item authorization: finance tags only its own upload.
+    const tagged = await bulk(finance.agent, {
+      action: 'tag',
+      tags: ['Roof'],
+      mediaIds: [mine.id, theirs.id],
+    }).expect(200);
+    expect(tagged.body.succeeded).toEqual([theirs.id]);
+    expect(tagged.body.failed).toEqual([
+      { id: mine.id, code: 'forbidden', message: expect.any(String) },
+    ]);
+    const owned = await bulk(s.owner.agent, {
+      action: 'set_category',
+      category: 'after',
+      mediaIds: [mine.id, theirs.id],
+    }).expect(200);
+    expect(owned.body.succeeded).toHaveLength(2);
+
+    // Whole-request permissions for move and archive.
+    await bulk(finance.agent, { action: 'archive', reason: 'x', mediaIds: [theirs.id] }).expect(
+      403,
+    );
+    await bulk(finance.agent, {
+      action: 'move',
+      projectId: other.id,
+      reason: 'x',
+      mediaIds: [theirs.id],
+    }).expect(403);
+    // Moving leaves the old project's album.
+    const moved = await bulk(s.owner.agent, {
+      action: 'move',
+      projectId: other.id,
+      reason: 'Wrong site',
+      mediaIds: [theirs.id],
+    }).expect(200);
+    expect(moved.body.succeeded).toEqual([theirs.id]);
+    expect(
+      (await s.owner.agent.get(`/api/v1/projects/${s.projectId}/albums`).set(s.h)).body.data[0]
+        .itemCount,
+    ).toBe(1);
+
+    // The album owner or media.manage removes items; others only their own additions.
+    await bulk(s.owner.agent, {
+      action: 'remove_from_album',
+      albumId: album.body.id,
+      mediaIds: [mine.id],
+    }).expect(200);
+    const archivedAlbum = await finance.agent
+      .post(`/api/v1/albums/${album.body.id}/archive`)
+      .set(s.h)
+      .send({ version: 1 })
+      .expect(200);
+    expect(archivedAlbum.body.archivedAt).not.toBeNull();
+    await bulk(s.owner.agent, {
+      action: 'add_to_album',
+      albumId: album.body.id,
+      mediaIds: [mine.id],
+    }).expect(409);
+
+    const feedActions = (
+      await s.owner.agent.get(`/api/v1/projects/${s.projectId}/activity`).set(s.h)
+    ).body.data.map((e: { body: string }) => e.body);
+    expect(feedActions.slice(0, 4)).toEqual([
+      'album.archived',
+      'album.items_removed',
+      'media.moved',
+      'media.updated',
+    ]);
+
+    // Company feed: every visible project, filterable; technicians see assigned projects only.
+    const feed = async (agent: Agent, query = '') =>
+      (await agent.get(`/api/v1/media${query}`).set(s.h).expect(200)).body.data.map(
+        (m: { originalFilename: string; project: { name: string } }) =>
+          `${m.originalFilename}@${m.project.name}`,
+      );
+    expect(await feed(s.owner.agent)).toEqual([
+      'c.png@Other site',
+      'b.png@Other site',
+      `a.png@${s.job.number} · Roof repair`,
+    ]);
+    expect(await feed(s.owner.agent, `?projectId=${s.projectId}`)).toEqual([
+      `a.png@${s.job.number} · Roof repair`,
+    ]);
+    expect(await feed(s.owner.agent, `?uploadedBy=${finance.userId}`)).toEqual([
+      'b.png@Other site',
+    ]);
+    expect(await feed(s.owner.agent, '?category=after')).toHaveLength(2);
+    expect(await feed(s.owner.agent, '?from=2000-01-01&to=2000-01-02')).toEqual([]);
+    expect(await feed(s.owner.agent, `?q=roof`)).toEqual(['b.png@Other site']);
+    expect(await feed(tech.agent)).toEqual([]);
+
+    // Another organization's feed and bulk actions do not reach these items.
+    const stranger = await ownerWithOrg();
+    const oh = { 'X-Organization-Id': stranger.organizationId };
+    expect((await stranger.agent.get('/api/v1/media').set(oh).expect(200)).body.data).toEqual([]);
+    const theirTry = await stranger.agent
+      .post('/api/v1/media/bulk-actions')
+      .set(oh)
+      .send({ action: 'set_category', category: 'issue', mediaIds: [mine.id] })
+      .expect(200);
+    expect(theirTry.body.failed).toEqual([
+      { id: mine.id, code: 'media_not_found', message: expect.any(String) },
+    ]);
+  });
 });

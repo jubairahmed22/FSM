@@ -220,10 +220,28 @@ export const MediaListQuerySchema = z.object({
   category: z.enum(MEDIA_CATEGORIES).optional(),
   visitId: z.uuid().optional(),
   tagId: z.uuid().optional(),
+  albumId: z.uuid().optional(),
   q: z.string().trim().max(100).optional().describe('Words in captions, file names or tags'),
   archived: z.stringbool().default(false),
   limit: z.coerce.number().int().min(1).max(100).default(48),
   cursor: z.string().max(100).optional().describe('The `nextCursor` of the previous page'),
+});
+
+const Day = z.iso.date();
+
+/** The company feed (C.5.5): recent media across the projects the caller can see. */
+export const MediaFeedQuerySchema = z.object({
+  projectId: z.uuid().optional(),
+  customerId: z.uuid().optional(),
+  uploadedBy: z.uuid().optional(),
+  kind: z.enum(MEDIA_KINDS).optional(),
+  category: z.enum(MEDIA_CATEGORIES).optional(),
+  tagId: z.uuid().optional(),
+  q: z.string().trim().max(100).optional(),
+  from: Day.optional().describe('First upload day, in the organization’s time zone'),
+  to: Day.optional().describe('Last upload day, in the organization’s time zone'),
+  limit: z.coerce.number().int().min(1).max(100).default(48),
+  cursor: z.string().max(100).optional(),
 });
 
 // ---- Tags and comments (VIS-012, VIS-018) -----------------------------------------------------
@@ -409,6 +427,92 @@ export type CreateComparisonInput = z.output<typeof CreateComparisonSchema>;
 export type UpdateComparisonInput = z.output<typeof UpdateComparisonSchema>;
 export type Comparison = z.infer<typeof ComparisonSchema>;
 
+// ---- Albums and bulk actions (VIS-013) ---------------------------------------------------------
+
+export const CreateAlbumSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Name the album').max(80),
+    description: z.string().trim().max(1000).default(''),
+  })
+  .meta({ id: 'CreateAlbum' });
+
+export const UpdateAlbumSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Name the album').max(80),
+    description: z.string().trim().max(1000),
+  })
+  .partial()
+  .extend({ version: Version })
+  .meta({ id: 'UpdateAlbum' });
+
+export const AlbumSchema = z
+  .object({
+    id: z.uuid(),
+    projectId: z.uuid(),
+    name: z.string(),
+    description: z.string(),
+    itemCount: z.int(),
+    coverUrl: z.url().nullable(),
+    createdBy: Ref,
+    archivedAt: Instant.nullable(),
+    canEdit: z.boolean(),
+    updatedAt: Instant,
+    version: z.int(),
+  })
+  .meta({ id: 'Album' });
+
+export const BULK_ACTIONS = [
+  'tag',
+  'untag',
+  'set_category',
+  'add_to_album',
+  'remove_from_album',
+  'move',
+  'archive',
+] as const;
+
+/** One action over up to 100 assets; each asset is authorized on its own (VIS-013). */
+export const BulkActionSchema = z
+  .discriminatedUnion('action', [
+    z.object({ action: z.literal('tag'), tags: z.array(LabelName).min(1).max(20) }),
+    z.object({ action: z.literal('untag'), tagId: z.uuid() }),
+    z.object({ action: z.literal('set_category'), category: z.enum(MEDIA_CATEGORIES).nullable() }),
+    z.object({ action: z.enum(['add_to_album', 'remove_from_album']), albumId: z.uuid() }),
+    z.object({
+      action: z.literal('move'),
+      projectId: z.uuid(),
+      reason: z.string().trim().min(1, 'Give a reason').max(500),
+    }),
+    z.object({
+      action: z.literal('archive'),
+      reason: z.string().trim().min(1, 'Give a reason').max(500),
+    }),
+  ])
+  .and(z.object({ mediaIds: z.array(z.uuid()).min(1).max(100) }))
+  .meta({ id: 'BulkAction' });
+
+export const BulkResultSchema = z
+  .object({
+    action: z.enum(BULK_ACTIONS),
+    succeeded: z.array(z.uuid()),
+    /** Items left unchanged, each with the reason. */
+    failed: z.array(z.object({ id: z.uuid(), code: z.string(), message: z.string() })),
+  })
+  .meta({ id: 'BulkResult' });
+
+export const FeedItemSchema = MediaSchema.extend({
+  project: z.object({ id: z.uuid(), name: z.string(), customer: Ref }),
+}).meta({ id: 'FeedItem' });
+
+export type MediaFeedQuery = z.output<typeof MediaFeedQuerySchema>;
+export type FeedItem = z.infer<typeof FeedItemSchema>;
+export type CreateAlbumInput = z.output<typeof CreateAlbumSchema>;
+export type UpdateAlbumInput = z.output<typeof UpdateAlbumSchema>;
+export type Album = z.infer<typeof AlbumSchema>;
+export type BulkActionInput = z.output<typeof BulkActionSchema>;
+export type BulkAction = (typeof BULK_ACTIONS)[number];
+export type BulkResult = z.infer<typeof BulkResultSchema>;
+
 export type CreateProjectInput = z.output<typeof CreateProjectSchema>;
 export type UpdateProjectInput = z.output<typeof UpdateProjectSchema>;
 export type ProjectListQuery = z.output<typeof ProjectListQuerySchema>;
@@ -432,6 +536,7 @@ const projectParams = z.object({ projectId: z.uuid() });
 const mediaParams = z.object({ mediaId: z.uuid() });
 const commentParams = z.object({ commentId: z.uuid() });
 const comparisonParams = z.object({ comparisonId: z.uuid() });
+const albumParams = z.object({ albumId: z.uuid() });
 
 export const projectRoutes = {
   list: defineRoute({
@@ -719,6 +824,73 @@ export const projectRoutes = {
     access: upload,
     request: { params: comparisonParams, body: VersionOnlySchema },
     responses: { 200: ComparisonSchema },
+    errors: [404, 409],
+  }),
+  feed: defineRoute({
+    operationId: 'mediaFeed',
+    method: 'get',
+    path: '/media',
+    summary: 'Company feed of recent photos, videos and files (C.5.5)',
+    tags: ['Media'],
+    access: read,
+    request: { query: MediaFeedQuerySchema },
+    responses: {
+      200: z.object({ data: z.array(FeedItemSchema), nextCursor: z.string().nullable() }),
+    },
+  }),
+  bulk: defineRoute({
+    operationId: 'bulkMediaAction',
+    method: 'post',
+    path: '/media/bulk-actions',
+    summary: 'Apply one action to many assets, reporting each result (VIS-013)',
+    tags: ['Media'],
+    access: upload,
+    request: { body: BulkActionSchema },
+    responses: { 200: BulkResultSchema },
+    errors: [404, 409],
+  }),
+  albums: defineRoute({
+    operationId: 'listAlbums',
+    method: 'get',
+    path: '/projects/{projectId}/albums',
+    summary: 'Albums in a project',
+    tags: ['Projects'],
+    access: read,
+    request: { params: projectParams },
+    responses: { 200: z.object({ data: z.array(AlbumSchema) }) },
+    errors: [404],
+  }),
+  createAlbum: defineRoute({
+    operationId: 'createAlbum',
+    method: 'post',
+    path: '/projects/{projectId}/albums',
+    summary: 'Create an album in a project',
+    tags: ['Projects'],
+    access: upload,
+    request: { params: projectParams, body: CreateAlbumSchema },
+    responses: { 201: AlbumSchema },
+    errors: [404, 409],
+  }),
+  updateAlbum: defineRoute({
+    operationId: 'updateAlbum',
+    method: 'patch',
+    path: '/albums/{albumId}',
+    summary: 'Rename or describe an album (its creator or `media.manage`)',
+    tags: ['Projects'],
+    access: upload,
+    request: { params: albumParams, body: UpdateAlbumSchema },
+    responses: { 200: AlbumSchema },
+    errors: [404, 409],
+  }),
+  archiveAlbum: defineRoute({
+    operationId: 'archiveAlbum',
+    method: 'post',
+    path: '/albums/{albumId}/archive',
+    summary: 'Archive an album; its photos stay in the project',
+    tags: ['Projects'],
+    access: upload,
+    request: { params: albumParams, body: VersionOnlySchema },
+    responses: { 200: AlbumSchema },
     errors: [404, 409],
   }),
 };

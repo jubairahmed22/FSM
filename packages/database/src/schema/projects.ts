@@ -463,3 +463,67 @@ export const mediaComparisons = pgTable(
 
 export type MediaAnnotationRevision = typeof mediaAnnotationRevisions.$inferSelect;
 export type MediaComparison = typeof mediaComparisons.$inferSelect;
+
+/** Albums (VIS-013): named sets of a project's media, e.g. "Roof" or "Final walkthrough". */
+export const mediaAlbums = pgTable(
+  'media_albums',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    projectId: uuid().notNull(),
+    name: text().notNull(),
+    description: text().notNull().default(''),
+    createdByUserId: uuid().notNull(),
+    archivedAt: timestamp({ withTimezone: true }),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('media_albums_org_id_unique').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'media_albums_project_fk',
+      columns: [t.organizationId, t.projectId],
+      foreignColumns: [workProjects.organizationId, workProjects.id],
+    }),
+    foreignKey({
+      name: 'media_albums_creator_fk',
+      columns: [t.organizationId, t.createdByUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    index('media_albums_project_idx').on(t.organizationId, t.projectId),
+    check('media_albums_name_check', sql`length(${t.name}) between 1 and 80`),
+    check('media_albums_description_check', sql`length(${t.description}) <= 1000`),
+  ],
+);
+
+export const mediaAlbumItems = pgTable(
+  'media_album_items',
+  {
+    organizationId: organizationId().references(() => organizations.id),
+    albumId: uuid().notNull(),
+    assetId: uuid().notNull(),
+    addedByUserId: uuid().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.albumId, t.assetId] }),
+    foreignKey({
+      name: 'media_album_items_album_fk',
+      columns: [t.organizationId, t.albumId],
+      foreignColumns: [mediaAlbums.organizationId, mediaAlbums.id],
+    }),
+    foreignKey({
+      name: 'media_album_items_asset_fk',
+      columns: [t.organizationId, t.assetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    foreignKey({
+      name: 'media_album_items_adder_fk',
+      columns: [t.organizationId, t.addedByUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    index('media_album_items_asset_idx').on(t.organizationId, t.assetId),
+  ],
+);
+
+export type MediaAlbum = typeof mediaAlbums.$inferSelect;

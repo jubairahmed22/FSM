@@ -42,8 +42,10 @@ import {
   jobs,
   jobVisits,
   lt,
+  mediaAlbumItems,
   mediaAnnotationRevisions,
   mediaAssets,
+  mediaComparisons,
   mediaAssetTags,
   mediaTags,
   mediaVariants,
@@ -137,6 +139,11 @@ export class ProjectsService {
     @Inject(STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
+  /** A short-lived URL for viewing a stored object. */
+  signView(key: string) {
+    return this.storage.presignDownload(key, VIEW_URL_SECONDS);
+  }
+
   tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
     return withTenant(this.database.db, tenant, fn);
   }
@@ -145,7 +152,7 @@ export class ProjectsService {
     tx: Transaction,
     tenant: TenantContext,
     action: string,
-    entity: { type: 'project' | 'media' | 'comment' | 'comparison'; id: string },
+    entity: { type: 'project' | 'media' | 'comment' | 'comparison' | 'album'; id: string },
     metadata: Record<string, unknown>,
   ) {
     return recordAuditEvent(tx, {
@@ -734,6 +741,47 @@ export class ProjectsService {
     return (await this.present(tx, tenant, [asset]))[0]!;
   }
 
+  /** Filters shared by a project's library and the company feed. */
+  mediaFilters(query: {
+    kind?: string;
+    category?: string;
+    visitId?: string;
+    tagId?: string;
+    albumId?: string;
+    q?: string;
+  }): (SQL | undefined)[] {
+    const conditions: (SQL | undefined)[] = [];
+    if (query.kind) conditions.push(eq(mediaAssets.kind, query.kind as Media['kind']));
+    if (query.category)
+      conditions.push(eq(mediaAssets.category, query.category as NonNullable<Media['category']>));
+    if (query.visitId) conditions.push(eq(mediaAssets.visitId, query.visitId));
+    if (query.tagId) {
+      conditions.push(sql`exists (select 1 from media_asset_tags t
+        where t.organization_id = "media_assets"."organization_id"
+        and t.asset_id = "media_assets"."id" and t.tag_id = ${query.tagId})`);
+    }
+    for (const word of searchWords(query.q ?? '')) {
+      // VIS-033: every word must prefix-match the caption or file name, or start a tag.
+      conditions.push(
+        or(
+          sql`to_tsvector('simple', ${mediaAssets.caption} || ' ' || ${mediaAssets.originalFilename})
+          @@ to_tsquery('simple', ${`${word}:*`})`,
+          sql`${mediaAssets.originalFilename} ilike ${`%${likeEscape(word)}%`}`,
+          sql`exists (select 1 from media_asset_tags t join media_tags g
+          on g.organization_id = t.organization_id and g.id = t.tag_id
+          where t.organization_id = "media_assets"."organization_id"
+            and t.asset_id = "media_assets"."id" and g.name ilike ${`${likeEscape(word)}%`})`,
+        ),
+      );
+    }
+    if (query.albumId) {
+      conditions.push(sql`exists (select 1 from media_album_items i
+        where i.organization_id = "media_assets"."organization_id"
+          and i.asset_id = "media_assets"."id" and i.album_id = ${query.albumId})`);
+    }
+    return conditions;
+  }
+
   listMedia(tenant: TenantContext, projectId: string, query: MediaListQuery) {
     return this.tx(tenant, async (tx) => {
       await this.project(tx, tenant, projectId);
@@ -744,28 +792,7 @@ export class ProjectsService {
         ne(mediaAssets.status, 'uploading'),
         query.archived ? isNotNull(mediaAssets.archivedAt) : isNull(mediaAssets.archivedAt),
       ];
-      if (query.kind) conditions.push(eq(mediaAssets.kind, query.kind));
-      if (query.category) conditions.push(eq(mediaAssets.category, query.category));
-      if (query.visitId) conditions.push(eq(mediaAssets.visitId, query.visitId));
-      if (query.tagId) {
-        conditions.push(sql`exists (select 1 from media_asset_tags t
-          where t.organization_id = "media_assets"."organization_id"
-            and t.asset_id = "media_assets"."id" and t.tag_id = ${query.tagId})`);
-      }
-      for (const word of searchWords(query.q ?? '')) {
-        // VIS-033: every word must prefix-match the caption or file name, or start a tag.
-        conditions.push(
-          or(
-            sql`to_tsvector('simple', ${mediaAssets.caption} || ' ' || ${mediaAssets.originalFilename})
-              @@ to_tsquery('simple', ${`${word}:*`})`,
-            sql`${mediaAssets.originalFilename} ilike ${`%${likeEscape(word)}%`}`,
-            sql`exists (select 1 from media_asset_tags t join media_tags g
-              on g.organization_id = t.organization_id and g.id = t.tag_id
-              where t.organization_id = "media_assets"."organization_id"
-                and t.asset_id = "media_assets"."id" and g.name ilike ${`${likeEscape(word)}%`})`,
-          ),
-        );
-      }
+      conditions.push(...this.mediaFilters(query));
       if (query.cursor) {
         if (!/^[0-9a-f-]{36}$/.test(query.cursor)) {
           throw invalid('query.cursor', 'invalid_cursor', 'Invalid cursor');
@@ -1030,67 +1057,120 @@ export class ProjectsService {
   /** VIS-001: correcting the project is allowed and always audited on both projects' feeds. */
   moveMedia(tenant: TenantContext, id: string, input: MoveMediaInput): Promise<Media> {
     return this.tx(tenant, async (tx) => {
-      const asset = await this.asset(tx, tenant, id, true);
-      if (asset.version !== input.version) throw conflict('photo');
-      if (asset.projectId === input.projectId) return this.one(tx, tenant, id);
-      let target;
-      try {
-        target = await this.project(tx, tenant, input.projectId);
-      } catch {
-        throw invalid('body.projectId', 'invalid_project', 'Choose another project');
-      }
-      if (target.archivedAt) throw archived();
-      await tx
-        .update(mediaAssets)
-        .set({
-          projectId: target.id,
-          jobId: target.jobId,
-          visitId: null,
-          version: input.version + 1,
-        })
-        .where(and(eq(mediaAssets.organizationId, tenant.organizationId), eq(mediaAssets.id, id)));
+      await this.moveIn(tx, tenant, id, input);
+      return this.one(tx, tenant, id);
+    });
+  }
+
+  async moveIn(
+    tx: Transaction,
+    tenant: TenantContext,
+    id: string,
+    input: { projectId: string; reason: string; version?: number },
+    extra: Record<string, unknown> = {},
+  ): Promise<void> {
+    const asset = await this.asset(tx, tenant, id, true);
+    if (input.version !== undefined && asset.version !== input.version) throw conflict('photo');
+    if (asset.projectId === input.projectId) return;
+    let target;
+    try {
+      target = await this.project(tx, tenant, input.projectId);
+    } catch {
+      throw invalid('body.projectId', 'invalid_project', 'Choose another project');
+    }
+    if (target.archivedAt) throw archived();
+    await tx
+      .update(mediaAssets)
+      .set({
+        projectId: target.id,
+        jobId: target.jobId,
+        visitId: null,
+        version: asset.version + 1,
+      })
+      .where(and(eq(mediaAssets.organizationId, tenant.organizationId), eq(mediaAssets.id, id)));
+    await this.audit(
+      tx,
+      tenant,
+      'media.moved',
+      { type: 'media', id },
+      {
+        projectId: target.id,
+        fromProjectId: asset.projectId,
+        reason: input.reason,
+        fileName: asset.originalFilename,
+        ...extra,
+      },
+    );
+    // Albums and before/after pairs belong to the old project; the asset leaves them.
+    await tx
+      .delete(mediaAlbumItems)
+      .where(
+        and(
+          eq(mediaAlbumItems.organizationId, tenant.organizationId),
+          eq(mediaAlbumItems.assetId, id),
+        ),
+      );
+    const pairs = await tx
+      .update(mediaComparisons)
+      .set({ archivedAt: sql`now()`, version: sql`${mediaComparisons.version} + 1` })
+      .where(
+        and(
+          eq(mediaComparisons.organizationId, tenant.organizationId),
+          isNull(mediaComparisons.archivedAt),
+          or(eq(mediaComparisons.beforeAssetId, id), eq(mediaComparisons.afterAssetId, id)),
+        ),
+      )
+      .returning({ id: mediaComparisons.id, title: mediaComparisons.title });
+    for (const pair of pairs) {
       await this.audit(
         tx,
         tenant,
-        'media.moved',
-        { type: 'media', id },
-        {
-          projectId: target.id,
-          fromProjectId: asset.projectId,
-          reason: input.reason,
-          fileName: asset.originalFilename,
-        },
+        'comparison.archived',
+        { type: 'comparison', id: pair.id },
+        { projectId: asset.projectId, title: pair.title, reason: 'photo_moved' },
       );
-      return this.one(tx, tenant, id);
-    });
+    }
   }
 
   /** VIS-034: archiving hides an asset; the original object and its row are retained. */
   archiveMedia(tenant: TenantContext, id: string, input: ArchiveMediaInput): Promise<Media> {
     return this.tx(tenant, async (tx) => {
-      const asset = await this.asset(tx, tenant, id, true);
-      if (asset.version !== input.version) throw conflict('photo');
-      if (!asset.archivedAt) {
-        await tx
-          .update(mediaAssets)
-          .set({
-            archivedAt: sql`now()`,
-            archivedByUserId: tenant.userId,
-            version: input.version + 1,
-          })
-          .where(
-            and(eq(mediaAssets.organizationId, tenant.organizationId), eq(mediaAssets.id, id)),
-          );
-        await this.audit(
-          tx,
-          tenant,
-          'media.archived',
-          { type: 'media', id },
-          { projectId: asset.projectId, reason: input.reason, fileName: asset.originalFilename },
-        );
-      }
+      await this.archiveIn(tx, tenant, id, input);
       return this.one(tx, tenant, id);
     });
+  }
+
+  async archiveIn(
+    tx: Transaction,
+    tenant: TenantContext,
+    id: string,
+    input: { reason: string; version?: number },
+    extra: Record<string, unknown> = {},
+  ): Promise<void> {
+    const asset = await this.asset(tx, tenant, id, true);
+    if (input.version !== undefined && asset.version !== input.version) throw conflict('photo');
+    if (!asset.archivedAt) {
+      await tx
+        .update(mediaAssets)
+        .set({
+          archivedAt: sql`now()`,
+          archivedByUserId: tenant.userId,
+          version: asset.version + 1,
+        })
+        .where(and(eq(mediaAssets.organizationId, tenant.organizationId), eq(mediaAssets.id, id)));
+      await this.audit(
+        tx,
+        tenant,
+        'media.archived',
+        { type: 'media', id },
+        {
+          projectId: asset.projectId,
+          reason: input.reason,
+          fileName: asset.originalFilename,
+          ...extra,
+        },
+      );
+    }
   }
 
   // ---- Tags (VIS-012) ---------------------------------------------------------------------------
@@ -1115,84 +1195,93 @@ export class ProjectsService {
 
   tagMedia(tenant: TenantContext, id: string, input: TagMediaInput): Promise<Media> {
     return this.tx(tenant, async (tx) => {
-      const org = tenant.organizationId;
-      const asset = await this.asset(tx, tenant, id, true);
-      if (!this.canEdit(tenant, asset)) {
-        throw new ApiError(403, 'forbidden', 'You can only tag your own uploads.');
-      }
-      if (asset.archivedAt) {
-        throw new ApiError(409, 'media_archived', 'This photo is archived.');
-      }
-      const add = firstSpellings(input.add);
-      if (add.length > 0) {
-        await tx
-          .insert(mediaTags)
-          .values(
-            add.map((name) => ({ organizationId: org, name, createdByUserId: tenant.userId })),
-          )
-          .onConflictDoNothing();
-      }
-      const addIds =
-        add.length === 0
-          ? []
-          : await tx
-              .select({ id: mediaTags.id, name: mediaTags.name })
-              .from(mediaTags)
-              .where(and(eq(mediaTags.organizationId, org), inArray(mediaTags.name, add)));
-      const remove = input.remove.filter((r) => !addIds.some((a) => a.id === r));
-      const removed =
-        remove.length === 0
-          ? []
-          : await tx
-              .delete(mediaAssetTags)
-              .where(
-                and(
-                  eq(mediaAssetTags.organizationId, org),
-                  eq(mediaAssetTags.assetId, id),
-                  inArray(mediaAssetTags.tagId, remove),
-                ),
-              )
-              .returning({ tagId: mediaAssetTags.tagId });
-      const added =
-        addIds.length === 0
-          ? []
-          : await tx
-              .insert(mediaAssetTags)
-              .values(
-                addIds.map((t) => ({
-                  organizationId: org,
-                  assetId: id,
-                  tagId: t.id,
-                  createdByUserId: tenant.userId,
-                })),
-              )
-              .onConflictDoNothing()
-              .returning({ tagId: mediaAssetTags.tagId });
-      if (added.length + removed.length > 0) {
-        const names = async (tagIds: string[]) =>
-          tagIds.length === 0
-            ? []
-            : (
-                await tx
-                  .select({ name: mediaTags.name })
-                  .from(mediaTags)
-                  .where(and(eq(mediaTags.organizationId, org), inArray(mediaTags.id, tagIds)))
-              ).map((r) => r.name);
-        await this.audit(
-          tx,
-          tenant,
-          'media.tagged',
-          { type: 'media', id },
-          {
-            projectId: asset.projectId,
-            fileName: asset.originalFilename,
-            added: await names(added.map((a) => a.tagId)),
-            removed: await names(removed.map((r) => r.tagId)),
-          },
-        );
-      }
+      await this.tagIn(tx, tenant, id, input);
       return this.one(tx, tenant, id);
     });
+  }
+
+  async tagIn(
+    tx: Transaction,
+    tenant: TenantContext,
+    id: string,
+    input: TagMediaInput,
+    extra: Record<string, unknown> = {},
+  ): Promise<void> {
+    const org = tenant.organizationId;
+    const asset = await this.asset(tx, tenant, id, true);
+    if (!this.canEdit(tenant, asset)) {
+      throw new ApiError(403, 'forbidden', 'You can only tag your own uploads.');
+    }
+    if (asset.archivedAt) {
+      throw new ApiError(409, 'media_archived', 'This photo is archived.');
+    }
+    const add = firstSpellings(input.add);
+    if (add.length > 0) {
+      await tx
+        .insert(mediaTags)
+        .values(add.map((name) => ({ organizationId: org, name, createdByUserId: tenant.userId })))
+        .onConflictDoNothing();
+    }
+    const addIds =
+      add.length === 0
+        ? []
+        : await tx
+            .select({ id: mediaTags.id, name: mediaTags.name })
+            .from(mediaTags)
+            .where(and(eq(mediaTags.organizationId, org), inArray(mediaTags.name, add)));
+    const remove = input.remove.filter((r) => !addIds.some((a) => a.id === r));
+    const removed =
+      remove.length === 0
+        ? []
+        : await tx
+            .delete(mediaAssetTags)
+            .where(
+              and(
+                eq(mediaAssetTags.organizationId, org),
+                eq(mediaAssetTags.assetId, id),
+                inArray(mediaAssetTags.tagId, remove),
+              ),
+            )
+            .returning({ tagId: mediaAssetTags.tagId });
+    const added =
+      addIds.length === 0
+        ? []
+        : await tx
+            .insert(mediaAssetTags)
+            .values(
+              addIds.map((t) => ({
+                organizationId: org,
+                assetId: id,
+                tagId: t.id,
+                createdByUserId: tenant.userId,
+              })),
+            )
+            .onConflictDoNothing()
+            .returning({ tagId: mediaAssetTags.tagId });
+    if (added.length + removed.length > 0) {
+      const names = async (tagIds: string[]) =>
+        tagIds.length === 0
+          ? []
+          : (
+              await tx
+                .select({ name: mediaTags.name })
+                .from(mediaTags)
+                .where(and(eq(mediaTags.organizationId, org), inArray(mediaTags.id, tagIds)))
+            ).map((r) => r.name);
+      await this.audit(
+        tx,
+        tenant,
+        'media.tagged',
+        { type: 'media', id },
+        {
+          projectId: asset.projectId,
+          fileName: asset.originalFilename,
+          added: await names(added.map((a) => a.tagId)),
+          removed: await names(removed.map((r) => r.tagId)),
+          ...extra,
+        },
+      );
+    }
   }
 
   // ---- Comments (VIS-018) -----------------------------------------------------------------------
