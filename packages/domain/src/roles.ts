@@ -78,6 +78,8 @@ export const ROLE_TEMPLATES: Record<SystemRoleKey, RoleTemplate> = {
       'media.upload',
       'media.manage',
       'task.manage',
+      'report.create',
+      'share.manage',
       // PRD matrix: invoice issue is "permission-based" and payments "record only if granted":
       // read access by default, issuing/recording must be granted explicitly. ASSUMPTION.
       'invoice.read',
@@ -96,6 +98,8 @@ export const ROLE_TEMPLATES: Record<SystemRoleKey, RoleTemplate> = {
       'visit.complete_assigned',
       'project.read_assigned',
       'media.upload',
+      // Plan §12.4: technicians draft reports for the projects they can see.
+      'report.create',
     ],
   },
   finance: {
@@ -110,6 +114,9 @@ export const ROLE_TEMPLATES: Record<SystemRoleKey, RoleTemplate> = {
       'reports.view',
       'project.read',
       'media.upload',
+      'report.create',
+      'report.approve',
+      'share.manage',
       'invoice.read',
       'invoice.create',
       'invoice.issue',

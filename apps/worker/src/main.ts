@@ -5,6 +5,7 @@ import { loadConfig } from './config.js';
 import { createDomainEventProcessor, createHandlers } from './consumers.js';
 import { createSmtpMailer } from './email/mailer.js';
 import { createMediaProcessor } from './media/process-media.js';
+import { createReportRenderer } from './reports/render-report.js';
 import { createS3MediaStore } from './media/storage.js';
 import { runOutboxRelay } from './outbox-relay.js';
 import {
@@ -29,6 +30,7 @@ const handlers = createHandlers({
   mailer: createSmtpMailer(config.smtpUrl, config.mailFrom),
   redis,
   processMedia: createMediaProcessor({ db: database.db, store: mediaStore }),
+  renderReport: createReportRenderer({ db: database.db, store: mediaStore }),
 });
 const worker = new Worker<DomainEventJob>(
   DOMAIN_EVENTS_QUEUE,

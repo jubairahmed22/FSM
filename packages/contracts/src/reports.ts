@@ -1,0 +1,318 @@
+import { z } from 'zod';
+import {
+  REPORT_MAX_ITEMS,
+  REPORT_PDF_STATUSES,
+  REPORT_REVISION_STATES,
+  REPORT_TEMPLATES,
+} from '@fsm/domain';
+import { AnnotationObjectSchema } from './projects.js';
+import { defineRoute } from './route.js';
+import { PostalAddressSchema } from './settings.js';
+
+const Instant = z.iso.datetime({ offset: true });
+const IsoDate = z.iso.date();
+const Ref = z.object({ id: z.uuid(), name: z.string() });
+const Version = z.int().min(1);
+const Caption = z.string().trim().max(2000);
+
+// ---- Drafts ------------------------------------------------------------------------------------
+
+export const ReportItemInputSchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('photo'), mediaId: z.uuid(), caption: Caption.default('') }),
+    z.object({
+      kind: z.literal('comparison'),
+      comparisonId: z.uuid(),
+      caption: Caption.default(''),
+    }),
+  ])
+  .meta({ id: 'ReportItemInput' });
+
+const Items = z
+  .array(ReportItemInputSchema)
+  .max(REPORT_MAX_ITEMS, `A report can have up to ${REPORT_MAX_ITEMS} items`);
+
+const EditableFields = {
+  template: z.enum(REPORT_TEMPLATES),
+  title: z.string().trim().min(1, 'Give the report a title').max(200),
+  summary: z.string().trim().max(10000),
+  includeJobFacts: z.boolean(),
+  /** The complete, ordered list of items; it replaces the current items. */
+  items: Items,
+};
+
+/** VIS-021: a report draft of a project. */
+export const CreateReportSchema = z
+  .object({
+    ...EditableFields,
+    summary: EditableFields.summary.default(''),
+    includeJobFacts: EditableFields.includeJobFacts.default(true),
+    items: Items.default([]),
+  })
+  .meta({ id: 'CreateReport' });
+
+export const UpdateReportSchema = z
+  .object(EditableFields)
+  .partial()
+  .extend({ version: Version })
+  .meta({ id: 'UpdateReport' });
+
+export const GenerateReportSchema = z.object({ version: Version }).meta({ id: 'GenerateReport' });
+
+export const RevokeReportRevisionSchema = z
+  .object({ reason: z.string().trim().min(1, 'Give a reason').max(1000) })
+  .meta({ id: 'RevokeReportRevision' });
+
+export const ReportItemSchema = z
+  .discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('photo'),
+      mediaId: z.uuid(),
+      caption: z.string(),
+      /** False when the photo was archived or is not ready; it is skipped when generating. */
+      available: z.boolean(),
+      thumbnailUrl: z.string().nullable(),
+    }),
+    z.object({
+      kind: z.literal('comparison'),
+      comparisonId: z.uuid(),
+      caption: z.string(),
+      available: z.boolean(),
+      beforeThumbnailUrl: z.string().nullable(),
+      afterThumbnailUrl: z.string().nullable(),
+    }),
+  ])
+  .meta({ id: 'ReportItem' });
+
+export const ReportRevisionSummarySchema = z
+  .object({
+    id: z.uuid(),
+    revision: z.int(),
+    state: z.enum(REPORT_REVISION_STATES),
+    pdfStatus: z.enum(REPORT_PDF_STATUSES),
+    pdfFailure: z.string().nullable(),
+    itemCount: z.int(),
+    createdBy: Ref.nullable(),
+    createdAt: Instant,
+    reviewedBy: Ref.nullable(),
+    reviewedAt: Instant.nullable(),
+    revokedReason: z.string().nullable(),
+    /** Share links of this revision that still work. */
+    activeLinks: z.int(),
+    allowedActions: z.array(z.enum(['approve', 'revoke', 'share'])),
+  })
+  .meta({ id: 'ReportRevisionSummary' });
+
+export const ReportSummarySchema = z
+  .object({
+    id: z.uuid(),
+    projectId: z.uuid(),
+    template: z.enum(REPORT_TEMPLATES),
+    title: z.string(),
+    itemCount: z.int(),
+    latestRevision: z
+      .object({
+        revision: z.int(),
+        state: z.enum(REPORT_REVISION_STATES),
+        pdfStatus: z.enum(REPORT_PDF_STATUSES),
+      })
+      .nullable(),
+    approvedRevision: z.int().nullable(),
+    updatedAt: Instant,
+  })
+  .meta({ id: 'ReportSummary' });
+
+export const ReportSchema = z
+  .object({
+    id: z.uuid(),
+    project: z.object({ id: z.uuid(), title: z.string() }),
+    template: z.enum(REPORT_TEMPLATES),
+    title: z.string(),
+    summary: z.string(),
+    includeJobFacts: z.boolean(),
+    items: z.array(ReportItemSchema),
+    /** Newest first. */
+    revisions: z.array(ReportRevisionSummarySchema),
+    createdBy: Ref.nullable(),
+    createdAt: Instant,
+    updatedAt: Instant,
+    version: z.int(),
+  })
+  .meta({ id: 'Report' });
+
+// ---- Generated content (customer-facing) -------------------------------------------------------
+
+const ReportPhotoSchema = z.object({
+  mediaId: z.uuid(),
+  /** Short-lived URL of the preview image; null if it can no longer be shown. */
+  imageUrl: z.string().nullable(),
+  width: z.int().nullable(),
+  height: z.int().nullable(),
+  capturedAt: Instant.nullable(),
+  /** Markup the team marked as shareable, frozen at generation. */
+  annotations: z.array(AnnotationObjectSchema),
+});
+
+/**
+ * The frozen report (C.5.7). It never contains internal notes, prices, GPS or employee data
+ * beyond the preparer's name.
+ */
+export const ReportContentSchema = z
+  .object({
+    template: z.enum(REPORT_TEMPLATES),
+    title: z.string(),
+    summary: z.string(),
+    generatedOn: IsoDate,
+    locale: z.string(),
+    timezone: z.string(),
+    revision: z.int(),
+    preparedBy: z.string(),
+    business: z.object({
+      name: z.string(),
+      address: PostalAddressSchema.nullable(),
+      email: z.string().nullable(),
+      phone: z.string().nullable(),
+      logoUrl: z.string().nullable(),
+    }),
+    customer: z.object({ name: z.string(), location: z.string().nullable() }),
+    job: z.object({ number: z.string(), title: z.string() }).nullable(),
+    items: z.array(
+      z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('photo'), caption: z.string(), photo: ReportPhotoSchema }),
+        z.object({
+          kind: z.literal('comparison'),
+          caption: z.string(),
+          before: ReportPhotoSchema,
+          after: ReportPhotoSchema,
+        }),
+      ]),
+    ),
+  })
+  .meta({ id: 'ReportContent' });
+
+export const ReportRevisionSchema = ReportRevisionSummarySchema.extend({
+  reportId: z.uuid(),
+  content: ReportContentSchema,
+}).meta({ id: 'ReportRevision' });
+
+export type CreateReportInput = z.output<typeof CreateReportSchema>;
+export type UpdateReportInput = z.output<typeof UpdateReportSchema>;
+export type ReportItemInput = z.output<typeof ReportItemInputSchema>;
+export type Report = z.infer<typeof ReportSchema>;
+export type ReportSummary = z.infer<typeof ReportSummarySchema>;
+export type ReportRevisionSummary = z.infer<typeof ReportRevisionSummarySchema>;
+export type ReportRevision = z.infer<typeof ReportRevisionSchema>;
+export type ReportContent = z.infer<typeof ReportContentSchema>;
+
+const readAccess = {
+  kind: 'organization',
+  anyPermission: ['project.read', 'project.read_assigned'],
+} as const;
+const create = { kind: 'organization', permission: 'report.create' } as const;
+const approve = { kind: 'organization', permission: 'report.approve' } as const;
+const reportParams = z.object({ reportId: z.uuid() });
+const revisionParams = z.object({ reportId: z.uuid(), revision: z.coerce.number().int().min(1) });
+const PdfSchema = z.string().meta({ format: 'binary' });
+
+export const reportRoutes = {
+  list: defineRoute({
+    operationId: 'listProjectReports',
+    method: 'get',
+    path: '/projects/{projectId}/reports',
+    summary: 'Photo reports of a project, newest first (VIS-021)',
+    tags: ['Reports'],
+    access: readAccess,
+    request: { params: z.object({ projectId: z.uuid() }) },
+    responses: { 200: z.object({ data: z.array(ReportSummarySchema) }) },
+    errors: [404],
+  }),
+  create: defineRoute({
+    operationId: 'createReport',
+    method: 'post',
+    path: '/projects/{projectId}/reports',
+    summary: 'Start a photo report from a template with selected photos and pairs',
+    tags: ['Reports'],
+    access: create,
+    request: { params: z.object({ projectId: z.uuid() }), body: CreateReportSchema },
+    responses: { 201: ReportSchema },
+    errors: [404],
+  }),
+  get: defineRoute({
+    operationId: 'getReport',
+    method: 'get',
+    path: '/reports/{reportId}',
+    summary: 'A report draft with its items and revisions',
+    tags: ['Reports'],
+    access: readAccess,
+    request: { params: reportParams },
+    responses: { 200: ReportSchema },
+    errors: [404],
+  }),
+  update: defineRoute({
+    operationId: 'updateReport',
+    method: 'patch',
+    path: '/reports/{reportId}',
+    summary: 'Edit the draft; generated revisions do not change',
+    tags: ['Reports'],
+    access: create,
+    request: { params: reportParams, body: UpdateReportSchema },
+    responses: { 200: ReportSchema },
+    errors: [404, 409],
+  }),
+  generate: defineRoute({
+    operationId: 'generateReportRevision',
+    method: 'post',
+    path: '/reports/{reportId}/revisions',
+    summary: 'Freeze the draft as a new revision for review; the PDF is rendered in the background',
+    tags: ['Reports'],
+    access: create,
+    request: { params: reportParams, body: GenerateReportSchema },
+    responses: { 201: ReportSchema },
+    errors: [404, 409],
+  }),
+  revision: defineRoute({
+    operationId: 'getReportRevision',
+    method: 'get',
+    path: '/reports/{reportId}/revisions/{revision}',
+    summary: 'A generated revision with its frozen content',
+    tags: ['Reports'],
+    access: readAccess,
+    request: { params: revisionParams },
+    responses: { 200: ReportRevisionSchema },
+    errors: [404],
+  }),
+  pdf: defineRoute({
+    operationId: 'getReportRevisionPdf',
+    method: 'get',
+    path: '/reports/{reportId}/revisions/{revision}/pdf',
+    summary: 'The rendered PDF of a revision',
+    tags: ['Reports'],
+    access: readAccess,
+    request: { params: revisionParams },
+    produces: 'application/pdf',
+    responses: { 200: PdfSchema },
+    errors: [404, 409],
+  }),
+  approve: defineRoute({
+    operationId: 'approveReportRevision',
+    method: 'post',
+    path: '/reports/{reportId}/revisions/{revision}/approve',
+    summary: 'Approve a rendered revision; the previously approved one is superseded',
+    tags: ['Reports'],
+    access: approve,
+    request: { params: revisionParams },
+    responses: { 200: ReportSchema },
+    errors: [404, 409],
+  }),
+  revoke: defineRoute({
+    operationId: 'revokeReportRevision',
+    method: 'post',
+    path: '/reports/{reportId}/revisions/{revision}/revoke',
+    summary: 'Withdraw a revision with a reason; its share links stop working',
+    tags: ['Reports'],
+    access: approve,
+    request: { params: revisionParams, body: RevokeReportRevisionSchema },
+    responses: { 200: ReportSchema },
+    errors: [404, 409],
+  }),
+} as const;

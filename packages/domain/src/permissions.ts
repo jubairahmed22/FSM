@@ -65,6 +65,9 @@ export const PERMISSIONS = {
   'media.delete': 'Archive original media (retention controls)',
   'task.manage': 'Create, assign and edit project tasks',
   'checklist.template.manage': 'Create and publish checklist templates',
+  'report.create': 'Create photo reports and generate revisions',
+  'report.approve': 'Approve or revoke report revisions',
+  'share.manage': 'Create and revoke customer share links',
   // Insights
   'reports.view': 'View dashboard and reports',
 } as const;

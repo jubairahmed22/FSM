@@ -111,6 +111,21 @@ const MATRIX: { row: string; permissions: PermissionKey[]; yes: SystemRoleKey[] 
     yes: roles('owner', 'admin'),
   },
   {
+    row: 'Reports: create (technician on assigned projects)',
+    permissions: ['report.create'],
+    yes: roles('owner', 'admin', 'dispatcher', 'technician', 'finance'),
+  },
+  {
+    row: 'Reports: approve',
+    permissions: ['report.approve'],
+    yes: roles('owner', 'admin', 'finance'),
+  },
+  {
+    row: 'Customer share links',
+    permissions: ['share.manage'],
+    yes: roles('owner', 'admin', 'dispatcher', 'finance'),
+  },
+  {
     row: 'Users/roles',
     permissions: ['users.invite', 'users.manage', 'roles.manage'],
     yes: roles('owner', 'admin'),

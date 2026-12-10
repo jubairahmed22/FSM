@@ -1,0 +1,344 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { id, organizationId, timestamps } from './columns.js';
+import { mediaAssets, mediaComparisons, workProjects } from './projects.js';
+import { memberships, organizations } from './tenancy.js';
+
+// Mirrors @fsm/domain reports.ts (this package does not depend on the domain package).
+export const REPORT_TEMPLATES = ['completion', 'inspection', 'progress', 'damage'] as const;
+export const REPORT_REVISION_STATES = [
+  'pending_review',
+  'approved',
+  'superseded',
+  'revoked',
+] as const;
+export const REPORT_PDF_STATUSES = ['pending', 'ready', 'failed'] as const;
+export const REPORT_ITEM_KINDS = ['photo', 'comparison'] as const;
+export const SHARE_LINK_KINDS = ['report', 'gallery'] as const;
+export const SHARE_ACCESS_OUTCOMES = [
+  'viewed',
+  'downloaded',
+  'denied_expired',
+  'denied_revoked',
+  'denied_passcode',
+] as const;
+
+/**
+ * A photo report of a work project (VIS-021, C.5.7): the editable draft. Generating makes an
+ * immutable revision; the draft stays editable for the next one.
+ */
+export const projectReports = pgTable(
+  'project_reports',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    projectId: uuid().notNull(),
+    template: text({ enum: REPORT_TEMPLATES }).notNull(),
+    title: text().notNull(),
+    summary: text().notNull().default(''),
+    /** Show job number, title and service location on the cover. */
+    includeJobFacts: boolean().notNull().default(true),
+    createdByUserId: uuid().notNull(),
+    archivedAt: timestamp({ withTimezone: true }),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('project_reports_org_id_unique').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'project_reports_project_fk',
+      columns: [t.organizationId, t.projectId],
+      foreignColumns: [workProjects.organizationId, workProjects.id],
+    }),
+    foreignKey({
+      name: 'project_reports_creator_fk',
+      columns: [t.organizationId, t.createdByUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    index('project_reports_project_idx').on(t.organizationId, t.projectId),
+    check(
+      'project_reports_template_check',
+      sql`${t.template} in ('completion', 'inspection', 'progress', 'damage')`,
+    ),
+    check('project_reports_title_check', sql`length(${t.title}) between 1 and 200`),
+    check('project_reports_summary_check', sql`length(${t.summary}) <= 10000`),
+  ],
+);
+
+/** The photos and before/after pairs of a report draft, in order, with report captions. */
+export const reportItems = pgTable(
+  'report_items',
+  {
+    organizationId: organizationId().references(() => organizations.id),
+    reportId: uuid().notNull(),
+    position: integer().notNull(),
+    kind: text({ enum: REPORT_ITEM_KINDS }).notNull(),
+    assetId: uuid(),
+    comparisonId: uuid(),
+    caption: text().notNull().default(''),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.reportId, t.position] }),
+    foreignKey({
+      name: 'report_items_report_fk',
+      columns: [t.organizationId, t.reportId],
+      foreignColumns: [projectReports.organizationId, projectReports.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'report_items_asset_fk',
+      columns: [t.organizationId, t.assetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    foreignKey({
+      name: 'report_items_comparison_fk',
+      columns: [t.organizationId, t.comparisonId],
+      foreignColumns: [mediaComparisons.organizationId, mediaComparisons.id],
+    }),
+    check('report_items_position_check', sql`${t.position} between 0 and 59`),
+    check(
+      'report_items_kind_check',
+      sql`(${t.kind} = 'photo' and ${t.assetId} is not null and ${t.comparisonId} is null) or (${t.kind} = 'comparison' and ${t.comparisonId} is not null and ${t.assetId} is null)`,
+    ),
+    check('report_items_caption_check', sql`length(${t.caption}) <= 2000`),
+  ],
+);
+
+/**
+ * A generated, immutable report revision (C.5.7). `content` is the frozen customer-facing
+ * snapshot; the worker renders it to the PDF at `pdf_key`. Source media are listed in
+ * `report_revision_media` for provenance. Only `state`, review fields and the PDF result change.
+ */
+export const reportRevisions = pgTable(
+  'report_revisions',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    reportId: uuid().notNull(),
+    revision: integer().notNull(),
+    state: text({ enum: REPORT_REVISION_STATES }).notNull().default('pending_review'),
+    content: jsonb().notNull(),
+    pdfStatus: text({ enum: REPORT_PDF_STATUSES }).notNull().default('pending'),
+    pdfKey: text(),
+    pdfSha256: text(),
+    pdfSizeBytes: bigint({ mode: 'number' }),
+    pdfFailure: text(),
+    createdByUserId: uuid().notNull(),
+    reviewedByUserId: uuid(),
+    reviewedAt: timestamp({ withTimezone: true }),
+    revokedReason: text(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('report_revisions_org_id_unique').on(t.organizationId, t.id),
+    unique('report_revisions_report_revision_unique').on(t.organizationId, t.reportId, t.revision),
+    foreignKey({
+      name: 'report_revisions_report_fk',
+      columns: [t.organizationId, t.reportId],
+      foreignColumns: [projectReports.organizationId, projectReports.id],
+    }),
+    foreignKey({
+      name: 'report_revisions_creator_fk',
+      columns: [t.organizationId, t.createdByUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    foreignKey({
+      name: 'report_revisions_reviewer_fk',
+      columns: [t.organizationId, t.reviewedByUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    check('report_revisions_revision_check', sql`${t.revision} >= 1`),
+    check(
+      'report_revisions_state_check',
+      sql`${t.state} in ('pending_review', 'approved', 'superseded', 'revoked')`,
+    ),
+    check(
+      'report_revisions_pdf_status_check',
+      sql`${t.pdfStatus} in ('pending', 'ready', 'failed')`,
+    ),
+    check(
+      'report_revisions_pdf_ready_check',
+      sql`(${t.pdfStatus} = 'ready') = (${t.pdfKey} is not null and ${t.pdfSha256} is not null)`,
+    ),
+    check(
+      'report_revisions_pdf_key_check',
+      sql`${t.pdfKey} is null or ${t.pdfKey} = 'organizations/' || ${t.organizationId}::text || '/reports/' || ${t.reportId}::text || '/r' || ${t.revision}::text || '.pdf'`,
+    ),
+    check(
+      'report_revisions_approved_check',
+      sql`${t.state} = 'pending_review' or ${t.state} = 'revoked' or (${t.reviewedByUserId} is not null and ${t.reviewedAt} is not null and ${t.pdfStatus} = 'ready')`,
+    ),
+    check(
+      'report_revisions_revoked_check',
+      sql`(${t.state} = 'revoked') = (${t.revokedReason} is not null)`,
+    ),
+  ],
+);
+
+/** Provenance: the source media each revision was built from (C.5.7). */
+export const reportRevisionMedia = pgTable(
+  'report_revision_media',
+  {
+    organizationId: organizationId().references(() => organizations.id),
+    revisionId: uuid().notNull(),
+    assetId: uuid().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.revisionId, t.assetId] }),
+    foreignKey({
+      name: 'report_revision_media_revision_fk',
+      columns: [t.organizationId, t.revisionId],
+      foreignColumns: [reportRevisions.organizationId, reportRevisions.id],
+    }),
+    foreignKey({
+      name: 'report_revision_media_asset_fk',
+      columns: [t.organizationId, t.assetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    index('report_revision_media_asset_idx').on(t.organizationId, t.assetId),
+  ],
+);
+
+/**
+ * A customer share link (VIS-019, C.5.8): one approved report revision or a selected gallery of
+ * one project. The token is shown once; only its SHA-256 is stored. Links always expire; an
+ * optional passcode is stored as a scrypt hash. It never grants an authenticated session.
+ */
+export const shareLinks = pgTable(
+  'share_links',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    projectId: uuid().notNull(),
+    kind: text({ enum: SHARE_LINK_KINDS }).notNull(),
+    reportRevisionId: uuid(),
+    /** Shown to the recipient, e.g. "Kitchen photos". */
+    title: text().notNull(),
+    recipientEmail: text(),
+    tokenHash: text().notNull().unique('share_links_token_hash_unique'),
+    passcodeHash: text(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    revokedAt: timestamp({ withTimezone: true }),
+    revokedByUserId: uuid(),
+    createdByUserId: uuid().notNull(),
+    lastAccessedAt: timestamp({ withTimezone: true }),
+    accessCount: integer().notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('share_links_org_id_unique').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'share_links_project_fk',
+      columns: [t.organizationId, t.projectId],
+      foreignColumns: [workProjects.organizationId, workProjects.id],
+    }),
+    foreignKey({
+      name: 'share_links_revision_fk',
+      columns: [t.organizationId, t.reportRevisionId],
+      foreignColumns: [reportRevisions.organizationId, reportRevisions.id],
+    }),
+    foreignKey({
+      name: 'share_links_creator_fk',
+      columns: [t.organizationId, t.createdByUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    foreignKey({
+      name: 'share_links_revoker_fk',
+      columns: [t.organizationId, t.revokedByUserId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    index('share_links_project_idx').on(t.organizationId, t.projectId),
+    index('share_links_revision_idx').on(t.organizationId, t.reportRevisionId),
+    check('share_links_kind_check', sql`${t.kind} in ('report', 'gallery')`),
+    check(
+      'share_links_target_check',
+      sql`(${t.kind} = 'report') = (${t.reportRevisionId} is not null)`,
+    ),
+    check('share_links_title_check', sql`length(${t.title}) between 1 and 200`),
+    check('share_links_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    check(
+      'share_links_expiry_check',
+      sql`${t.expiresAt} > ${t.createdAt} and ${t.expiresAt} <= ${t.createdAt} + interval '366 days'`,
+    ),
+    check(
+      'share_links_revoked_check',
+      sql`(${t.revokedAt} is null) = (${t.revokedByUserId} is null)`,
+    ),
+  ],
+);
+
+/**
+ * The exact photos a gallery link exposes, frozen when shared: caption and the shareable markup
+ * revision at that time. Later edits in the project do not leak into an existing link.
+ */
+export const shareLinkMedia = pgTable(
+  'share_link_media',
+  {
+    organizationId: organizationId().references(() => organizations.id),
+    linkId: uuid().notNull(),
+    position: integer().notNull(),
+    assetId: uuid().notNull(),
+    caption: text().notNull().default(''),
+    annotationRevision: integer(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.linkId, t.position] }),
+    unique('share_link_media_asset_unique').on(t.organizationId, t.linkId, t.assetId),
+    foreignKey({
+      name: 'share_link_media_link_fk',
+      columns: [t.organizationId, t.linkId],
+      foreignColumns: [shareLinks.organizationId, shareLinks.id],
+    }),
+    foreignKey({
+      name: 'share_link_media_asset_fk',
+      columns: [t.organizationId, t.assetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    check('share_link_media_position_check', sql`${t.position} between 0 and 99`),
+  ],
+);
+
+/** Append-only access history of share links (C.5.8: attempts are logged). */
+export const shareAccessEvents = pgTable(
+  'share_access_events',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    linkId: uuid().notNull(),
+    outcome: text({ enum: SHARE_ACCESS_OUTCOMES }).notNull(),
+    /** SHA-256 of the client address with a server secret; never the raw address. */
+    clientHash: text(),
+    userAgent: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'share_access_events_link_fk',
+      columns: [t.organizationId, t.linkId],
+      foreignColumns: [shareLinks.organizationId, shareLinks.id],
+    }),
+    index('share_access_events_link_idx').on(t.organizationId, t.linkId, t.createdAt),
+    check(
+      'share_access_events_outcome_check',
+      sql`${t.outcome} in ('viewed', 'downloaded', 'denied_expired', 'denied_revoked', 'denied_passcode')`,
+    ),
+    check('share_access_events_user_agent_check', sql`length(${t.userAgent}) <= 300`),
+  ],
+);
+
+export type ProjectReport = typeof projectReports.$inferSelect;
+export type ReportRevision = typeof reportRevisions.$inferSelect;
+export type ShareLink = typeof shareLinks.$inferSelect;

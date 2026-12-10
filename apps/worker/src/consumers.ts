@@ -45,13 +45,15 @@ export interface HandlerDependencies {
   redis: Pick<Redis, 'set' | 'del'>;
   /** Verifies uploads and makes derivatives (PRD v1.1 C.10). */
   processMedia?: DomainEventHandler;
+  /** Renders photo report revisions to PDF (VIS-021). */
+  renderReport?: DomainEventHandler;
 }
 
 /**
  * Handlers by event type. Each handler must be idempotent on `eventId` and must act only on the
  * organization the event belongs to (PRD 11.2). Events without a handler are acknowledged.
  */
-export function createHandlers({ mailer, redis, processMedia }: HandlerDependencies) {
+export function createHandlers({ mailer, redis, processMedia, renderReport }: HandlerDependencies) {
   /** Sends at most once per event: claim first, release the claim if sending fails. */
   async function sendOnce(
     event: DomainEventJob,
@@ -88,6 +90,7 @@ export function createHandlers({ mailer, redis, processMedia }: HandlerDependenc
     'invoice.email_requested': (event, log) =>
       sendOnce(event, log, invoiceEmail(InvoiceEmailPayload.parse(event.payload)), 'invoice'),
     ...(processMedia ? { 'media.uploaded': processMedia } : {}),
+    ...(renderReport ? { 'report.render_requested': renderReport } : {}),
   };
   return handlers;
 }
