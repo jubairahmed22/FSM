@@ -1,0 +1,335 @@
+import { z } from 'zod';
+import {
+  ASSIGNMENT_STATUSES,
+  JOB_ACTIONS,
+  JOB_PRIORITIES,
+  JOB_STATUSES,
+  VISIT_STATUSES,
+} from '@fsm/domain';
+import { TaxRateSchema } from './catalog.js';
+import { QuoteLineInputSchema, QuoteLineSchema, QuoteTotalsSchema } from './quotes.js';
+import { defineRoute } from './route.js';
+
+const Instant = z.iso.datetime({ offset: true });
+const Ref = z.object({ id: z.uuid(), name: z.string() });
+const timeZones = new Set(Intl.supportedValuesOf('timeZone'));
+const TimeZone = z.string().refine((v) => timeZones.has(v), 'Unknown IANA time zone');
+
+const Lines = z.array(QuoteLineInputSchema).max(200, 'A job can have up to 200 lines');
+
+const EditableFields = {
+  serviceLocationId: z.uuid(),
+  title: z.string().trim().min(1, 'Give the job a title').max(200),
+  description: z.string().trim().max(10000),
+  priority: z.enum(JOB_PRIORITIES),
+  expectedDurationMinutes: z.int().min(1).max(525600).nullable(),
+  /** Internal; shown to customers only when `instructionsShareable` (JOB-002). */
+  instructions: z.string().trim().max(10000),
+  instructionsShareable: z.boolean(),
+  taxRate: TaxRateSchema,
+  terms: z.string().trim().max(10000),
+  /** The complete, ordered list of lines; it replaces the current lines. */
+  lines: Lines,
+};
+
+export const CreateJobSchema = z
+  .object({
+    customerId: z.uuid(),
+    /** Creating a job from a request needs `request.convert` and converts the request (REQ-003). */
+    requestId: z.uuid().nullable().default(null),
+    /** Save as a draft instead of ready to schedule. */
+    draft: z.boolean().default(false),
+    ...EditableFields,
+    description: EditableFields.description.default(''),
+    priority: EditableFields.priority.default('normal'),
+    expectedDurationMinutes: EditableFields.expectedDurationMinutes.default(null),
+    instructions: EditableFields.instructions.default(''),
+    instructionsShareable: EditableFields.instructionsShareable.default(false),
+    /** Defaults to the organization's tax rate. */
+    taxRate: EditableFields.taxRate.optional(),
+    terms: EditableFields.terms.default(''),
+    lines: Lines.default([]),
+  })
+  .meta({ id: 'CreateJob' });
+
+/** Open jobs only (not completed or cancelled). */
+export const UpdateJobSchema = z
+  .object(EditableFields)
+  .partial()
+  .extend({ version: z.int().min(1) })
+  .meta({ id: 'UpdateJob' });
+
+export const JobActionSchema = z
+  .object({
+    action: z.enum(JOB_ACTIONS),
+    /** Required to hold or cancel. */
+    reason: z.string().trim().min(1).max(1000).optional(),
+    version: z.int().min(1),
+  })
+  .meta({ id: 'JobAction' });
+
+export const ConvertQuoteSchema = z
+  .object({ version: z.int().min(1) })
+  .meta({ id: 'ConvertQuote' });
+
+const VisitWindow = {
+  /** Both or neither: a visit without a window is unscheduled. */
+  startAt: Instant.nullable(),
+  endAt: Instant.nullable(),
+  /** The IANA zone the visit is booked in; defaults to the organization's. */
+  timezone: TimeZone,
+  instructions: z.string().trim().max(5000),
+};
+
+export const CreateVisitSchema = z
+  .object({
+    ...VisitWindow,
+    startAt: VisitWindow.startAt.default(null),
+    endAt: VisitWindow.endAt.default(null),
+    timezone: VisitWindow.timezone.optional(),
+    instructions: VisitWindow.instructions.default(''),
+    assigneeIds: z.array(z.uuid()).max(20).default([]),
+  })
+  .meta({ id: 'CreateVisit' });
+
+/** Setting a window schedules or reschedules; clearing it unschedules. */
+export const UpdateVisitSchema = z
+  .object(VisitWindow)
+  .partial()
+  .extend({ version: z.int().min(1) })
+  .meta({ id: 'UpdateVisit' });
+
+export const CancelVisitSchema = z
+  .object({
+    reason: z.string().trim().min(1, 'Give a reason').max(1000),
+    version: z.int().min(1),
+  })
+  .meta({ id: 'CancelVisit' });
+
+export const AssignSchema = z.object({ userId: z.uuid() }).meta({ id: 'Assign' });
+
+export const VisitSchema = z
+  .object({
+    id: z.uuid(),
+    status: z.enum(VISIT_STATUSES),
+    startAt: Instant.nullable(),
+    endAt: Instant.nullable(),
+    timezone: z.string(),
+    instructions: z.string(),
+    cancelReason: z.string().nullable(),
+    assignments: z.array(
+      z.object({ userId: z.uuid(), name: z.string(), status: z.enum(ASSIGNMENT_STATUSES) }),
+    ),
+    version: z.int(),
+  })
+  .meta({ id: 'Visit' });
+
+export const JobSummarySchema = z
+  .object({
+    id: z.uuid(),
+    number: z.string(),
+    title: z.string(),
+    status: z.enum(JOB_STATUSES),
+    priority: z.enum(JOB_PRIORITIES),
+    customer: Ref,
+    serviceLocation: z.object({ id: z.uuid(), label: z.string() }),
+    request: z.object({ id: z.uuid(), number: z.string() }).nullable(),
+    quote: z.object({ id: z.uuid(), number: z.string(), revision: z.int() }).nullable(),
+    /** The earliest booked visit still to come, if any. */
+    nextVisit: z.object({ startAt: Instant, endAt: Instant, timezone: z.string() }).nullable(),
+    currency: z.string(),
+    total: z.string(),
+    createdAt: Instant,
+    statusChangedAt: Instant,
+  })
+  .meta({ id: 'JobSummary' });
+
+export const JobSchema = JobSummarySchema.extend({
+  description: z.string(),
+  expectedDurationMinutes: z.int().nullable(),
+  instructions: z.string(),
+  instructionsShareable: z.boolean(),
+  /** Why the job is on hold or cancelled. */
+  statusReason: z.string().nullable(),
+  taxRate: z.string(),
+  terms: z.string(),
+  totals: QuoteTotalsSchema,
+  lines: z.array(QuoteLineSchema),
+  visits: z.array(VisitSchema),
+  createdBy: Ref.nullable(),
+  version: z.int(),
+  updatedAt: Instant,
+}).meta({ id: 'Job' });
+
+export const JobListQuerySchema = z.object({
+  q: z.string().trim().max(100).optional().describe('Matches number, title or customer name'),
+  status: z
+    .enum(['open', 'all', ...JOB_STATUSES])
+    .default('open')
+    .describe('`open` is every status except completed and cancelled'),
+  customerId: z.uuid().optional(),
+  requestId: z.uuid().optional(),
+  quoteId: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  cursor: z.string().max(100).optional().describe('The `nextCursor` of the previous page'),
+});
+
+export const AssigneeSchema = z
+  .object({ userId: z.uuid(), name: z.string(), role: z.string() })
+  .meta({ id: 'Assignee' });
+
+export type CreateJobInput = z.output<typeof CreateJobSchema>;
+export type UpdateJobInput = z.output<typeof UpdateJobSchema>;
+export type JobActionInput = z.output<typeof JobActionSchema>;
+export type ConvertQuoteInput = z.output<typeof ConvertQuoteSchema>;
+export type CreateVisitInput = z.output<typeof CreateVisitSchema>;
+export type UpdateVisitInput = z.output<typeof UpdateVisitSchema>;
+export type CancelVisitInput = z.output<typeof CancelVisitSchema>;
+export type JobListQuery = z.output<typeof JobListQuerySchema>;
+export type Job = z.infer<typeof JobSchema>;
+export type JobSummary = z.infer<typeof JobSummarySchema>;
+export type Visit = z.infer<typeof VisitSchema>;
+export type Assignee = z.infer<typeof AssigneeSchema>;
+
+const read = {
+  kind: 'organization',
+  anyPermission: ['job.read', 'job.read_assigned'],
+} as const;
+const params = z.object({ jobId: z.uuid() });
+const visitParams = z.object({ visitId: z.uuid() });
+
+export const jobRoutes = {
+  list: defineRoute({
+    operationId: 'listJobs',
+    method: 'get',
+    path: '/jobs',
+    summary: 'Jobs, newest first; with only `job.read_assigned`, just jobs assigned to the caller',
+    tags: ['Jobs'],
+    access: read,
+    request: { query: JobListQuerySchema },
+    responses: {
+      200: z.object({ data: z.array(JobSummarySchema), nextCursor: z.string().nullable() }),
+    },
+  }),
+  create: defineRoute({
+    operationId: 'createJob',
+    method: 'post',
+    path: '/jobs',
+    summary:
+      'Create a job directly (JOB-001); from a request needs `request.convert` and converts it (REQ-003)',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'job.create' },
+    request: { body: CreateJobSchema },
+    responses: { 201: JobSchema },
+    errors: [409],
+  }),
+  get: defineRoute({
+    operationId: 'getJob',
+    method: 'get',
+    path: '/jobs/{jobId}',
+    summary: 'A job with its lines, visits and technicians',
+    tags: ['Jobs'],
+    access: read,
+    request: { params },
+    responses: { 200: JobSchema },
+    errors: [404],
+  }),
+  update: defineRoute({
+    operationId: 'updateJob',
+    method: 'patch',
+    path: '/jobs/{jobId}',
+    summary: 'Edit an open job and replace its lines; totals are recalculated (JOB-002)',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'job.update' },
+    request: { params, body: UpdateJobSchema },
+    responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  action: defineRoute({
+    operationId: 'changeJobStatus',
+    method: 'post',
+    path: '/jobs/{jobId}/status',
+    summary: 'Mark ready, hold, resume or cancel a job (PRD 7.3); cancelling cancels open visits',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'job.update' },
+    request: { params, body: JobActionSchema },
+    responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  convertQuote: defineRoute({
+    operationId: 'convertQuoteToJob',
+    method: 'post',
+    path: '/quotes/{quoteId}/convert-to-job',
+    summary:
+      'Create a job from an approved quote, copying the approved revision’s lines and terms; a quote converts once (QUO-005)',
+    tags: ['Jobs', 'Quotes'],
+    access: { kind: 'organization', permission: 'job.create' },
+    request: { params: z.object({ quoteId: z.uuid() }), body: ConvertQuoteSchema },
+    responses: { 201: JobSchema },
+    errors: [404, 409],
+  }),
+  createVisit: defineRoute({
+    operationId: 'createVisit',
+    method: 'post',
+    path: '/jobs/{jobId}/visits',
+    summary: 'Add a visit, scheduled or not, optionally with technicians (JOB-003)',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'schedule.manage' },
+    request: { params, body: CreateVisitSchema },
+    responses: { 201: JobSchema },
+    errors: [404, 409],
+  }),
+  updateVisit: defineRoute({
+    operationId: 'updateVisit',
+    method: 'patch',
+    path: '/visits/{visitId}',
+    summary: 'Schedule, reschedule or unschedule a visit, or change its instructions',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'schedule.manage' },
+    request: { params: visitParams, body: UpdateVisitSchema },
+    responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  cancelVisit: defineRoute({
+    operationId: 'cancelVisit',
+    method: 'post',
+    path: '/visits/{visitId}/cancel',
+    summary: 'Cancel a visit with a reason; it stays in history',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'schedule.manage' },
+    request: { params: visitParams, body: CancelVisitSchema },
+    responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  assign: defineRoute({
+    operationId: 'assignTechnician',
+    method: 'post',
+    path: '/visits/{visitId}/assignments',
+    summary: 'Assign an active team member to a visit (JOB-003)',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'job.assign' },
+    request: { params: visitParams, body: AssignSchema },
+    responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  unassign: defineRoute({
+    operationId: 'unassignTechnician',
+    method: 'post',
+    path: '/visits/{visitId}/assignments/{userId}/remove',
+    summary: 'Remove a technician from a visit; the assignment stays in history',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'job.assign' },
+    request: { params: z.object({ visitId: z.uuid(), userId: z.uuid() }) },
+    responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  assignees: defineRoute({
+    operationId: 'listAssignees',
+    method: 'get',
+    path: '/assignees',
+    summary: 'Active team members who can be assigned to visits',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'job.assign' },
+    responses: { 200: z.object({ data: z.array(AssigneeSchema) }) },
+  }),
+} as const;

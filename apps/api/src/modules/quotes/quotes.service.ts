@@ -67,19 +67,22 @@ const invalid = (path: string, code: string, message: string) =>
 /** Requests in these statuses move to `quoted` when a quote is created from them (C-5). */
 const QUOTABLE_REQUEST: readonly RequestStatus[] = ['new', 'contacted', 'qualified', 'quoted'];
 
-const PROBLEM_MESSAGES: Record<TotalsProblem['code'], string> = {
+const problemMessages = (noun: string): Record<TotalsProblem['code'], string> => ({
   invalid_quantity: 'Quantity must be above zero',
   invalid_unit_price: 'Enter a price of zero or more',
   invalid_tax_rate: 'Enter a percentage between 0 and 100',
-  discount_exceeds_subtotal: 'Discounts cannot be larger than the rest of the quote',
-  total_too_large: 'The quote total is too large',
-};
+  discount_exceeds_subtotal: `Discounts cannot be larger than the rest of the ${noun}`,
+  total_too_large: `The ${noun} total is too large`,
+});
 
-function totalsOrThrow(
+/** Server-side totals of priced lines (C-11), with problems mapped to 422 field paths. */
+export function totalsOrThrow(
   lines: readonly QuoteLineInput[],
   taxRate: string,
   digits: number,
+  noun = 'quote',
 ): DocumentTotals {
+  const messages = problemMessages(noun);
   const result = computeTotals(lines, taxRate, digits);
   if (result.ok) return result.totals;
   throw new RequestValidationError(
@@ -91,9 +94,57 @@ function totalsOrThrow(
             ? 'body.taxRate'
             : 'body.lines',
       code: p.code,
-      message: PROBLEM_MESSAGES[p.code],
+      message: messages[p.code],
     })),
   );
+}
+
+/** A service location must be an active location of the customer. */
+export async function validateServiceLocation(
+  tx: Transaction,
+  tenant: TenantContext,
+  customerId: string,
+  serviceLocationId: string,
+) {
+  const [location] = await tx
+    .select({ customerId: serviceLocations.customerId, status: serviceLocations.status })
+    .from(serviceLocations)
+    .where(
+      and(
+        eq(serviceLocations.organizationId, tenant.organizationId),
+        eq(serviceLocations.id, serviceLocationId),
+      ),
+    );
+  if (!location || location.customerId !== customerId || location.status !== 'active') {
+    throw invalid(
+      'body.serviceLocationId',
+      'invalid_location',
+      "Choose one of this customer's active locations",
+    );
+  }
+}
+
+/** Internal costs of the referenced catalog items, which must belong to this organization. */
+export async function catalogCosts(
+  tx: Transaction,
+  tenant: TenantContext,
+  lines: readonly QuoteLineInput[],
+): Promise<Map<string, string | null>> {
+  const ids = [...new Set(lines.map((l) => l.catalogItemId).filter((v) => v !== null))];
+  if (ids.length === 0) return new Map();
+  const rows = await tx
+    .select({ id: catalogItems.id, internalCost: catalogItems.internalCost })
+    .from(catalogItems)
+    .where(
+      and(eq(catalogItems.organizationId, tenant.organizationId), inArray(catalogItems.id, ids)),
+    );
+  const costs = new Map(rows.map((r) => [r.id, r.internalCost]));
+  lines.forEach((line, index) => {
+    if (line.catalogItemId && !costs.has(line.catalogItemId)) {
+      throw invalid(`body.lines.${index}.catalogItemId`, 'invalid_item', 'Unknown catalog item');
+    }
+  });
+  return costs;
 }
 
 /** Quotes (QUO-001/002, REQ-003). Lifecycle rules come from @fsm/domain (PRD 7.2). */
@@ -239,53 +290,6 @@ export class QuotesService {
 
   // ---- Writing -------------------------------------------------------------------------------
 
-  private async validateLocation(
-    tx: Transaction,
-    tenant: TenantContext,
-    customerId: string,
-    serviceLocationId: string,
-  ) {
-    const [location] = await tx
-      .select({ customerId: serviceLocations.customerId, status: serviceLocations.status })
-      .from(serviceLocations)
-      .where(
-        and(
-          eq(serviceLocations.organizationId, tenant.organizationId),
-          eq(serviceLocations.id, serviceLocationId),
-        ),
-      );
-    if (!location || location.customerId !== customerId || location.status !== 'active') {
-      throw invalid(
-        'body.serviceLocationId',
-        'invalid_location',
-        "Choose one of this customer's active locations",
-      );
-    }
-  }
-
-  /** Internal costs of the referenced catalog items, which must belong to this organization. */
-  private async catalogCosts(
-    tx: Transaction,
-    tenant: TenantContext,
-    lines: readonly QuoteLineInput[],
-  ): Promise<Map<string, string | null>> {
-    const ids = [...new Set(lines.map((l) => l.catalogItemId).filter((v) => v !== null))];
-    if (ids.length === 0) return new Map();
-    const rows = await tx
-      .select({ id: catalogItems.id, internalCost: catalogItems.internalCost })
-      .from(catalogItems)
-      .where(
-        and(eq(catalogItems.organizationId, tenant.organizationId), inArray(catalogItems.id, ids)),
-      );
-    const costs = new Map(rows.map((r) => [r.id, r.internalCost]));
-    lines.forEach((line, index) => {
-      if (line.catalogItemId && !costs.has(line.catalogItemId)) {
-        throw invalid(`body.lines.${index}.catalogItemId`, 'invalid_item', 'Unknown catalog item');
-      }
-    });
-    return costs;
-  }
-
   private async replaceLines(
     tx: Transaction,
     tenant: TenantContext,
@@ -293,7 +297,7 @@ export class QuotesService {
     lines: readonly QuoteLineInput[],
     totals: DocumentTotals,
   ) {
-    const costs = await this.catalogCosts(tx, tenant, lines);
+    const costs = await catalogCosts(tx, tenant, lines);
     await tx
       .delete(quoteLineItems)
       .where(
@@ -330,7 +334,7 @@ export class QuotesService {
       if (customer.status !== 'active') {
         throw invalid('body.customerId', 'customer_archived', 'This customer is archived');
       }
-      await this.validateLocation(tx, tenant, input.customerId, input.serviceLocationId);
+      await validateServiceLocation(tx, tenant, input.customerId, input.serviceLocationId);
 
       let request: { id: string; number: string; status: RequestStatus } | undefined;
       if (input.requestId) {
@@ -464,7 +468,7 @@ export class QuotesService {
       if (before.version !== input.version) throw conflict();
       const { version, lines, ...changes } = input;
       if (changes.serviceLocationId && changes.serviceLocationId !== before.serviceLocation.id) {
-        await this.validateLocation(tx, tenant, before.customer.id, changes.serviceLocationId);
+        await validateServiceLocation(tx, tenant, before.customer.id, changes.serviceLocationId);
       }
       if (changes.expiryDate && changes.expiryDate < before.issueDate) {
         throw invalid(

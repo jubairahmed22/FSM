@@ -1,0 +1,300 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { id, organizationId, timestamps } from './columns.js';
+import { users } from './identity.js';
+import { CATALOG_ITEM_TYPES, catalogItems, TAX_TREATMENTS } from './catalog.js';
+import { customers, serviceLocations } from './crm.js';
+import { requests } from './requests.js';
+import { quotes } from './quotes.js';
+import { branches, memberships, organizations } from './tenancy.js';
+
+export const JOB_STATUSES = [
+  'draft',
+  'ready',
+  'scheduled',
+  'in_progress',
+  'on_hold',
+  'completed',
+  'cancelled',
+] as const;
+export const JOB_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
+export const VISIT_STATUSES = [
+  'unscheduled',
+  'scheduled',
+  'dispatched',
+  'en_route',
+  'on_site',
+  'in_progress',
+  'completed',
+  'cancelled',
+  'missed',
+] as const;
+export const ASSIGNMENT_STATUSES = [
+  'assigned',
+  'accepted',
+  'started',
+  'completed',
+  'removed',
+] as const;
+
+/**
+ * Jobs (JOB-001/002, PRD 7.3). The operational record of work for a customer at one service
+ * location. A job is created directly, from a request or from an approved quote; source links
+ * are optional and explicit. A quote converts to at most one job (QUO-005), enforced by a
+ * unique index. Lines are snapshots, so later catalog or quote changes never alter a job.
+ */
+export const jobs = pgTable(
+  'jobs',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    branchId: uuid().notNull(),
+    number: text().notNull(),
+    customerId: uuid().notNull(),
+    serviceLocationId: uuid().notNull(),
+    requestId: uuid(),
+    quoteId: uuid(),
+    /** The approved quote revision the job was built from. */
+    quoteRevision: integer(),
+    title: text().notNull(),
+    /** Scope of work; customer-facing. */
+    description: text().notNull().default(''),
+    priority: text({ enum: JOB_PRIORITIES }).notNull().default('normal'),
+    status: text({ enum: JOB_STATUSES }).notNull().default('draft'),
+    statusChangedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    statusReason: text(),
+    expectedDurationMinutes: integer(),
+    /** Hidden from customer-facing views unless shareable (JOB-002). */
+    instructions: text().notNull().default(''),
+    instructionsShareable: boolean().notNull().default(false),
+    currency: text().notNull(),
+    taxRate: numeric({ precision: 7, scale: 4 }).notNull().default('0'),
+    terms: text().notNull().default(''),
+    subtotalMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    discountMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    taxMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    totalMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    createdByUserId: uuid().references(() => users.id),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('jobs_org_id_unique').on(t.organizationId, t.id),
+    unique('jobs_org_number_unique').on(t.organizationId, t.number),
+    uniqueIndex('jobs_org_quote_unique')
+      .on(t.organizationId, t.quoteId)
+      .where(sql`${t.quoteId} is not null`),
+    foreignKey({
+      name: 'jobs_branch_fk',
+      columns: [t.organizationId, t.branchId],
+      foreignColumns: [branches.organizationId, branches.id],
+    }),
+    foreignKey({
+      name: 'jobs_customer_fk',
+      columns: [t.organizationId, t.customerId],
+      foreignColumns: [customers.organizationId, customers.id],
+    }),
+    foreignKey({
+      name: 'jobs_location_fk',
+      columns: [t.organizationId, t.serviceLocationId],
+      foreignColumns: [serviceLocations.organizationId, serviceLocations.id],
+    }),
+    foreignKey({
+      name: 'jobs_request_fk',
+      columns: [t.organizationId, t.requestId],
+      foreignColumns: [requests.organizationId, requests.id],
+    }),
+    foreignKey({
+      name: 'jobs_quote_fk',
+      columns: [t.organizationId, t.quoteId],
+      foreignColumns: [quotes.organizationId, quotes.id],
+    }),
+    index('jobs_org_status_idx').on(t.organizationId, t.status, t.id),
+    index('jobs_org_customer_idx').on(t.organizationId, t.customerId),
+    index('jobs_org_request_idx').on(t.organizationId, t.requestId),
+    check(
+      'jobs_status_check',
+      sql`${t.status} in ('draft', 'ready', 'scheduled', 'in_progress', 'on_hold', 'completed', 'cancelled')`,
+    ),
+    check('jobs_priority_check', sql`${t.priority} in ('low', 'normal', 'high', 'urgent')`),
+    check('jobs_title_check', sql`length(${t.title}) between 1 and 200`),
+    check('jobs_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check('jobs_tax_rate_check', sql`${t.taxRate} between 0 and 100`),
+    check(
+      'jobs_duration_check',
+      sql`${t.expectedDurationMinutes} is null or ${t.expectedDurationMinutes} between 1 and 525600`,
+    ),
+    check('jobs_quote_revision_check', sql`(${t.quoteId} is null) = (${t.quoteRevision} is null)`),
+    check(
+      'jobs_reason_check',
+      sql`${t.status} not in ('on_hold', 'cancelled') or ${t.statusReason} is not null`,
+    ),
+    check(
+      'jobs_totals_check',
+      sql`${t.subtotalMinor} >= 0 and ${t.discountMinor} >= 0 and ${t.taxMinor} >= 0 and ${t.totalMinor} = ${t.subtotalMinor} - ${t.discountMinor} + ${t.taxMinor}`,
+    ),
+  ],
+);
+
+/** Priced lines of a job: copied from the approved quote revision or entered directly. */
+export const jobLineItems = pgTable(
+  'job_line_items',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    jobId: uuid().notNull(),
+    position: integer().notNull(),
+    catalogItemId: uuid(),
+    itemType: text({ enum: CATALOG_ITEM_TYPES }).notNull(),
+    name: text().notNull(),
+    description: text().notNull().default(''),
+    unit: text().notNull().default('each'),
+    quantity: numeric({ precision: 18, scale: 6 }).notNull(),
+    unitPrice: numeric({ precision: 18, scale: 6 }).notNull(),
+    /** Internal only (CAT-003). */
+    unitCost: numeric({ precision: 18, scale: 6 }),
+    taxTreatment: text({ enum: TAX_TREATMENTS }).notNull(),
+    /** Signed: discounts are negative. */
+    lineTotalMinor: bigint({ mode: 'bigint' }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('job_line_items_position_unique').on(t.organizationId, t.jobId, t.position),
+    foreignKey({
+      name: 'job_line_items_job_fk',
+      columns: [t.organizationId, t.jobId],
+      foreignColumns: [jobs.organizationId, jobs.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'job_line_items_catalog_fk',
+      columns: [t.organizationId, t.catalogItemId],
+      foreignColumns: [catalogItems.organizationId, catalogItems.id],
+    }),
+    check(
+      'job_line_items_type_check',
+      sql`${t.itemType} in ('service', 'material', 'fee', 'discount')`,
+    ),
+    check('job_line_items_tax_check', sql`${t.taxTreatment} in ('taxable', 'exempt')`),
+    check('job_line_items_name_check', sql`length(${t.name}) between 1 and 200`),
+    check('job_line_items_quantity_check', sql`${t.quantity} > 0`),
+    check('job_line_items_price_check', sql`${t.unitPrice} >= 0`),
+    check('job_line_items_position_check', sql`${t.position} >= 0`),
+  ],
+);
+
+/**
+ * Visits (JOB-003, PRD 7.3/8.2). One job has one or more visits, each with its own window and
+ * execution status. Times are UTC instants with the IANA time zone they were booked in.
+ */
+export const jobVisits = pgTable(
+  'job_visits',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    jobId: uuid().notNull(),
+    status: text({ enum: VISIT_STATUSES }).notNull().default('unscheduled'),
+    statusChangedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    startAt: timestamp({ withTimezone: true }),
+    endAt: timestamp({ withTimezone: true }),
+    timezone: text().notNull(),
+    /** Visit-specific note for the technicians; internal. */
+    instructions: text().notNull().default(''),
+    cancelReason: text(),
+    createdByUserId: uuid().references(() => users.id),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('job_visits_org_id_unique').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'job_visits_job_fk',
+      columns: [t.organizationId, t.jobId],
+      foreignColumns: [jobs.organizationId, jobs.id],
+    }),
+    index('job_visits_org_job_idx').on(t.organizationId, t.jobId),
+    index('job_visits_org_start_idx').on(t.organizationId, t.startAt),
+    check(
+      'job_visits_status_check',
+      sql`${t.status} in ('unscheduled', 'scheduled', 'dispatched', 'en_route', 'on_site', 'in_progress', 'completed', 'cancelled', 'missed')`,
+    ),
+    check('job_visits_window_check', sql`(${t.startAt} is null) = (${t.endAt} is null)`),
+    check('job_visits_order_check', sql`${t.endAt} > ${t.startAt}`),
+    check(
+      'job_visits_unscheduled_check',
+      sql`${t.status} <> 'unscheduled' or ${t.startAt} is null`,
+    ),
+    check(
+      'job_visits_scheduled_check',
+      sql`${t.status} not in ('scheduled', 'dispatched', 'en_route', 'on_site', 'in_progress') or ${t.startAt} is not null`,
+    ),
+    check(
+      'job_visits_cancel_reason_check',
+      sql`(${t.status} = 'cancelled') = (${t.cancelReason} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * Technician assignments (JOB-003). A visit has any number of technicians; assignment status
+ * is separate from visit status. Removed assignments are kept for history, and only one
+ * active assignment per person and visit exists.
+ */
+export const visitAssignments = pgTable(
+  'visit_assignments',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    visitId: uuid().notNull(),
+    userId: uuid().notNull(),
+    status: text({ enum: ASSIGNMENT_STATUSES }).notNull().default('assigned'),
+    assignedByUserId: uuid().references(() => users.id),
+    removedAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'visit_assignments_visit_fk',
+      columns: [t.organizationId, t.visitId],
+      foreignColumns: [jobVisits.organizationId, jobVisits.id],
+    }),
+    foreignKey({
+      name: 'visit_assignments_member_fk',
+      columns: [t.organizationId, t.userId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }),
+    uniqueIndex('visit_assignments_active_unique')
+      .on(t.organizationId, t.visitId, t.userId)
+      .where(sql`${t.status} <> 'removed'`),
+    index('visit_assignments_org_user_idx').on(t.organizationId, t.userId),
+    check(
+      'visit_assignments_status_check',
+      sql`${t.status} in ('assigned', 'accepted', 'started', 'completed', 'removed')`,
+    ),
+    check(
+      'visit_assignments_removed_check',
+      sql`(${t.status} = 'removed') = (${t.removedAt} is not null)`,
+    ),
+  ],
+);

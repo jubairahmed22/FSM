@@ -70,7 +70,11 @@ export class AccessGuard implements CanActivate {
       throw new ApiError(404, 'organization_not_found', 'Organization not found.');
     }
     const permission = route.access.permission;
-    if (permission && !tenant.permissions.has(permission)) {
+    const anyOf = route.access.anyPermission;
+    if (
+      (permission && !tenant.permissions.has(permission)) ||
+      (anyOf && !anyOf.some((p) => tenant.permissions.has(p)))
+    ) {
       throw new ApiError(403, 'forbidden', 'Your role does not allow this action.');
     }
     req.tenant = tenant;

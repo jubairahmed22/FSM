@@ -12,5 +12,6 @@ export * from './catalog.js';
 export * from './requests.js';
 export * from './request-forms.js';
 export * from './quotes.js';
+export * from './jobs.js';
 export * from './routes.js';
 export { buildOpenApiDocument } from './openapi.js';

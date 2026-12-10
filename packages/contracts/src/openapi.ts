@@ -119,6 +119,9 @@ export function buildOpenApiDocument(routes: readonly RouteContract[], version =
       'x-permission':
         route.access.kind === 'organization' ? (route.access.permission ?? null) : null,
     };
+    if (route.access.kind === 'organization' && route.access.anyPermission) {
+      operation['x-any-permission'] = route.access.anyPermission;
+    }
     if (route.request?.body) {
       operation.requestBody = {
         required: true,

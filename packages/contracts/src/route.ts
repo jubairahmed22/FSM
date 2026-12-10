@@ -41,6 +41,14 @@ export interface RouteContract {
 }
 
 export type RouteAccess =
-  { kind: 'public' } | { kind: 'authenticated' } | { kind: 'organization'; permission?: string };
+  | { kind: 'public' }
+  | { kind: 'authenticated' }
+  | {
+      kind: 'organization';
+      /** Required permission. */
+      permission?: string;
+      /** Any one of these is enough; the service then narrows what the caller sees. */
+      anyPermission?: readonly string[];
+    };
 
 export const defineRoute = <const T extends RouteContract>(route: T): T => route;
