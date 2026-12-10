@@ -7,6 +7,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -217,6 +218,10 @@ export const organizationSettings = pgTable(
       .notNull()
       .default('locale'),
     defaultVisitMinutes: integer().notNull().default(60),
+    /** Percentage applied to new quotes and invoices until tax rules are decided (D-1). */
+    defaultTaxRate: numeric({ precision: 7, scale: 4 }).notNull().default('0'),
+    /** Days from the issue date until a new quote expires (QUO-001). */
+    quoteValidityDays: integer().notNull().default(30),
     /** Printed at the bottom of quotes and invoices (ORG-004); snapshotted when a document is issued. */
     documentFooter: text(),
     /** Object-storage key of the current logo (ORG-004), under organizations/<id>/. */
@@ -244,6 +249,11 @@ export const organizationSettings = pgTable(
     check(
       'organization_settings_logo_key_check',
       sql`${t.logoKey} like 'organizations/' || ${t.organizationId}::text || '/%'`,
+    ),
+    check('organization_settings_tax_rate_check', sql`${t.defaultTaxRate} between 0 and 100`),
+    check(
+      'organization_settings_quote_validity_check',
+      sql`${t.quoteValidityDays} between 1 and 365`,
     ),
     check(
       'organization_settings_visit_minutes_check',

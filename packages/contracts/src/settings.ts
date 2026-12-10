@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { businessHoursProblems } from '@fsm/domain';
+import { TaxRateSchema } from './catalog.js';
 import { CreateOrganizationSchema } from './organizations.js';
 import { defineRoute } from './route.js';
 
@@ -82,6 +83,10 @@ const SettingsFields = {
   /** Changing a prefix affects new documents only; numbering continues from the current value. */
   documentPrefixes: DocumentPrefixesSchema,
   documentFooter: optionalText(1000),
+  /** Percentage applied to new quotes, e.g. "8.875" (tax rules wait for D-1). */
+  defaultTaxRate: TaxRateSchema,
+  /** Days a new quote stays valid (QUO-001). */
+  quoteValidityDays: z.int().min(1).max(365),
 };
 
 export const BusinessSettingsSchema = z
@@ -105,6 +110,8 @@ export const BusinessSettingsSchema = z
 
 export const UpdateBusinessSettingsSchema = z
   .object({ ...SettingsFields, version: z.int().min(1) })
+  // Added in Sprint 5; older clients may omit them and keep the stored values.
+  .partial({ defaultTaxRate: true, quoteValidityDays: true })
   .meta({ id: 'UpdateBusinessSettings' });
 
 export const LOGO_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;

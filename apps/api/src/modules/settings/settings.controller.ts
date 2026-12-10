@@ -20,6 +20,7 @@ import {
   type DatabaseHandle,
   type Transaction,
 } from '@fsm/database';
+import { normalizeDecimal } from '@fsm/domain';
 import { ApiError } from '../../common/api-error.js';
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
@@ -246,6 +247,8 @@ async function load(tx: Transaction, organizationId: string, forUpdate = false):
     defaultVisitMinutes: s.defaultVisitMinutes,
     documentPrefixes: prefixes,
     documentFooter: s.documentFooter ?? null,
+    defaultTaxRate: normalizeDecimal(s.defaultTaxRate),
+    quoteValidityDays: s.quoteValidityDays,
     nextDocumentNumbers: next,
     logoKey: s.logoKey ?? null,
     version: s.version,

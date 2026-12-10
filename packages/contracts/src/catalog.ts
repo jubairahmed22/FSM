@@ -10,6 +10,17 @@ export const DecimalAmountSchema = z
   .transform(normalizeDecimal)
   .meta({ id: 'DecimalAmount' });
 
+/** A tax percentage between 0 and 100 with up to 4 decimals, e.g. "8.875". */
+export const TaxRateSchema = z
+  .string()
+  .trim()
+  .refine(
+    (v) => isDecimal(v) && !v.startsWith('-') && Number(v) <= 100 && !/\.\d{5}/.test(v),
+    'Enter a percentage between 0 and 100 with up to 4 decimals',
+  )
+  .transform(normalizeDecimal)
+  .meta({ id: 'TaxRate' });
+
 export const CATALOG_ITEM_TYPES = ['service', 'material', 'fee', 'discount'] as const;
 export const TAX_TREATMENTS = ['taxable', 'exempt'] as const;
 

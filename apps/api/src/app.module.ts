@@ -12,6 +12,7 @@ import { AuditModule } from './modules/audit/audit.module.js';
 import { CustomersModule } from './modules/customers/customers.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
 import { RequestsModule } from './modules/requests/requests.module.js';
+import { QuotesModule } from './modules/quotes/quotes.module.js';
 import { RequestFormsModule } from './modules/request-forms/request-forms.module.js';
 import { RateLimitModule } from './rate-limit/rate-limiter.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
@@ -38,6 +39,7 @@ export class AppModule {
         CatalogModule,
         RequestsModule,
         RequestFormsModule,
+        QuotesModule,
       ],
       controllers: [HealthController, ...extraControllers],
       providers: [

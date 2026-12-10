@@ -75,3 +75,12 @@ export function currencyMinorDigits(currency: string): number {
       .maximumFractionDigits ?? 2
   );
 }
+
+/**
+ * A percentage of a minor-unit amount, rounded half-even, e.g. (10000n, "8.875") → 888n.
+ * Used for tax on a document's taxable base.
+ */
+export function percentOfMinor(minor: bigint, percent: string): bigint {
+  const p = parse(percent);
+  return divideHalfEven(minor * p.value, 100n * 10n ** BigInt(p.scale));
+}
