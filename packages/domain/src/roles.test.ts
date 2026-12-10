@@ -86,6 +86,31 @@ const MATRIX: { row: string; permissions: PermissionKey[]; yes: SystemRoleKey[] 
     yes: roles('owner', 'admin', 'finance'),
   },
   {
+    row: 'Projects: view all (Appendix C.9)',
+    permissions: ['project.read'],
+    yes: roles('owner', 'admin', 'dispatcher', 'finance', 'read_only'),
+  },
+  {
+    row: 'Projects: technician assigned only',
+    permissions: ['project.read_assigned'],
+    yes: roles('owner', 'admin', 'technician'),
+  },
+  {
+    row: 'Projects: manage, organize media',
+    permissions: ['project.manage', 'media.manage'],
+    yes: roles('owner', 'admin', 'dispatcher'),
+  },
+  {
+    row: 'Media: capture/upload',
+    permissions: ['media.upload'],
+    yes: roles('owner', 'admin', 'dispatcher', 'technician', 'finance'),
+  },
+  {
+    row: 'Media: archive originals (no default for dispatcher)',
+    permissions: ['media.delete'],
+    yes: roles('owner', 'admin'),
+  },
+  {
     row: 'Users/roles',
     permissions: ['users.invite', 'users.manage', 'roles.manage'],
     yes: roles('owner', 'admin'),

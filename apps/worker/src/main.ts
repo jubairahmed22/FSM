@@ -4,6 +4,8 @@ import { createDatabase } from '@fsm/database';
 import { loadConfig } from './config.js';
 import { createDomainEventProcessor, createHandlers } from './consumers.js';
 import { createSmtpMailer } from './email/mailer.js';
+import { createMediaProcessor } from './media/process-media.js';
+import { createS3MediaStore } from './media/storage.js';
 import { runOutboxRelay } from './outbox-relay.js';
 import {
   createDomainEventPublisher,
@@ -22,9 +24,11 @@ const database = createDatabase({
 const redis = createRedis(config.redisUrl);
 
 const queue = new Queue<DomainEventJob>(DOMAIN_EVENTS_QUEUE, { connection: redis });
+const mediaStore = createS3MediaStore(config.storage);
 const handlers = createHandlers({
   mailer: createSmtpMailer(config.smtpUrl, config.mailFrom),
   redis,
+  processMedia: createMediaProcessor({ db: database.db, store: mediaStore }),
 });
 const worker = new Worker<DomainEventJob>(
   DOMAIN_EVENTS_QUEUE,
@@ -57,6 +61,7 @@ async function stop(signal: string) {
   await worker.close();
   await queue.close();
   redis.disconnect();
+  mediaStore.destroy();
   await database.close();
   logger.info('worker stopped');
 }

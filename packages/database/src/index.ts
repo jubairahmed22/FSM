@@ -8,5 +8,5 @@ export { runMigrations, MIGRATIONS_FOLDER } from './migrate.js';
 export * as schema from './schema/index.js';
 export * from './schema/index.js';
 // Re-exported so apps use the same drizzle-orm instance as the schema.
-export { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+export { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 export type { SQL } from 'drizzle-orm';

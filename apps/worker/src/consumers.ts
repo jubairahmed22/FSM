@@ -33,13 +33,15 @@ const SENT_TTL_SECONDS = 7 * 24 * 60 * 60;
 export interface HandlerDependencies {
   mailer: Mailer;
   redis: Pick<Redis, 'set' | 'del'>;
+  /** Verifies uploads and makes derivatives (PRD v1.1 C.10). */
+  processMedia?: DomainEventHandler;
 }
 
 /**
  * Handlers by event type. Each handler must be idempotent on `eventId` and must act only on the
  * organization the event belongs to (PRD 11.2). Events without a handler are acknowledged.
  */
-export function createHandlers({ mailer, redis }: HandlerDependencies) {
+export function createHandlers({ mailer, redis, processMedia }: HandlerDependencies) {
   /** Sends at most once per event: claim first, release the claim if sending fails. */
   async function sendOnce(
     event: DomainEventJob,
@@ -73,6 +75,7 @@ export function createHandlers({ mailer, redis }: HandlerDependencies) {
       ),
     'quote.email_requested': (event, log) =>
       sendOnce(event, log, quoteEmail(QuoteEmailPayload.parse(event.payload)), 'quote'),
+    ...(processMedia ? { 'media.uploaded': processMedia } : {}),
   };
   return handlers;
 }

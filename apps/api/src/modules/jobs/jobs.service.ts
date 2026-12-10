@@ -63,6 +63,7 @@ import {
   users,
   visitAssignments,
   withTenant,
+  workProjects,
   type DatabaseHandle,
   type SQL,
   type Transaction,
@@ -72,6 +73,7 @@ import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { likeEscape } from '../customers/customer-rules.js';
+import { createJobProject } from '../projects/project-rules.js';
 import { catalogCosts, totalsOrThrow, validateServiceLocation } from '../quotes/quotes.service.js';
 
 const notFound = () => new ApiError(404, 'job_not_found', 'Job not found.');
@@ -254,7 +256,24 @@ export class JobsService {
         .map((a) => ({ userId: a.userId, name: a.name, status: a.status })),
       version: v.version,
     }));
-    return detail(row, lines, visits, tenant.permissions.has('service.manage'));
+    const canSeeProject =
+      tenant.permissions.has('project.read') || tenant.permissions.has('project.read_assigned');
+    const [project] = canSeeProject
+      ? await tx
+          .select({
+            id: workProjects.id,
+            mediaCount: sql<number>`(select count(*)::int from media_assets m
+              where m.organization_id = "work_projects"."organization_id"
+                and m.project_id = "work_projects"."id"
+                and m.status <> 'uploading' and m.archived_at is null)`,
+          })
+          .from(workProjects)
+          .where(and(eq(workProjects.organizationId, org), eq(workProjects.jobId, id)))
+      : [];
+    return {
+      ...detail(row, lines, visits, tenant.permissions.has('service.manage')),
+      project: project ?? null,
+    };
   }
 
   get(tenant: TenantContext, id: string) {
@@ -438,6 +457,12 @@ export class JobsService {
         })
         .returning({ id: jobs.id });
       const jobId = row!.id;
+      await createJobProject(
+        tx,
+        { organizationId: tenant.organizationId, id: jobId, number, ...header },
+        org.timezone,
+        tenant.userId,
+      );
       await this.replaceLines(tx, tenant, jobId, lines, totals);
       await this.audit(
         tx,
@@ -536,6 +561,19 @@ export class JobsService {
         }
         throw error;
       }
+      await createJobProject(
+        tx,
+        {
+          organizationId: org,
+          id: jobId,
+          number,
+          title: quote.title,
+          customerId: quote.customerId,
+          serviceLocationId: quote.serviceLocationId,
+        },
+        (await this.orgDefaults(tx, org)).timezone,
+        tenant.userId,
+      );
       await this.replaceLines(tx, tenant, jobId, lines, totals, new Map());
       await tx
         .update(quotes)
@@ -1072,7 +1110,7 @@ function detail(
   lines: (typeof jobLineItems.$inferSelect)[],
   visits: Visit[],
   showCost: boolean,
-): Job {
+): Omit<Job, 'project'> {
   const j = row.job;
   const digits = currencyMinorDigits(j.currency);
   return {

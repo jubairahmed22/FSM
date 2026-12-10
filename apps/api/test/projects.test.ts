@@ -1,0 +1,456 @@
+import { createHash } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { fixtures, type Agent } from './fixtures.js';
+import { createTestApp } from './helpers.js';
+
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+
+describe('[VIS-001][VIS-005][VIS-011][VIS-034] work projects and media (PRD v1.1 Appendix C)', () => {
+  let app: INestApplication;
+  let sql: pg.Client;
+  const { ownerWithOrg } = fixtures(
+    () => app,
+    () => sql,
+  );
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    sql = new pg.Client({ connectionString: inject('databaseUrls').migrator });
+    await sql.connect();
+  });
+  afterAll(async () => {
+    await sql.end();
+    await app.close();
+  });
+
+  async function setup() {
+    const owner = await ownerWithOrg();
+    const h = { 'X-Organization-Id': owner.organizationId };
+    const customer = (
+      await owner.agent
+        .post('/api/v1/customers')
+        .set(h)
+        .send({ customerType: 'individual', firstName: 'Mia', lastName: 'Media' })
+        .expect(201)
+    ).body;
+    const location = (
+      await owner.agent
+        .post(`/api/v1/customers/${customer.id}/locations`)
+        .set(h)
+        .send({ line1: '3 Photo Lane', city: 'York', countryCode: 'GB' })
+        .expect(201)
+    ).body;
+    const job = (
+      await owner.agent
+        .post('/api/v1/jobs')
+        .set(h)
+        .send({ customerId: customer.id, serviceLocationId: location.id, title: 'Roof repair' })
+        .expect(201)
+    ).body;
+    return { owner, h, customer, location, job, projectId: job.project.id as string };
+  }
+
+  /** Starts an upload session, PUTs the bytes and confirms it. */
+  async function upload(
+    agent: Agent,
+    h: Record<string, string>,
+    projectId: string,
+    bytes: Buffer,
+    extra: Record<string, unknown> = {},
+    contentType = 'image/png',
+  ) {
+    const session = await agent
+      .post(`/api/v1/projects/${projectId}/media/upload-sessions`)
+      .set(h)
+      .send({
+        fileName: 'photo.png',
+        contentType,
+        sizeBytes: bytes.length,
+        checksumSha256: sha(bytes),
+        ...extra,
+      });
+    expect(session.status, JSON.stringify(session.body)).toBe(201);
+    const put = await fetch(session.body.upload.url, {
+      method: 'PUT',
+      headers: session.body.upload.headers,
+      body: bytes,
+    });
+    expect(put.status).toBe(200);
+    const done = await agent.post(`/api/v1/media/${session.body.media.id}/complete`).set(h);
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    return done.body;
+  }
+
+  it('gives every job one primary project and allows standalone projects (C.1)', async () => {
+    const s = await setup();
+    expect(s.job.project).toEqual({ id: expect.any(String), mediaCount: 0 });
+    const project = (
+      await s.owner.agent.get(`/api/v1/projects/${s.projectId}`).set(s.h).expect(200)
+    ).body;
+    expect(project).toMatchObject({
+      name: `${s.job.number} · Roof repair`,
+      customer: { id: s.customer.id },
+      serviceLocation: { id: s.location.id },
+      job: { id: s.job.id, number: s.job.number, status: 'ready' },
+      timezone: 'Europe/London',
+      counts: { photo: 0, video: 0, document: 0 },
+    });
+    // A second job gets its own project; the unique index forbids a second project per job.
+    await expect(
+      sql.query(
+        `insert into work_projects (organization_id, id, name, customer_id, job_id, timezone)
+         values ($1, gen_random_uuid(), 'dup', $2, $3, 'UTC')`,
+        [s.owner.organizationId, s.customer.id, s.job.id],
+      ),
+    ).rejects.toMatchObject({ code: '23505' });
+
+    const standalone = await s.owner.agent
+      .post('/api/v1/projects')
+      .set(s.h)
+      .send({ name: 'Warranty inspection', customerId: s.customer.id });
+    expect(standalone.status, JSON.stringify(standalone.body)).toBe(201);
+    expect(standalone.body).toMatchObject({ job: null, serviceLocation: null });
+
+    const list = (await s.owner.agent.get('/api/v1/projects').set(s.h).expect(200)).body.data;
+    expect(list.map((p: { name: string }) => p.name)).toEqual([
+      'Warranty inspection',
+      `${s.job.number} · Roof repair`,
+    ]);
+    const byJob = (
+      await s.owner.agent.get(`/api/v1/projects?jobId=${s.job.id}`).set(s.h).expect(200)
+    ).body.data;
+    expect(byJob).toHaveLength(1);
+
+    // Archive and restore with version checks.
+    const archived = await s.owner.agent
+      .post(`/api/v1/projects/${standalone.body.id}/archive`)
+      .set(s.h)
+      .send({ version: 1 })
+      .expect(200);
+    expect(archived.body.archivedAt).not.toBeNull();
+    await s.owner.agent
+      .post(`/api/v1/projects/${standalone.body.id}/restore`)
+      .set(s.h)
+      .send({ version: 1 })
+      .expect(409);
+    expect(
+      (await s.owner.agent.get('/api/v1/projects?state=archived').set(s.h).expect(200)).body.data,
+    ).toHaveLength(1);
+  });
+
+  it('uploads through a signed URL, verifies the bytes and keeps metadata apart (VIS-001/003/005)', async () => {
+    const s = await setup();
+    const visit = (
+      await s.owner.agent.post(`/api/v1/jobs/${s.job.id}/visits`).set(s.h).send({}).expect(201)
+    ).body.visits[0];
+    const media = await upload(s.owner.agent, s.h, s.projectId, png, {
+      visitId: visit.id,
+      category: 'before',
+      caption: 'North slope',
+      capturedAt: '2026-12-01T09:15:00.000Z',
+      capturedTzOffsetMinutes: 0,
+      location: { latitude: 53.959, longitude: -1.0815, accuracyM: 8, source: 'device' },
+      device: 'Test phone',
+    });
+    expect(media).toMatchObject({
+      kind: 'photo',
+      status: 'processing',
+      category: 'before',
+      caption: 'North slope',
+      visitId: visit.id,
+      job: { id: s.job.id, number: s.job.number },
+      contentType: 'image/png',
+      sizeBytes: png.length,
+      checksumSha256: sha(png),
+      capturedAt: '2026-12-01T09:15:00.000Z',
+      location: { latitude: 53.959, longitude: -1.0815, accuracyM: 8, source: 'device' },
+      device: 'Test phone',
+      canEdit: true,
+      urls: { thumbnail: null, preview: null },
+    });
+    expect(media.uploadedAt).not.toBeNull();
+    // The original can be fetched with its signed URL and is byte-identical.
+    const original = await fetch(media.urls.original);
+    expect(Buffer.from(await original.arrayBuffer()).equals(png)).toBe(true);
+    // Confirming twice is harmless; the worker is told once.
+    await s.owner.agent.post(`/api/v1/media/${media.id}/complete`).set(s.h).expect(200);
+    const events = await sql.query(
+      `select count(*)::int as n from outbox_events where event_type = 'media.uploaded' and aggregate_id = $1`,
+      [media.id],
+    );
+    expect(events.rows[0].n).toBe(1);
+
+    const list = (
+      await s.owner.agent.get(`/api/v1/projects/${s.projectId}/media`).set(s.h).expect(200)
+    ).body;
+    expect(list.data.map((m: { id: string }) => m.id)).toEqual([media.id]);
+    expect(
+      (await s.owner.agent.get(`/api/v1/projects/${s.projectId}/media?category=after`).set(s.h))
+        .body.data,
+    ).toEqual([]);
+    expect(
+      (await s.owner.agent.get(`/api/v1/jobs/${s.job.id}`).set(s.h).expect(200)).body.project
+        .mediaCount,
+    ).toBe(1);
+
+    // The original is immutable once confirmed.
+    await expect(
+      sql.query(`update media_assets set size_bytes = 1 where id = $1`, [media.id]),
+    ).rejects.toThrow(/immutable/);
+  });
+
+  it('rejects disguised, missing, oversized and duplicate uploads without losing track of them', async () => {
+    const s = await setup();
+    const start = (body: Record<string, unknown>) =>
+      s.owner.agent
+        .post(`/api/v1/projects/${s.projectId}/media/upload-sessions`)
+        .set(s.h)
+        .send({ fileName: 'x', sizeBytes: 10, checksumSha256: 'a'.repeat(64), ...body });
+
+    expect((await start({ contentType: 'text/html' })).status).toBe(422);
+    const big = await start({ contentType: 'image/jpeg', sizeBytes: 41 * 1024 * 1024 });
+    expect(big.status).toBe(422);
+    expect(big.body.errors[0]).toMatchObject({ path: 'body.sizeBytes', code: 'too_large' });
+    expect((await start({ contentType: 'image/png', visitId: crypto.randomUUID() })).status).toBe(
+      422,
+    );
+
+    // Nothing uploaded yet.
+    const pending = await start({ contentType: 'image/png' });
+    expect(pending.status).toBe(201);
+    const missing = await s.owner.agent
+      .post(`/api/v1/media/${pending.body.media.id}/complete`)
+      .set(s.h);
+    expect(missing.status).toBe(409);
+    expect(missing.body.code).toBe('upload_missing');
+    // Unconfirmed uploads do not appear in the library.
+    expect(
+      (await s.owner.agent.get(`/api/v1/projects/${s.projectId}/media`).set(s.h)).body.data,
+    ).toEqual([]);
+
+    // HTML dressed up as a PNG: stored bytes decide.
+    const html = Buffer.from('<html><script>alert(1)</script></html>');
+    const fake = await upload(s.owner.agent, s.h, s.projectId, html);
+    expect(fake).toMatchObject({
+      status: 'failed',
+      failureReason: 'unsupported_content',
+      urls: { original: null },
+    });
+    const listed = (await s.owner.agent.get(`/api/v1/projects/${s.projectId}/media`).set(s.h)).body
+      .data;
+    expect(listed.map((m: { status: string }) => m.status)).toEqual(['failed']);
+
+    // An offline retry with the same client id returns the same asset.
+    const id = crypto.randomUUID();
+    const first = await start({
+      id,
+      contentType: 'image/png',
+      sizeBytes: png.length,
+      checksumSha256: sha(png),
+    });
+    expect(first.status).toBe(201);
+    const again = await start({
+      id,
+      contentType: 'image/png',
+      sizeBytes: png.length,
+      checksumSha256: sha(png),
+    });
+    expect(again.status).toBe(201);
+    expect(again.body.media.id).toBe(id);
+    expect(again.body.upload).not.toBeNull();
+    const clash = await start({ id, contentType: 'image/png', sizeBytes: png.length });
+    expect(clash.status).toBe(409);
+    expect(clash.body.code).toBe('media_id_conflict');
+  });
+
+  it('edits, moves and archives with permissions and a project feed (VIS-001/011/034)', async () => {
+    const s = await setup();
+    const dispatcher = await s.owner.addMember('dispatcher', 'Dee Dispatch');
+    const finance = await s.owner.addMember('finance', 'Fin Ance');
+    const media = await upload(finance.agent, s.h, s.projectId, png);
+
+    // Finance can edit its own upload; the dispatcher edits anyone's (media.manage).
+    await finance.agent
+      .patch(`/api/v1/media/${media.id}`)
+      .set(s.h)
+      .send({ caption: 'Gutter', version: 1 })
+      .expect(200);
+    await dispatcher.agent
+      .patch(`/api/v1/media/${media.id}`)
+      .set(s.h)
+      .send({ caption: 'Old', version: 1 })
+      .expect(409);
+    const edited = await dispatcher.agent
+      .patch(`/api/v1/media/${media.id}`)
+      .set(s.h)
+      .send({ category: 'issue', version: 2 })
+      .expect(200);
+    expect(edited.body).toMatchObject({ caption: 'Gutter', category: 'issue', version: 3 });
+
+    // Moving to another project is audited on both feeds.
+    const other = (
+      await s.owner.agent
+        .post('/api/v1/projects')
+        .set(s.h)
+        .send({ name: 'Site record', customerId: s.customer.id })
+        .expect(201)
+    ).body;
+    await finance.agent
+      .post(`/api/v1/media/${media.id}/move`)
+      .set(s.h)
+      .send({ projectId: other.id, reason: 'Wrong job', version: 3 })
+      .expect(403);
+    const moved = await dispatcher.agent
+      .post(`/api/v1/media/${media.id}/move`)
+      .set(s.h)
+      .send({ projectId: other.id, reason: 'Wrong job', version: 3 })
+      .expect(200);
+    expect(moved.body).toMatchObject({ projectId: other.id, job: null, visitId: null });
+    const feed = async (projectId: string) =>
+      (
+        await s.owner.agent.get(`/api/v1/projects/${projectId}/activity`).set(s.h).expect(200)
+      ).body.data.map((e: { body: string }) => e.body);
+    expect(await feed(s.projectId)).toEqual([
+      'media.moved',
+      'media.updated',
+      'media.updated',
+      'media.uploaded',
+      'job.created',
+    ]);
+    expect((await feed(other.id))[0]).toBe('media.moved');
+
+    // Archiving needs media.delete: dispatchers have no default permission (C.9).
+    await dispatcher.agent
+      .post(`/api/v1/media/${media.id}/archive`)
+      .set(s.h)
+      .send({ reason: 'Duplicate', version: 4 })
+      .expect(403);
+    const gone = await s.owner.agent
+      .post(`/api/v1/media/${media.id}/archive`)
+      .set(s.h)
+      .send({ reason: 'Duplicate', version: 4 })
+      .expect(200);
+    expect(gone.body.archivedAt).not.toBeNull();
+    expect(
+      (await s.owner.agent.get(`/api/v1/projects/${other.id}/media`).set(s.h)).body.data,
+    ).toEqual([]);
+    expect(
+      (await s.owner.agent.get(`/api/v1/projects/${other.id}/media?archived=true`).set(s.h)).body
+        .data,
+    ).toHaveLength(1);
+    // The original is retained.
+    const row = await sql.query(`select status from media_assets where id = $1`, [media.id]);
+    expect(row.rows[0].status).toBe('processing');
+  });
+
+  it('shows technicians only the projects of jobs they are assigned to (C.9)', async () => {
+    const s = await setup();
+    const tech = await s.owner.addMember('technician', 'Tara Tech');
+    const readOnly = await s.owner.addMember('read_only', 'Rita Reader');
+    const media = await upload(s.owner.agent, s.h, s.projectId, png);
+
+    await tech.agent.get(`/api/v1/projects/${s.projectId}`).set(s.h).expect(404);
+    await tech.agent.get(`/api/v1/media/${media.id}`).set(s.h).expect(404);
+    expect((await tech.agent.get('/api/v1/projects').set(s.h).expect(200)).body.data).toEqual([]);
+
+    const job = (
+      await s.owner.agent
+        .post(`/api/v1/jobs/${s.job.id}/visits`)
+        .set(s.h)
+        .send({ assigneeIds: [tech.userId] })
+        .expect(201)
+    ).body;
+    await tech.agent.get(`/api/v1/projects/${s.projectId}`).set(s.h).expect(200);
+    const own = await upload(tech.agent, s.h, s.projectId, png, { visitId: job.visits[0].id });
+    expect(own.canEdit).toBe(true);
+    const theirs = (await tech.agent.get(`/api/v1/media/${media.id}`).set(s.h).expect(200)).body;
+    expect(theirs.canEdit).toBe(false);
+    await tech.agent
+      .patch(`/api/v1/media/${media.id}`)
+      .set(s.h)
+      .send({ caption: 'mine now', version: 1 })
+      .expect(403);
+    // Technicians cannot create projects.
+    await tech.agent
+      .post('/api/v1/projects')
+      .set(s.h)
+      .send({ name: 'x', customerId: s.customer.id })
+      .expect(403);
+
+    // Read-only managers see everything and upload nothing.
+    await readOnly.agent.get(`/api/v1/projects/${s.projectId}/media`).set(s.h).expect(200);
+    await readOnly.agent
+      .post(`/api/v1/projects/${s.projectId}/media/upload-sessions`)
+      .set(s.h)
+      .send({
+        fileName: 'x',
+        contentType: 'image/png',
+        sizeBytes: 1,
+        checksumSha256: 'a'.repeat(64),
+      })
+      .expect(403);
+  });
+
+  it('[C.16] keeps projects and media inside their organization', async () => {
+    const s = await setup();
+    const media = await upload(s.owner.agent, s.h, s.projectId, png);
+    const other = await ownerWithOrg();
+    const oh = { 'X-Organization-Id': other.organizationId };
+    await other.agent.get(`/api/v1/projects/${s.projectId}`).set(oh).expect(404);
+    await other.agent.get(`/api/v1/media/${media.id}`).set(oh).expect(404);
+    await other.agent.get(`/api/v1/projects/${s.projectId}/media`).set(oh).expect(404);
+    await other.agent.post(`/api/v1/media/${media.id}/complete`).set(oh).expect(404);
+    await other.agent
+      .post(`/api/v1/projects/${s.projectId}/media/upload-sessions`)
+      .set(oh)
+      .send({
+        fileName: 'x',
+        contentType: 'image/png',
+        sizeBytes: 1,
+        checksumSha256: 'a'.repeat(64),
+      })
+      .expect(404);
+    // Their own project cannot receive this organization's media.
+    const theirs = (
+      await other.agent
+        .post('/api/v1/customers')
+        .set(oh)
+        .send({ customerType: 'individual', firstName: 'Oz' })
+        .expect(201)
+    ).body;
+    const theirProject = (
+      await other.agent
+        .post('/api/v1/projects')
+        .set(oh)
+        .send({ name: 'Theirs', customerId: theirs.id })
+        .expect(201)
+    ).body;
+    await s.owner.agent
+      .post(`/api/v1/media/${media.id}/move`)
+      .set(s.h)
+      .send({ projectId: theirProject.id, reason: 'x', version: 1 })
+      .expect(422);
+    expect((await other.agent.get('/api/v1/projects').set(oh)).body.data).toHaveLength(1);
+
+    const appDb = new pg.Client({ connectionString: inject('databaseUrls').app });
+    await appDb.connect();
+    try {
+      // Without tenant context the runtime role sees nothing and may never delete evidence.
+      expect((await appDb.query('select id from media_assets')).rows).toEqual([]);
+      await expect(appDb.query('delete from media_assets')).rejects.toMatchObject({
+        code: '42501',
+      });
+      await expect(appDb.query('delete from work_projects')).rejects.toMatchObject({
+        code: '42501',
+      });
+    } finally {
+      await appDb.end();
+    }
+  });
+});

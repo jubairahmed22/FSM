@@ -14,6 +14,7 @@ import { CatalogModule } from './modules/catalog/catalog.module.js';
 import { RequestsModule } from './modules/requests/requests.module.js';
 import { QuotesModule } from './modules/quotes/quotes.module.js';
 import { JobsModule } from './modules/jobs/jobs.module.js';
+import { ProjectsModule } from './modules/projects/projects.module.js';
 import { RequestFormsModule } from './modules/request-forms/request-forms.module.js';
 import { RateLimitModule } from './rate-limit/rate-limiter.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
@@ -42,6 +43,7 @@ export class AppModule {
         RequestFormsModule,
         QuotesModule,
         JobsModule,
+        ProjectsModule,
       ],
       controllers: [HealthController, ...extraControllers],
       providers: [

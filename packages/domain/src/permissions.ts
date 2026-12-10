@@ -56,6 +56,13 @@ export const PERMISSIONS = {
   'payment.read': 'View payments',
   'payment.record': 'Record payments',
   'payment.refund': 'Refund payments',
+  // Visual documentation (PRD v1.1 Appendix C.9)
+  'project.read': 'View all work projects and their media',
+  'project.read_assigned': 'View work projects of assigned jobs only',
+  'project.manage': 'Create, edit and archive work projects; move media between projects',
+  'media.upload': 'Upload photos, videos and files; caption own uploads',
+  'media.manage': "Edit and organize anyone's media",
+  'media.delete': 'Archive original media (retention controls)',
   // Insights
   'reports.view': 'View dashboard and reports',
 } as const;

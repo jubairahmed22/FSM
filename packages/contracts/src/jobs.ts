@@ -157,6 +157,8 @@ export const JobSchema = JobSummarySchema.extend({
   lines: z.array(QuoteLineSchema),
   visits: z.array(VisitSchema),
   createdBy: Ref.nullable(),
+  /** The job's primary Work Project (PRD v1.1 C.1). */
+  project: z.object({ id: z.uuid(), mediaCount: z.int() }).nullable(),
   version: z.int(),
   updatedAt: Instant,
 }).meta({ id: 'Job' });

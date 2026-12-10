@@ -30,6 +30,7 @@ const OFFICE_READ: PermissionKey[] = [
   'job.read',
   'schedule.read',
   'reports.view',
+  'project.read',
 ];
 
 const ADMIN: PermissionKey[] = ALL_PERMISSION_KEYS.filter(
@@ -73,6 +74,9 @@ export const ROLE_TEMPLATES: Record<SystemRoleKey, RoleTemplate> = {
       'job.complete_override',
       'schedule.manage',
       'schedule.override_conflict',
+      'project.manage',
+      'media.upload',
+      'media.manage',
       // PRD matrix: invoice issue is "permission-based" and payments "record only if granted":
       // read access by default, issuing/recording must be granted explicitly. ASSUMPTION.
       'invoice.read',
@@ -89,6 +93,8 @@ export const ROLE_TEMPLATES: Record<SystemRoleKey, RoleTemplate> = {
       'job.read_assigned',
       'job.execute_assigned',
       'visit.complete_assigned',
+      'project.read_assigned',
+      'media.upload',
     ],
   },
   finance: {
@@ -101,6 +107,8 @@ export const ROLE_TEMPLATES: Record<SystemRoleKey, RoleTemplate> = {
       'quote.read',
       'job.read',
       'reports.view',
+      'project.read',
+      'media.upload',
       'invoice.read',
       'invoice.create',
       'invoice.issue',
