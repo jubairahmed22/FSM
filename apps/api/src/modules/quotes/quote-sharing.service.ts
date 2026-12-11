@@ -33,6 +33,7 @@ import {
   type Transaction,
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
+import { organizationFormatter } from '../../common/display-format.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
@@ -394,7 +395,10 @@ export class QuoteSharingService {
           quoteNumber: quote.number,
           title: quote.title,
           total: money,
-          expiryDate: quote.expiryDate,
+          expiryDate: (await organizationFormatter(tx, tenant.organizationId)).day(
+            quote.expiryDate,
+            'long',
+          ),
           viewUrl: customerUrl,
           linkId: link!.id,
         },

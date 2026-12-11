@@ -17,6 +17,7 @@ import {
   tableClass,
   type Search,
 } from '../shared';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Job report' };
 
@@ -36,10 +37,7 @@ export default async function JobReportPage({ searchParams }: { searchParams: Pr
   const search = await searchParams;
   const query = reportQuery(search, ['status']);
   const { status, body } = await apiGet<JobReport>(`/insights/jobs?${query}`, organization.id);
-  const date = new Intl.DateTimeFormat(organization.locale, {
-    dateStyle: 'medium',
-    timeZone: organization.timezone,
-  });
+  const date = formatterFor(organization);
 
   return (
     <>
@@ -93,7 +91,7 @@ export default async function JobReportPage({ searchParams }: { searchParams: Pr
                 <tbody>
                   {body.rows.map((r) => (
                     <tr key={r.id} data-testid="report-row" className="border-t border-border">
-                      <td className={cellClass}>{date.format(new Date(r.createdAt))}</td>
+                      <td className={cellClass}>{date.date(r.createdAt)}</td>
                       <td className={cellClass}>
                         <Link href={`/app/jobs/${r.id}`} className={textLink}>
                           {r.number}

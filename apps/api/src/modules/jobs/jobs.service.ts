@@ -77,6 +77,7 @@ import {
   type Transaction,
 } from '@fsm/database';
 import { ApiError, pgErrorOf, RequestValidationError } from '../../common/api-error.js';
+import { organizationFormatter } from '../../common/display-format.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
@@ -866,20 +867,20 @@ export class JobsService {
     const [settings] = await tx
       .select({
         name: organizations.displayName,
-        locale: organizations.locale,
         customerVisitEmails: organizationSettings.customerVisitEmails,
       })
       .from(organizations)
       .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
       .where(eq(organizations.id, org));
     if (!visit || !settings) return;
+    // The visit's own zone, in the organization's language and formats (CFG-001).
     const when =
       visit.startAt && visit.endAt
-        ? new Intl.DateTimeFormat(settings.locale, {
-            dateStyle: 'full',
-            timeStyle: 'short',
-            timeZone: visit.timezone,
-          }).formatRange(visit.startAt, visit.endAt)
+        ? (await organizationFormatter(tx, org, visit.timezone)).window(
+            visit.startAt,
+            visit.endAt,
+            'full',
+          )
         : null;
     const base = {
       kind,

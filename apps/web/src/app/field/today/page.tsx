@@ -6,6 +6,7 @@ import { instantToWallTime, wallTimeToInstant } from '@fsm/domain';
 import { EmptyState } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { PRIORITY_LABELS, VisitStatusBadge, formatWindow } from '../../app/jobs/status';
+import { displayFormatOf } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Today' };
 
@@ -106,7 +107,7 @@ export default async function FieldTodayPage() {
                       <p className="text-caption text-secondary">
                         {v.startAt && v.endAt
                           ? formatWindow(
-                              organization.locale,
+                              displayFormatOf(organization),
                               { startAt: v.startAt, endAt: v.endAt, timezone: v.timezone },
                               v.timezone !== tz,
                             )

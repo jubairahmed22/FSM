@@ -17,6 +17,8 @@ import {
   LocationStatusButton,
   NoteForm,
 } from './profile-client';
+import { displayFormatOf } from '@/lib/format';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Customer' };
 
@@ -105,11 +107,7 @@ export default async function CustomerPage({
           )
         ).body
       : null;
-  const fmt = new Intl.DateTimeFormat(organization.locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: organization.timezone,
-  });
+  const fmt = formatterFor(organization);
   const card = 'rounded-lg border border-border bg-surface p-4';
 
   return (
@@ -239,7 +237,7 @@ export default async function CustomerPage({
                 )}
               </dd>
               <dt className="text-secondary">Customer since</dt>
-              <dd>{fmt.format(new Date(customer.createdAt))}</dd>
+              <dd>{fmt.dateTime(customer.createdAt)}</dd>
               <dt className="text-secondary">Service emails</dt>
               <dd>{customer.serviceEmails ? 'Yes' : 'No, customer opted out'}</dd>
             </dl>
@@ -360,10 +358,8 @@ export default async function CustomerPage({
                   className="rounded-md border border-border bg-surface p-3"
                 >
                   <p className="text-label text-secondary">
-                    <time dateTime={entry.occurredAt}>
-                      {fmt.format(new Date(entry.occurredAt))}
-                    </time>{' '}
-                    · {entry.actor.name ?? 'System'}
+                    <time dateTime={entry.occurredAt}>{fmt.dateTime(entry.occurredAt)}</time> ·{' '}
+                    {entry.actor.name ?? 'System'}
                   </p>
                   {entry.kind === 'note' ? (
                     <p className="whitespace-pre-wrap text-body">{entry.body}</p>
@@ -419,8 +415,7 @@ export default async function CustomerPage({
       ) : can('job.read') ? (
         <LinkedJobs
           organizationId={organization.id}
-          locale={organization.locale}
-          timezone={organization.timezone}
+          format={displayFormatOf(organization)}
           filter={{ customerId: customer.id }}
           emptyText="Jobs for this customer appear here."
         />

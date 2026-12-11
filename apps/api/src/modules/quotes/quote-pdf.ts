@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import type { QuoteDocument } from '@fsm/contracts';
+import { displayFormatter } from '@fsm/domain';
 
 // DejaVu Sans covers Latin, Greek and Cyrillic names and symbols such as − and €.
 const FONT = fileURLToPath(new URL('../../../assets/fonts/DejaVuSans.ttf', import.meta.url));
@@ -16,6 +17,8 @@ export type PrintableDocument = Pick<
   QuoteDocument,
   'number' | 'title' | 'currency' | 'locale' | 'taxRate' | 'message' | 'terms'
 > & {
+  /** Missing on documents issued before date formats were snapshotted. */
+  dateFormat?: QuoteDocument['dateFormat'];
   business: Omit<QuoteDocument['business'], 'logoUrl'>;
   customer: { name: string; location: string };
   lines: QuoteDocument['lines'];
@@ -75,10 +78,13 @@ export function renderDocumentPdf(
       currency: d.currency,
       ...(unitPrice ? { maximumFractionDigits: 6 } : {}),
     }).format(amount as unknown as number);
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(d.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
-      new Date(`${iso}T00:00:00Z`),
-    );
+  const dates = displayFormatter({
+    locale: d.locale,
+    timeZone: 'UTC',
+    dateFormat: d.dateFormat ?? 'locale',
+    timeFormat: 'locale',
+  });
+  const date = (iso: string) => dates.day(iso, 'long');
 
   // Header: business on the left, quote facts on the right.
   let y = MARGIN;

@@ -13,6 +13,7 @@ import {
 } from '@fsm/domain';
 import { ConflictDialog } from '@/components/conflict-dialog';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { primaryButton, secondaryButton } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
@@ -27,7 +28,6 @@ const timeZones = Intl.supportedValuesOf('timeZone');
  */
 export function VisitsPanel({
   organizationId,
-  locale,
   organizationTimezone,
   job,
   canSchedule,
@@ -36,7 +36,6 @@ export function VisitsPanel({
   assignees,
 }: {
   organizationId: string;
-  locale: string;
   organizationTimezone: string;
   job: Job;
   canSchedule: boolean;
@@ -114,7 +113,6 @@ export function VisitsPanel({
               key={v.id}
               index={i + 1}
               visit={v}
-              locale={locale}
               organizationTimezone={organizationTimezone}
               canSchedule={open && canSchedule}
               canAssign={open && canAssign && isVisitAssignable(v.status)}
@@ -211,7 +209,6 @@ export function VisitsPanel({
 function VisitCard({
   index,
   visit: v,
-  locale,
   organizationTimezone,
   canSchedule,
   canAssign,
@@ -225,7 +222,6 @@ function VisitCard({
 }: {
   index: number;
   visit: Visit;
-  locale: string;
   organizationTimezone: string;
   canSchedule: boolean;
   canAssign: boolean;
@@ -237,6 +233,7 @@ function VisitCard({
   onAssign: (userId: string) => Promise<boolean>;
   onUnassign: (userId: string) => void;
 }) {
+  const dates = useDisplayFormat();
   const [pick, setPick] = useState('');
   const assigned = new Set(v.assignments.map((a) => a.userId));
   const available = assignees.filter((a) => !assigned.has(a.userId));
@@ -253,7 +250,7 @@ function VisitCard({
           <span data-testid="visit-window" className="font-medium">
             {v.startAt && v.endAt
               ? formatWindow(
-                  locale,
+                  dates.format,
                   { startAt: v.startAt, endAt: v.endAt, timezone: v.timezone },
                   v.timezone !== organizationTimezone,
                 )

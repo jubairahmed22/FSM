@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { INVOICE_DISPLAY_STATUSES, INVOICE_LIFECYCLE, PAYMENT_METHODS } from '@fsm/domain';
+import {
+  DATE_FORMATS,
+  INVOICE_DISPLAY_STATUSES,
+  INVOICE_LIFECYCLE,
+  PAYMENT_METHODS,
+} from '@fsm/domain';
 import {
   CATALOG_ITEM_TYPES,
   DecimalAmountSchema,
@@ -182,6 +187,8 @@ export const InvoiceDocumentSchema = z
     title: z.string(),
     currency: z.string(),
     locale: z.string(),
+    /** The organization's date format when the invoice was issued (CFG-001). */
+    dateFormat: z.enum(DATE_FORMATS),
     issueDate: IsoDate,
     dueDate: IsoDate,
     taxRate: z.string(),

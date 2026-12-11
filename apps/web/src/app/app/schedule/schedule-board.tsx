@@ -17,6 +17,7 @@ import type {
 import { instantToWallTime, wallTimeToInstant } from '@fsm/domain';
 import { ConflictList } from '@/components/conflict-dialog';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { primaryButton, secondaryButton, textLink } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
 import { VisitStatusBadge } from '../jobs/status';
@@ -67,6 +68,7 @@ export function ScheduleBoard({
 }) {
   const router = useRouter();
   const { toast } = useFeedback();
+  const dates = useDisplayFormat(timezone);
   const [booking, setBooking] = useState<BookTarget | null>(null);
   const [timeOff, setTimeOff] = useState(false);
   const step = view === 'week' ? 7 : 1;
@@ -81,14 +83,8 @@ export function ScheduleBoard({
     month: 'short',
     timeZone: 'UTC',
   });
-  const longDay = new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeZone: 'UTC' });
-  const clock = new Intl.DateTimeFormat(locale, {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: timezone,
-  });
-  const span = (startAt: string, endAt: string) =>
-    `${clock.format(new Date(startAt))}–${clock.format(new Date(endAt))}`;
+  const longDay = (day: string) => dates.day(day, 'full');
+  const span = (startAt: string, endAt: string) => `${dates.time(startAt)}–${dates.time(endAt)}`;
   const localDay = (iso: string) => instantToWallTime(Date.parse(iso), timezone).date;
   /** Local days an interval touches; an end at midnight does not reach into the next day. */
   const touches = (startAt: string, endAt: string, day: string) =>
@@ -115,10 +111,7 @@ export function ScheduleBoard({
     router.refresh();
   }
 
-  const title =
-    view === 'week'
-      ? `Week of ${longDay.format(new Date(`${days[0]}T00:00:00Z`))}`
-      : longDay.format(new Date(`${days[0]}T00:00:00Z`));
+  const title = view === 'week' ? `Week of ${longDay(days[0]!)}` : longDay(days[0]!);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_20rem]">
@@ -213,7 +206,7 @@ export function ScheduleBoard({
                   >
                     <span aria-hidden="true">{dayLabel.format(new Date(`${d}T00:00:00Z`))}</span>
                     <span className="sr-only">
-                      {longDay.format(new Date(`${d}T00:00:00Z`))}
+                      {longDay(d)}
                       {d === today ? ' (today)' : ''}
                     </span>
                   </th>
@@ -259,12 +252,12 @@ export function ScheduleBoard({
                         <td
                           key={d}
                           data-testid="schedule-cell"
-                          aria-label={`${name}, ${longDay.format(new Date(`${d}T00:00:00Z`))}`}
+                          aria-label={`${name}, ${longDay(d)}`}
                           className={`px-1.5 py-1.5 ${off ? 'bg-surface-muted' : ''}`}
                         >
                           {p && hours?.open ? (
                             <span className="block px-1 text-caption text-secondary">
-                              {hours.start}–{hours.end}
+                              {dates.wallTime(hours.start)}–{dates.wallTime(hours.end)}
                             </span>
                           ) : off ? (
                             <span className="block px-1 text-caption text-secondary">
@@ -351,7 +344,7 @@ export function ScheduleBoard({
 
       <DispatchQueuePanel
         queue={queue}
-        locale={locale}
+        dateOf={dates.date}
         span={span}
         canManage={canManage}
         canAssign={canAssign}
@@ -398,20 +391,20 @@ export function ScheduleBoard({
 
 function DispatchQueuePanel({
   queue,
+  dateOf,
   span,
   canManage,
   canAssign,
   onBook,
 }: {
   queue: DispatchQueue;
-  locale: string;
+  /** The date of a visit in the board's zone, as the organization writes dates. */
+  dateOf: (iso: string) => string;
   span: (startAt: string, endAt: string) => string;
   canManage: boolean;
   canAssign: boolean;
   onBook: (target: BookTarget) => void;
 }) {
-  const dateOf = (iso: string) =>
-    new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(iso));
   const section = (
     id: string,
     title: string,

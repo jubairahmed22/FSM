@@ -10,6 +10,7 @@ import type {
   Signature,
 } from '@fsm/contracts';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { Field, Select } from '@/components/form';
 import { primaryButton, secondaryButton } from '@/components/ui';
@@ -39,8 +40,6 @@ function formatValue(value: unknown): string {
  */
 export function RequirementsPanel({
   organizationId,
-  locale,
-  timezone,
   job,
   runs,
   templates,
@@ -50,8 +49,6 @@ export function RequirementsPanel({
   canException,
 }: {
   organizationId: string;
-  locale: string;
-  timezone: string;
   job: Job;
   runs: ChecklistRun[];
   templates: ChecklistTemplateSummary[];
@@ -65,12 +62,8 @@ export function RequirementsPanel({
   const { toast } = useFeedback();
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<Asking | null>(null);
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: timezone,
-    }).format(new Date(iso));
+  const dates = useDisplayFormat();
+  const fmt = (iso: string) => dates.dateTime(iso);
   const visitLabel = (visitId: string | null) => {
     if (!visitId) return 'Whole job';
     const index = job.visits.findIndex((v) => v.id === visitId);

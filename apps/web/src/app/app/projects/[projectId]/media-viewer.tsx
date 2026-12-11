@@ -16,6 +16,7 @@ import type {
 } from '@fsm/contracts';
 import { MEDIA_CATEGORIES, type MediaCategory } from '@fsm/domain';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
@@ -31,8 +32,6 @@ const control = 'h-10 rounded-md border border-border-strong bg-surface px-2 tex
  */
 export function MediaViewer({
   organizationId,
-  locale,
-  timezone,
   project,
   media: m,
   position,
@@ -46,8 +45,6 @@ export function MediaViewer({
   onRemove,
 }: {
   organizationId: string;
-  locale: string;
-  timezone: string;
   project: Project;
   media: Media;
   position: { index: number; total: number };
@@ -151,12 +148,8 @@ export function MediaViewer({
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
 
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: timezone,
-    }).format(new Date(iso));
+  const dates = useDisplayFormat();
+  const fmt = (iso: string) => dates.dateTime(iso);
   const name = m.caption || m.originalFilename;
 
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -539,7 +532,7 @@ export function MediaViewer({
           <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-label">
             <dt className="text-secondary">File</dt>
             <dd className="break-all">
-              {m.originalFilename} · {formatBytes(m.sizeBytes, locale)}
+              {m.originalFilename} · {formatBytes(m.sizeBytes, dates.format.locale)}
             </dd>
             {m.width && m.height ? (
               <>
@@ -636,8 +629,6 @@ export function MediaViewer({
               organizationId={organizationId}
               projectId={m.projectId}
               mediaId={m.id}
-              locale={locale}
-              timezone={timezone}
               canComment={canComment && !project.archivedAt && !archived && m.status !== 'failed'}
               anchor={anchor}
               onClearAnchor={() => setAnchor(null)}

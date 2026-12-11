@@ -61,8 +61,16 @@ type ReportPhoto = ReportContent['items'][number] extends infer I
 /** A photo as frozen in a revision: the preview's storage key instead of a signed URL. */
 export type StoredPhoto = Omit<ReportPhoto, 'imageUrl'> & { imageKey: string | null };
 
-/** What `report_revisions.content` holds: the customer-facing content with storage keys. */
-export type StoredReportContent = Omit<ReportContent, 'business' | 'items'> & {
+/**
+ * What `report_revisions.content` holds: the customer-facing content with storage keys.
+ * Revisions generated before formats were snapshotted have no date or time format.
+ */
+export type StoredReportContent = Omit<
+  ReportContent,
+  'business' | 'items' | 'dateFormat' | 'timeFormat'
+> & {
+  dateFormat?: ReportContent['dateFormat'];
+  timeFormat?: ReportContent['timeFormat'];
   business: Omit<ReportContent['business'], 'logoUrl'> & { logoKey: string | null };
   items: (
     | { kind: 'photo'; caption: string; photo: StoredPhoto }
@@ -84,6 +92,8 @@ export async function presentReportContent(
   const { logoKey, ...business } = content.business;
   return {
     ...content,
+    dateFormat: content.dateFormat ?? 'locale',
+    timeFormat: content.timeFormat ?? 'locale',
     business: {
       ...business,
       logoUrl: logoKey && (await storage.head(logoKey)) ? await sign(logoKey) : null,
@@ -638,6 +648,8 @@ export class ReportsService {
         name: organizations.displayName,
         locale: organizations.locale,
         timezone: organizations.timezone,
+        dateFormat: organizationSettings.dateFormat,
+        timeFormat: organizationSettings.timeFormat,
         today: sql<string>`(now() at time zone ${organizations.timezone})::date::text`,
         address: organizationSettings.serviceAddress,
         email: organizationSettings.contactEmail,
@@ -724,6 +736,8 @@ export class ReportsService {
       generatedOn: facts!.today,
       locale: facts!.locale,
       timezone: project.timezone,
+      dateFormat: facts!.dateFormat,
+      timeFormat: facts!.timeFormat,
       revision: 0,
       preparedBy: preparer.get(tenant.userId) ?? '',
       business: {

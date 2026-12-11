@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { QUOTE_STATUSES } from '@fsm/domain';
+import { DATE_FORMATS, QUOTE_STATUSES } from '@fsm/domain';
 import {
   CATALOG_ITEM_TYPES,
   DecimalAmountSchema,
@@ -176,6 +176,8 @@ export const QuoteDocumentSchema = z
     title: z.string(),
     currency: z.string(),
     locale: z.string(),
+    /** The organization's date format when the revision was issued (CFG-001). */
+    dateFormat: z.enum(DATE_FORMATS),
     issueDate: IsoDate,
     expiryDate: IsoDate,
     taxRate: z.string(),

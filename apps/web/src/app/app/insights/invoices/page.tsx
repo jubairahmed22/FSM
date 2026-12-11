@@ -17,6 +17,7 @@ import {
   tableClass,
   type Search,
 } from '../shared';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Invoice report' };
 
@@ -47,10 +48,8 @@ export default async function InvoiceReportPage({
     `/insights/invoices?${query}`,
     organization.id,
   );
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(organization.locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-      new Date(`${iso}T00:00:00Z`),
-    );
+  const dates = formatterFor(organization);
+  const date = (iso: string) => dates.day(iso);
   const money = (amount: string, currency: string) =>
     formatMoney(amount, currency, organization.locale);
 

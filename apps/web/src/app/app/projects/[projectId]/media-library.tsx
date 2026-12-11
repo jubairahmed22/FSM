@@ -22,6 +22,7 @@ import {
   type MediaContentType,
 } from '@fsm/domain';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
 import { CATEGORY_LABELS, FAILURE_LABELS } from '../labels';
@@ -86,8 +87,6 @@ const KIND_FILTERS = [
  */
 export function MediaLibrary({
   organizationId,
-  locale,
-  timezone,
   project,
   initial,
   canUpload,
@@ -98,8 +97,6 @@ export function MediaLibrary({
   initialOpen,
 }: {
   organizationId: string;
-  locale: string;
-  timezone: string;
   project: Project;
   initial: { data: Media[]; nextCursor: string | null };
   canUpload: boolean;
@@ -112,6 +109,7 @@ export function MediaLibrary({
 }) {
   const router = useRouter();
   const { toast } = useFeedback();
+  const dates = useDisplayFormat();
   const [items, setItems] = useState(initial.data);
   const [cursor, setCursor] = useState(initial.nextCursor);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -372,9 +370,7 @@ export function MediaLibrary({
                 {project.visits.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.label}
-                    {v.startAt
-                      ? ` · ${new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timezone }).format(new Date(v.startAt))}`
-                      : ''}
+                    {v.startAt ? ` · ${dates.date(v.startAt)}` : ''}
                   </option>
                 ))}
               </select>
@@ -720,8 +716,6 @@ export function MediaLibrary({
       {open && index >= 0 ? (
         <MediaViewer
           organizationId={organizationId}
-          locale={locale}
-          timezone={timezone}
           project={project}
           media={items[index]!}
           position={{ index, total: items.length }}

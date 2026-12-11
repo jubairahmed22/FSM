@@ -7,6 +7,7 @@ import { InvoiceDocumentView } from '@/components/invoice-document';
 import { PdfDownload } from '@/components/pdf-download';
 import { formatMoney } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
+import { documentDates } from '@/lib/format';
 
 type State =
   | { kind: 'loading' }
@@ -63,10 +64,7 @@ export function PublicInvoiceView() {
   const invoice = state.invoice;
   const d = invoice.document;
   const money = (v: string) => formatMoney(v, d.currency, d.locale);
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(d.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
-      new Date(`${iso}T00:00:00Z`),
-    );
+  const date = (iso: string) => documentDates(d).day(iso, 'long');
   const banner =
     invoice.status === 'paid'
       ? {

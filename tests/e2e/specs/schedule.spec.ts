@@ -51,7 +51,7 @@ test.describe('[SCH-001][SCH-002][SCH-003][SCH-004][SCH-005][TEAM-001][TEAM-002]
     ).toBeVisible();
     const mondayCell = page.getByRole('cell', { name: 'Test Owner, Monday, March 1, 2027' });
     await expect(mondayCell.getByTestId('schedule-visit')).toContainText('Annual service');
-    await expect(mondayCell).toContainText('08:00');
+    await expect(mondayCell).toContainText('8:00 AM–5:00 PM');
     await expect(
       page.getByRole('cell', { name: 'Test Owner, Saturday, March 6, 2027' }),
     ).toContainText('Not working');
@@ -67,7 +67,8 @@ test.describe('[SCH-001][SCH-002][SCH-003][SCH-004][SCH-005][TEAM-001][TEAM-002]
     await dialog.getByLabel('End').fill('11:30');
     await dialog.getByRole('checkbox', { name: /Test Owner/ }).check();
     await expect(dialog.getByTestId('conflicts')).toContainText(
-      `Already booked on ${booked.number} Annual service (2027-03-01 09:00–11:00)`,
+      // Written as the organization writes dates (en-US here).
+      `Already booked on ${booked.number} Annual service (Mar 1, 2027, 9:00 – 11:00 AM)`,
     );
     await dialog.getByRole('button', { name: 'Book anyway' }).click();
     await expect(dialog.getByRole('alert')).toContainText('Give a reason');
@@ -85,7 +86,7 @@ test.describe('[SCH-001][SCH-002][SCH-003][SCH-004][SCH-005][TEAM-001][TEAM-002]
     await expect(move.getByText('Everyone is free and within working hours.')).toBeVisible();
     await move.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Visit saved.')).toBeVisible();
-    await expect(mondayCell).toContainText('01:00 PM');
+    await expect(mondayCell).toContainText('1:00 PM–2:00 PM');
 
     // Time off on Tuesday shows on the board and can be cancelled.
     await page.getByRole('button', { name: 'Add time off or block' }).click();
@@ -131,7 +132,7 @@ test.describe('[SCH-001][SCH-002][SCH-003][SCH-004][SCH-005][TEAM-001][TEAM-002]
     await page.goto(`/app/schedule?view=week&date=${MONDAY}`);
     await expect(
       page.getByRole('cell', { name: 'Test Owner, Monday, March 1, 2027' }),
-    ).toContainText('07:00–17:00');
+    ).toContainText('7:00 AM–5:00 PM');
     await expect(
       page.getByRole('cell', { name: 'Test Owner, Friday, March 5, 2027' }),
     ).toContainText('Not working');

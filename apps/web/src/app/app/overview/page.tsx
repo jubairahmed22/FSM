@@ -3,9 +3,11 @@ import Link from 'next/link';
 import { connection } from 'next/server';
 import { Check, CircleAlert, CircleCheck, CircleX, LayoutDashboard } from 'lucide-react';
 import type { Dashboard, MoneyTotal } from '@fsm/contracts';
+import { displayFormatter, type DisplayFormat } from '@fsm/domain';
 import { EmptyState, PageHeader, StatusBadge } from '@fsm/design-system';
 import { filterControl, formatMoney, primaryButton } from '@/components/ui';
 import { apiGet, getApiReadiness, requireActiveOrganization, requireMe } from '@/lib/api';
+import { displayFormatOf } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Overview' };
 
@@ -108,6 +110,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           <DashboardView
             dashboard={dashboard}
             locale={locale}
+            format={displayFormatOf(organization)}
             count={count}
             rangeError={rangeError}
             search={{ from, to }}
@@ -148,12 +151,14 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
 function DashboardView({
   dashboard: d,
   locale,
+  format,
   count,
   rangeError,
   search,
 }: {
   dashboard: Dashboard;
   locale: string;
+  format: DisplayFormat;
   count: (n: number) => string;
   rangeError: boolean;
   search: Search;
@@ -285,17 +290,10 @@ function DashboardView({
     });
   }
 
-  const asOf = new Intl.DateTimeFormat(locale, {
-    timeZone: d.timezone,
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(d.asOf));
+  const dates = displayFormatter({ ...format, timeZone: d.timezone });
+  const asOf = dates.dateTime(d.asOf);
   const zone = d.timezone.replace(/_/g, ' ');
-  const day = (date: string) => new Date(`${date}T00:00:00Z`);
-  const periodLabel = new Intl.DateTimeFormat(locale, {
-    timeZone: 'UTC',
-    dateStyle: 'medium',
-  }).formatRange(day(d.range.from), day(d.range.to));
+  const periodLabel = dates.dayRange(d.range.from, d.range.to);
   const choices = presets(d.timezone);
   const isDefault = !search.from && !search.to;
 

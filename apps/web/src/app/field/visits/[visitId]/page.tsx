@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import type { FieldVisit } from '@fsm/contracts';
+import { DisplayFormatProvider } from '@/components/display-format';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { displayFormatOf } from '@/lib/format';
 import { VisitWorkspace } from './visit-workspace';
 
 export const metadata: Metadata = { title: 'Visit' };
@@ -28,13 +30,14 @@ export default async function FieldVisitPage({ params }: { params: Promise<{ vis
         Today
       </Link>
       {body ? (
-        <VisitWorkspace
-          visit={body}
-          organizationId={organization.id}
-          locale={organization.locale}
-          organizationTimezone={organization.timezone}
-          permissions={organization.membership.permissions}
-        />
+        <DisplayFormatProvider value={displayFormatOf(organization)}>
+          <VisitWorkspace
+            visit={body}
+            organizationId={organization.id}
+            organizationTimezone={organization.timezone}
+            permissions={organization.membership.permissions}
+          />
+        </DisplayFormatProvider>
       ) : (
         <p role="alert" className="text-body text-danger">
           {status === 403

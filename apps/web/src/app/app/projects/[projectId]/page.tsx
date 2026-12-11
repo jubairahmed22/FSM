@@ -15,6 +15,7 @@ import { ProjectLabels } from './project-labels';
 import { ReportsPanel } from './reports-panel';
 import { ShareLinks } from './share-links';
 import { TasksPanel } from './tasks-panel';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Project' };
 
@@ -76,12 +77,7 @@ export default async function ProjectPage({
       : Promise.resolve({ body: null }),
   ]);
   if (!p) notFound();
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(organization.locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: organization.timezone,
-    }).format(new Date(iso));
+  const fmt = (iso: string) => formatterFor(organization).dateTime(iso);
 
   return (
     <>
@@ -109,8 +105,6 @@ export default async function ProjectPage({
         <div className="grid min-w-0 content-start gap-6">
           <MediaLibrary
             organizationId={organization.id}
-            locale={organization.locale}
-            timezone={organization.timezone}
             project={p}
             initial={media.body ?? { data: [], nextCursor: null }}
             canUpload={permissions.has('media.upload') && !p.archivedAt}
@@ -123,8 +117,6 @@ export default async function ProjectPage({
           <TasksPanel
             organizationId={organization.id}
             projectId={p.id}
-            locale={organization.locale}
-            timezone={organization.timezone}
             tasks={tasks.body?.data ?? []}
             assignees={assignees.body?.data ?? []}
             canCreate={canManageTasks && !p.archivedAt}
@@ -132,8 +124,6 @@ export default async function ProjectPage({
           <Comparisons
             organizationId={organization.id}
             projectId={p.id}
-            locale={organization.locale}
-            timezone={organization.timezone}
             canCreate={permissions.has('media.upload') && !p.archivedAt}
             canApprove={permissions.has('media.manage') && !p.archivedAt}
           />
@@ -142,8 +132,6 @@ export default async function ProjectPage({
               organizationId={organization.id}
               projectId={p.id}
               projectName={p.name}
-              locale={organization.locale}
-              timezone={organization.timezone}
               canCreate={permissions.has('report.create') && !p.archivedAt}
             />
           ) : null}
@@ -152,8 +140,6 @@ export default async function ProjectPage({
               organizationId={organization.id}
               projectId={p.id}
               projectName={p.name}
-              locale={organization.locale}
-              timezone={organization.timezone}
               canShare={!p.archivedAt}
             />
           ) : null}
@@ -161,8 +147,6 @@ export default async function ProjectPage({
             <CommentThread
               organizationId={organization.id}
               projectId={p.id}
-              locale={organization.locale}
-              timezone={organization.timezone}
               canComment={permissions.has('media.upload') && !p.archivedAt}
               headingLevel="h2"
             />

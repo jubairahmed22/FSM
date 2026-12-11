@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DATE_FORMATS, TIME_FORMATS } from '@fsm/domain';
 import { defineRoute } from './route.js';
 
 const timeZones = new Set(Intl.supportedValuesOf('timeZone'));
@@ -52,6 +53,9 @@ export const OrganizationSchema = z
   .meta({ id: 'Organization' });
 
 export const CurrentOrganizationSchema = OrganizationSchema.extend({
+  /** How the app shows dates and times for this organization (ORG-002, CFG-001). */
+  dateFormat: z.enum(DATE_FORMATS),
+  timeFormat: z.enum(TIME_FORMATS),
   membership: z.object({
     id: z.uuid(),
     role: z.object({ id: z.uuid(), name: z.string(), systemKey: z.string().nullable() }),

@@ -1,5 +1,6 @@
 import type { InvoiceDocument } from '@fsm/contracts';
 import { formatMoney } from './ui';
+import { documentDates } from '@/lib/format';
 
 const isZero = (amount: string) => /^0(\.0+)?$/.test(amount);
 
@@ -19,10 +20,7 @@ export function InvoiceDocumentView({
 }) {
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, d.currency, d.locale, { unitPrice });
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(d.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
-      new Date(`${iso}T00:00:00Z`),
-    );
+  const date = (iso: string) => documentDates(d).day(iso, 'long');
   const address = d.business.address;
   return (
     <article

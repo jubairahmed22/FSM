@@ -24,8 +24,6 @@ export default async function ReportPage({ params }: { params: Promise<{ reportI
       </nav>
       <ReportEditor
         organizationId={organization.id}
-        locale={organization.locale}
-        timezone={organization.timezone}
         initial={report}
         canEdit={permissions.has('report.create')}
         canApprove={permissions.has('report.approve')}

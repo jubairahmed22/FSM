@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type FormEvent } from 'react';
 import type { BusinessSettings } from '@fsm/contracts';
+import { displayFormatter } from '@fsm/domain';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
 import { useFeedback } from '@/components/feedback';
 import { fieldErrors, sendJson } from '@/lib/client-api';
@@ -29,29 +30,15 @@ function formatPreview(draft: Draft) {
   const sample = new Date(Date.UTC(2026, 2, 14, 15, 30));
   try {
     const { locale, timezone, defaultCurrency } = draft.organization;
-    const parts = new Intl.DateTimeFormat(locale, {
+    // The same formatter every screen, email and document uses, so the preview cannot drift.
+    const dates = displayFormatter({
+      locale,
       timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-      .formatToParts(sample)
-      .reduce<Record<string, string>>((acc, p) => ({ ...acc, [p.type]: p.value }), {});
-    const date =
-      draft.dateFormat === 'dmy'
-        ? `${parts.day}/${parts.month}/${parts.year}`
-        : draft.dateFormat === 'mdy'
-          ? `${parts.month}/${parts.day}/${parts.year}`
-          : draft.dateFormat === 'ymd'
-            ? `${parts.year}-${parts.month}-${parts.day}`
-            : new Intl.DateTimeFormat(locale, { timeZone: timezone, dateStyle: 'medium' }).format(
-                sample,
-              );
-    const time = new Intl.DateTimeFormat(locale, {
-      timeZone: timezone,
-      timeStyle: 'short',
-      ...(draft.timeFormat === 'locale' ? {} : { hour12: draft.timeFormat === '12h' }),
-    }).format(sample);
+      dateFormat: draft.dateFormat,
+      timeFormat: draft.timeFormat,
+    });
+    const date = dates.date(sample);
+    const time = dates.time(sample);
     const money = new Intl.NumberFormat(locale, {
       style: 'currency',
       currency: defaultCurrency,
@@ -124,7 +111,15 @@ export function BusinessSettingsForm({
         numbers: result.data.nextDocumentNumbers,
         prefixes: result.data.documentPrefixes,
       });
-      setState({ kind: 'saved', at: new Date(result.data.updatedAt).toLocaleTimeString() });
+      setState({
+        kind: 'saved',
+        at: displayFormatter({
+          locale: result.data.organization.locale,
+          timeZone: result.data.organization.timezone,
+          dateFormat: result.data.dateFormat,
+          timeFormat: result.data.timeFormat,
+        }).time(result.data.updatedAt),
+      });
       toast('Settings saved.');
       router.refresh();
       return;

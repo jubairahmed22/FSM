@@ -143,12 +143,78 @@ describe('[SCH-001][SCH-002][SCH-003][SCH-004][SCH-005][TEAM-001][TEAM-002] sche
             {
               kind: 'outside_hours',
               blocking: false,
-              message: 'Outside working hours (2027-03-05 09:00–11:00)',
+              message: 'Outside working hours (5 Mar 2027, 09:00–11:00)',
             },
           ],
         },
       ],
     });
+  });
+
+  it('[ORG-002] people without their own hours follow the business hours saved in settings', async () => {
+    const s = await setup();
+    const tech = await s.owner.addMember('technician', 'Olu Orghours');
+    const saturday = '2027-03-06';
+    const conflicts = async () =>
+      (
+        await s.owner.agent
+          .post('/api/v1/schedule/conflicts')
+          .set(s.h)
+          .send({ ...at(saturday, '10:00', 2), userIds: [tech.userId] })
+          .expect(200)
+      ).body.people[0].conflicts;
+
+    // A new business is closed at weekends, so Saturday is outside Olu's hours.
+    expect(await conflicts()).toEqual([
+      expect.objectContaining({
+        kind: 'outside_hours',
+        message: 'Outside working hours (6 Mar 2027, 10:00–12:00)',
+      }),
+    ]);
+
+    // The owner opens on Saturday mornings and writes dates year first.
+    const current = await s.owner.agent.get('/api/v1/settings/business').set(s.h).expect(200);
+    const {
+      updatedAt: _u,
+      nextDocumentNumbers: _n,
+      logoUrl: _l,
+      organization: { slug: _s, ...organization },
+      businessHours,
+      ...rest
+    } = current.body;
+    await s.owner.agent
+      .put('/api/v1/settings/business')
+      .set(s.h)
+      .send({
+        ...rest,
+        organization,
+        dateFormat: 'ymd',
+        businessHours: businessHours.map((d: { day: number }) =>
+          d.day === 6 ? { day: 6, open: true, start: '09:00', end: '13:00' } : d,
+        ),
+      })
+      .expect(200);
+
+    // 10:00–12:00 is now inside the business's hours; 12:00–14:00 runs past closing at 13:00.
+    expect(await conflicts()).toEqual([]);
+    const late = await s.owner.agent
+      .post('/api/v1/schedule/conflicts')
+      .set(s.h)
+      .send({ ...at(saturday, '12:00', 2), userIds: [tech.userId] })
+      .expect(200);
+    expect(late.body.people[0].conflicts).toEqual([
+      expect.objectContaining({
+        kind: 'outside_hours',
+        message: 'Outside working hours (2027-03-06 13:00–14:00)',
+      }),
+    ]);
+    const schedule = await s.owner.agent
+      .get(`/api/v1/schedule?from=${MONDAY}T00:00:00Z&to=2027-03-08T00:00:00Z`)
+      .set(s.h)
+      .expect(200);
+    expect(
+      schedule.body.people.find((p: { userId: string }) => p.userId === tech.userId),
+    ).toMatchObject({ usesOrganizationHours: true });
   });
 
   it('[SCH-003] refuses double-bookings and time off unless overridden with a reason, audited', async () => {
@@ -173,7 +239,7 @@ describe('[SCH-001][SCH-002][SCH-003][SCH-004][SCH-005][TEAM-001][TEAM-002] sche
       .expect(409);
     expect(refused.body).toMatchObject({
       code: 'schedule_conflict',
-      detail: `Tara Tech: Already booked on ${first.number} Boiler service (2027-03-01 09:00–11:00).`,
+      detail: `Tara Tech: Already booked on ${first.number} Boiler service (1 Mar 2027, 09:00–11:00).`,
       conflicts: [
         {
           userId: tech.userId,
@@ -255,7 +321,7 @@ describe('[SCH-001][SCH-002][SCH-003][SCH-004][SCH-005][TEAM-001][TEAM-002] sche
     expect(assign.body.conflicts[0].conflicts[0]).toMatchObject({
       kind: 'time_off',
       blockId: off.body.block.id,
-      message: 'On time off: Dentist (2027-03-02 13:00–15:00)',
+      message: 'On time off: Dentist (2 Mar 2027, 13:00–15:00)',
     });
     const tech2 = await s.owner.addMember('technician', 'Ben Tech');
     await tech2.agent

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
+import { displayFormatter, type DateFormat, type TimeFormat } from '@fsm/domain';
 
 const FONT = fileURLToPath(new URL('../../assets/fonts/DejaVuSans.ttf', import.meta.url));
 const FONT_BOLD = fileURLToPath(new URL('../../assets/fonts/DejaVuSans-Bold.ttf', import.meta.url));
@@ -39,6 +40,9 @@ export interface PrintableReport {
   generatedOn: string;
   locale: string;
   timezone: string;
+  /** Frozen with the revision; missing on revisions generated before formats were kept. */
+  dateFormat?: DateFormat;
+  timeFormat?: TimeFormat;
   revision: number;
   preparedBy: string;
   business: {
@@ -191,16 +195,14 @@ export function renderReportPdf(
 
   const width = doc.page.width - MARGIN * 2;
   const bottom = () => doc.page.height - MARGIN - 20;
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(r.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
-      new Date(`${iso}T00:00:00Z`),
-    );
-  const moment = (iso: string) =>
-    new Intl.DateTimeFormat(r.locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: r.timezone,
-    }).format(new Date(iso));
+  const dates = displayFormatter({
+    locale: r.locale,
+    timeZone: r.timezone,
+    dateFormat: r.dateFormat ?? 'locale',
+    timeFormat: r.timeFormat ?? 'locale',
+  });
+  const date = (iso: string) => dates.day(iso, 'long');
+  const moment = (iso: string) => dates.dateTime(iso);
 
   // Cover: business on the left, report facts on the right.
   let y = MARGIN;

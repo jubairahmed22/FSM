@@ -7,6 +7,7 @@ import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { secondaryButton, textLink } from '@/components/ui';
 import { CATEGORY_LABELS } from '../projects/labels';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Photos' };
 
@@ -53,11 +54,7 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
       ? apiGet<{ data: Member[] }>('/members', organization.id)
       : Promise.resolve({ body: null }),
   ]);
-  const when = new Intl.DateTimeFormat(organization.locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: organization.timezone,
-  });
+  const when = formatterFor(organization);
   const filtered = KEYS.some((k) => k !== 'cursor' && search[k]);
 
   return (
@@ -188,7 +185,7 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
                   </span>
                   <span className="truncate text-caption text-secondary">
                     {m.uploadedBy.name}
-                    {m.uploadedAt ? ` · ${when.format(new Date(m.uploadedAt))}` : ''}
+                    {m.uploadedAt ? ` · ${when.dateTime(m.uploadedAt)}` : ''}
                   </span>
                 </span>
               </Link>

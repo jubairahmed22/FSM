@@ -6,6 +6,7 @@ import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { filterControl, primaryButton, secondaryButton, textLink } from '@/components/ui';
 import { REQUEST_STATUS_LABELS, RequestStatusBadge } from './status';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Requests' };
 
@@ -217,10 +218,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                   </td>
                   <td className="hidden px-4 py-2 text-label sm:table-cell">
                     <time dateTime={r.createdAt}>
-                      {new Intl.DateTimeFormat(organization.locale, {
-                        dateStyle: 'medium',
-                        timeZone: organization.timezone,
-                      }).format(new Date(r.createdAt))}
+                      {formatterFor(organization).date(r.createdAt)}
                     </time>
                   </td>
                 </tr>

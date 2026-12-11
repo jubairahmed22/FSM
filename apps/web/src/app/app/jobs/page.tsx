@@ -6,6 +6,7 @@ import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { primaryButton, secondaryButton, textLink } from '@/components/ui';
 import { formatWindow, JOB_STATUS_LABELS, JobStatusBadge, PRIORITY_LABELS } from './status';
+import { displayFormatOf } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Jobs' };
 
@@ -191,7 +192,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                     {j.nextVisit ? (
                       <time dateTime={j.nextVisit.startAt}>
                         {formatWindow(
-                          organization.locale,
+                          displayFormatOf(organization),
                           j.nextVisit,
                           j.nextVisit.timezone !== organization.timezone,
                         )}

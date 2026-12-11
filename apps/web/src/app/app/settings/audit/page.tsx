@@ -5,6 +5,7 @@ import { History, ShieldAlert } from 'lucide-react';
 import type { AuditEvent } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Audit log' };
 
@@ -83,11 +84,7 @@ export default async function AuditLogPage({
     `/audit-events?${query}`,
     organization.id,
   );
-  const fmt = new Intl.DateTimeFormat(organization.locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: organization.timezone,
-  });
+  const fmt = formatterFor(organization);
 
   return (
     <>
@@ -154,9 +151,7 @@ export default async function AuditLogPage({
                   className="border-t border-border align-top"
                 >
                   <td className="whitespace-nowrap px-4 py-2">
-                    <time dateTime={event.occurredAt}>
-                      {fmt.format(new Date(event.occurredAt))}
-                    </time>
+                    <time dateTime={event.occurredAt}>{fmt.dateTime(event.occurredAt)}</time>
                   </td>
                   <td className="px-4 py-2">
                     {event.actor.name ?? (event.actor.type === 'system' ? 'System' : 'Unknown')}

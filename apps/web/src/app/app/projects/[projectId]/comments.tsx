@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { MapPin } from 'lucide-react';
 import type { Comment } from '@fsm/contracts';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
 
@@ -20,8 +21,6 @@ export function CommentThread({
   organizationId,
   projectId,
   mediaId,
-  locale,
-  timezone,
   canComment,
   anchor,
   onClearAnchor,
@@ -31,8 +30,6 @@ export function CommentThread({
   organizationId: string;
   projectId: string;
   mediaId?: string;
-  locale: string;
-  timezone: string;
   canComment: boolean;
   anchor?: Anchor | null;
   onClearAnchor?: () => void;
@@ -77,12 +74,8 @@ export function CommentThread({
   const announce = () =>
     window.dispatchEvent(new CustomEvent(CHANGED, { detail: { projectId, source: url } }));
 
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: timezone,
-    }).format(new Date(iso));
+  const dates = useDisplayFormat();
+  const fmt = (iso: string) => dates.dateTime(iso);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

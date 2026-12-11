@@ -10,6 +10,8 @@ import { LinkedQuotes } from '../../quotes/linked-quotes';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { REQUEST_SOURCE_LABELS, RequestStatusBadge, WINDOW_LABELS } from '../status';
 import { StatusActions } from './status-actions';
+import { displayFormatOf } from '@/lib/format';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Request' };
 
@@ -31,17 +33,9 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
     permissions.includes('job.create') &&
     permissions.includes('request.convert') &&
     ['new', 'contacted', 'qualified', 'quoted'].includes(r.status);
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(organization.locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: organization.timezone,
-    }).format(new Date(iso));
-  const preferred = r.preferredDate
-    ? new Intl.DateTimeFormat(organization.locale, { dateStyle: 'full', timeZone: 'UTC' }).format(
-        new Date(`${r.preferredDate}T00:00:00Z`),
-      )
-    : null;
+  const dates = formatterFor(organization);
+  const fmt = (iso: string) => dates.dateTime(iso);
+  const preferred = r.preferredDate ? dates.day(r.preferredDate, 'full') : null;
 
   return (
     <>
@@ -161,8 +155,7 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
           </h2>
           <LinkedJobs
             organizationId={organization.id}
-            locale={organization.locale}
-            timezone={organization.timezone}
+            format={displayFormatOf(organization)}
             filter={{ requestId: r.id }}
             emptyText="Jobs created from this request appear here."
           />

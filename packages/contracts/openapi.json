@@ -35457,6 +35457,23 @@
                   "closed"
                 ]
               },
+              "dateFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "dmy",
+                  "mdy",
+                  "ymd"
+                ]
+              },
+              "timeFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "12h",
+                  "24h"
+                ]
+              },
               "membership": {
                 "type": "object",
                 "properties": {
@@ -35515,6 +35532,8 @@
               "timezone",
               "locale",
               "status",
+              "dateFormat",
+              "timeFormat",
               "membership"
             ],
             "additionalProperties": false
@@ -39638,6 +39657,15 @@
               "locale": {
                 "type": "string"
               },
+              "dateFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "dmy",
+                  "mdy",
+                  "ymd"
+                ]
+              },
               "issueDate": {
                 "type": "string",
                 "format": "date",
@@ -39800,6 +39828,7 @@
               "title",
               "currency",
               "locale",
+              "dateFormat",
               "issueDate",
               "dueDate",
               "taxRate",
@@ -42910,6 +42939,15 @@
               "locale": {
                 "type": "string"
               },
+              "dateFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "dmy",
+                  "mdy",
+                  "ymd"
+                ]
+              },
               "issueDate": {
                 "type": "string",
                 "format": "date",
@@ -43072,6 +43110,7 @@
               "title",
               "currency",
               "locale",
+              "dateFormat",
               "issueDate",
               "dueDate",
               "taxRate",
@@ -43244,6 +43283,15 @@
               "locale": {
                 "type": "string"
               },
+              "dateFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "dmy",
+                  "mdy",
+                  "ymd"
+                ]
+              },
               "issueDate": {
                 "type": "string",
                 "format": "date",
@@ -43400,6 +43448,7 @@
               "title",
               "currency",
               "locale",
+              "dateFormat",
               "issueDate",
               "expiryDate",
               "taxRate",
@@ -43759,6 +43808,23 @@
                       "timezone": {
                         "type": "string"
                       },
+                      "dateFormat": {
+                        "type": "string",
+                        "enum": [
+                          "locale",
+                          "dmy",
+                          "mdy",
+                          "ymd"
+                        ]
+                      },
+                      "timeFormat": {
+                        "type": "string",
+                        "enum": [
+                          "locale",
+                          "12h",
+                          "24h"
+                        ]
+                      },
                       "items": {
                         "type": "array",
                         "items": {
@@ -43846,6 +43912,8 @@
                     "required": [
                       "locale",
                       "timezone",
+                      "dateFormat",
+                      "timeFormat",
                       "items"
                     ],
                     "additionalProperties": false
@@ -43894,6 +43962,23 @@
               },
               "timezone": {
                 "type": "string"
+              },
+              "dateFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "dmy",
+                  "mdy",
+                  "ymd"
+                ]
+              },
+              "timeFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "12h",
+                  "24h"
+                ]
               },
               "revision": {
                 "type": "integer",
@@ -44242,6 +44327,8 @@
               "generatedOn",
               "locale",
               "timezone",
+              "dateFormat",
+              "timeFormat",
               "revision",
               "preparedBy",
               "business",
@@ -45086,6 +45173,15 @@
               "locale": {
                 "type": "string"
               },
+              "dateFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "dmy",
+                  "mdy",
+                  "ymd"
+                ]
+              },
               "issueDate": {
                 "type": "string",
                 "format": "date",
@@ -45242,6 +45338,7 @@
               "title",
               "currency",
               "locale",
+              "dateFormat",
               "issueDate",
               "expiryDate",
               "taxRate",
@@ -46509,6 +46606,23 @@
               "timezone": {
                 "type": "string"
               },
+              "dateFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "dmy",
+                  "mdy",
+                  "ymd"
+                ]
+              },
+              "timeFormat": {
+                "type": "string",
+                "enum": [
+                  "locale",
+                  "12h",
+                  "24h"
+                ]
+              },
               "revision": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -46856,6 +46970,8 @@
               "generatedOn",
               "locale",
               "timezone",
+              "dateFormat",
+              "timeFormat",
               "revision",
               "preparedBy",
               "business",

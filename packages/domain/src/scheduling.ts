@@ -1,4 +1,5 @@
 import type { BusinessDay, IsoWeekday } from './business-hours.js';
+import type { DisplayFormatter } from './display-format.js';
 import { instantToWallTime, wallTimeToInstant } from './zoned-time.js';
 
 /**
@@ -130,14 +131,12 @@ export function scheduleConflicts(input: {
   return conflicts.sort((a, b) => a.start - b.start);
 }
 
-function clock(instant: number, timeZone: string) {
-  const w = instantToWallTime(instant, timeZone);
-  return `${w.date} ${w.time}`;
-}
-
-/** One sentence explaining a conflict, in the given zone (SCH-003: visible and explainable). */
-export function describeConflict(c: ScheduleConflict, timeZone: string): string {
-  const span = `${clock(c.start, timeZone)}–${instantToWallTime(c.end, timeZone).time}`;
+/**
+ * One sentence explaining a conflict (SCH-003: visible and explainable), with the times in the
+ * formatter's zone and the organization's date and time formats (CFG-001).
+ */
+export function describeConflict(c: ScheduleConflict, dates: DisplayFormatter): string {
+  const span = dates.window(c.start, c.end);
   switch (c.kind) {
     case 'overlap':
       return `Already booked on ${c.label} (${span})`;

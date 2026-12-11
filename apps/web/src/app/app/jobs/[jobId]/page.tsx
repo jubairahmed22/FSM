@@ -21,6 +21,7 @@ import { LinkedInvoices } from '../../invoices/linked-invoices';
 import { CreateInvoiceAction } from './create-invoice-action';
 import { RequirementsPanel } from './requirements-panel';
 import { VisitsPanel } from './visits-panel';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Job' };
 
@@ -50,12 +51,7 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   const open = isJobEditable(j.status);
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, j.currency, organization.locale, { unitPrice });
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(organization.locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: organization.timezone,
-    }).format(new Date(iso));
+  const fmt = (iso: string) => formatterFor(organization).dateTime(iso);
   const showCost = j.lines.some((l) => l.unitCost);
   const duration = j.expectedDurationMinutes
     ? `${Math.floor(j.expectedDurationMinutes / 60)} h${
@@ -113,7 +109,6 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
         <div className="grid content-start gap-6">
           <VisitsPanel
             organizationId={organization.id}
-            locale={organization.locale}
             organizationTimezone={organization.timezone}
             job={j}
             canSchedule={permissions.includes('schedule.manage')}
@@ -123,8 +118,6 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
           />
           <RequirementsPanel
             organizationId={organization.id}
-            locale={organization.locale}
-            timezone={organization.timezone}
             job={j}
             runs={runs.body?.data ?? []}
             templates={templates.body?.data ?? []}

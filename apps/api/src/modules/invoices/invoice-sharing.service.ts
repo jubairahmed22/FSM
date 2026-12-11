@@ -33,6 +33,7 @@ import {
   type Transaction,
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
+import { organizationFormatter } from '../../common/display-format.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
@@ -47,8 +48,12 @@ import {
   revokeInvoiceLinks,
 } from './invoices.service.js';
 
-/** What is stored in invoices.document: the document with the logo's storage key. */
-type InvoiceSnapshot = Omit<InvoiceDocument, 'business'> & {
+/**
+ * What is stored in invoices.document: the document with the logo's storage key.
+ * Invoices issued before date formats were snapshotted have no `dateFormat`.
+ */
+type InvoiceSnapshot = Omit<InvoiceDocument, 'business' | 'dateFormat'> & {
+  dateFormat?: InvoiceDocument['dateFormat'];
   business: Omit<InvoiceDocument['business'], 'logoUrl'> & { logoKey: string | null };
 };
 
@@ -82,6 +87,7 @@ export class InvoiceSharingService {
       .select({
         name: organizations.displayName,
         locale: organizations.locale,
+        dateFormat: organizationSettings.dateFormat,
         address: organizationSettings.serviceAddress,
         contactEmail: organizationSettings.contactEmail,
         invoiceEmail: organizationSettings.invoiceEmail,
@@ -100,6 +106,7 @@ export class InvoiceSharingService {
       title: invoice.title,
       currency: invoice.currency,
       locale: org!.locale,
+      dateFormat: org!.dateFormat,
       issueDate,
       dueDate: invoice.dueDate,
       taxRate: invoice.taxRate,
@@ -136,7 +143,11 @@ export class InvoiceSharingService {
       logoKey && (await this.storage.head(logoKey))
         ? await this.storage.presignDownload(logoKey)
         : null;
-    return { ...snapshot, business: { ...business, logoUrl } };
+    return {
+      ...snapshot,
+      dateFormat: snapshot.dateFormat ?? 'locale',
+      business: { ...business, logoUrl },
+    };
   }
 
   /** The issued document, or a preview built from the draft. */
@@ -334,7 +345,10 @@ export class InvoiceSharingService {
           invoiceNumber: invoice.number,
           title: invoice.title,
           balance,
-          dueDate: invoice.dueDate,
+          dueDate: (await organizationFormatter(tx, tenant.organizationId)).day(
+            invoice.dueDate,
+            'long',
+          ),
           viewUrl: customerUrl,
           linkId: link!.id,
         },

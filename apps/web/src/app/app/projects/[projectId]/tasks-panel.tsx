@@ -5,6 +5,7 @@ import { useState, type FormEvent } from 'react';
 import type { Assignee, Task } from '@fsm/contracts';
 import { Field, Select, TextInput } from '@/components/form';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { secondaryButton } from '@/components/ui';
 import { fieldErrors, sendJson } from '@/lib/client-api';
 
@@ -19,16 +20,12 @@ const PRIORITY_LABELS: Record<Task['priority'], string> = {
 export function TasksPanel({
   organizationId,
   projectId,
-  locale,
-  timezone,
   tasks,
   assignees,
   canCreate,
 }: {
   organizationId: string;
   projectId: string;
-  locale: string;
-  timezone: string;
   tasks: Task[];
   assignees: Assignee[];
   canCreate: boolean;
@@ -38,10 +35,8 @@ export function TasksPanel({
   const [busy, setBusy] = useState(false);
   const [titleError, setTitleError] = useState<string | undefined>();
   const [showDone, setShowDone] = useState(false);
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timezone }).format(
-      new Date(iso),
-    );
+  const dates = useDisplayFormat();
+  const fmt = (iso: string) => dates.date(iso);
   const open = tasks.filter((t) => t.status === 'open');
   const closed = tasks.filter((t) => t.status !== 'open');
 

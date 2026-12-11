@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  DATE_FORMATS,
   SHARE_ACCESS_OUTCOMES,
   SHARE_GALLERY_MAX_ITEMS,
   SHARE_LINK_DEFAULT_DAYS,
@@ -7,6 +8,7 @@ import {
   SHARE_LINK_MAX_DAYS,
   SHARE_PASSCODE_MAX,
   SHARE_PASSCODE_MIN,
+  TIME_FORMATS,
 } from '@fsm/domain';
 import { ReportContentSchema, ReportPhotoSchema } from './reports.js';
 import { defineRoute } from './route.js';
@@ -123,6 +125,8 @@ export const PublicShareSchema = z
       .object({
         locale: z.string(),
         timezone: z.string(),
+        dateFormat: z.enum(DATE_FORMATS),
+        timeFormat: z.enum(TIME_FORMATS),
         items: z.array(z.object({ caption: z.string(), photo: ReportPhotoSchema })),
       })
       .nullable(),

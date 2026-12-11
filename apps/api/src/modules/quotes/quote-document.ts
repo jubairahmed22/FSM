@@ -8,8 +8,12 @@ import {
 } from '@fsm/database';
 import type { ObjectStorage } from '../../storage/storage.js';
 
-/** What is stored in quote_revisions.snapshot: the document with the logo's storage key. */
-export type QuoteSnapshot = Omit<QuoteDocument, 'business'> & {
+/**
+ * What is stored in quote_revisions.snapshot: the document with the logo's storage key.
+ * Revisions issued before date formats were snapshotted have no `dateFormat`.
+ */
+export type QuoteSnapshot = Omit<QuoteDocument, 'business' | 'dateFormat'> & {
+  dateFormat?: QuoteDocument['dateFormat'];
   business: Omit<QuoteDocument['business'], 'logoUrl'> & { logoKey: string | null };
 };
 
@@ -28,6 +32,7 @@ export async function buildQuoteSnapshot(
     .select({
       name: organizations.displayName,
       locale: organizations.locale,
+      dateFormat: organizationSettings.dateFormat,
       address: organizationSettings.serviceAddress,
       contactEmail: organizationSettings.contactEmail,
       invoiceEmail: organizationSettings.invoiceEmail,
@@ -46,6 +51,7 @@ export async function buildQuoteSnapshot(
     title: quote.title,
     currency: quote.currency,
     locale: org!.locale,
+    dateFormat: org!.dateFormat,
     issueDate: quote.issueDate,
     expiryDate: quote.expiryDate,
     taxRate: quote.taxRate,
@@ -86,5 +92,9 @@ export async function presentQuoteDocument(
     // The logo may have been replaced since; a missing object just means no logo.
     logoUrl = (await storage.head(logoKey)) ? await storage.presignDownload(logoKey) : null;
   }
-  return { ...snapshot, business: { ...business, logoUrl } };
+  return {
+    ...snapshot,
+    dateFormat: snapshot.dateFormat ?? 'locale',
+    business: { ...business, logoUrl },
+  };
 }

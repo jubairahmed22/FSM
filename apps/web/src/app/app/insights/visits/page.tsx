@@ -17,6 +17,7 @@ import {
   tableClass,
   type Search,
 } from '../shared';
+import { displayFormatOf } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Visit report' };
 
@@ -99,7 +100,7 @@ export default async function VisitReportPage({ searchParams }: { searchParams: 
                       <td className={cellClass}>
                         {r.startAt && r.endAt
                           ? formatWindow(
-                              organization.locale,
+                              displayFormatOf(organization),
                               { startAt: r.startAt, endAt: r.endAt, timezone: body.timezone },
                               false,
                             )

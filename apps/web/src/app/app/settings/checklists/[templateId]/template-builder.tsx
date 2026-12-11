@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { ChecklistFieldInput, ChecklistTemplate } from '@fsm/contracts';
 import { Field, FormAlert, Select, TextInput } from '@/components/form';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { primaryButton, secondaryButton } from '@/components/ui';
 import { fieldErrors, sendJson } from '@/lib/client-api';
 
@@ -50,6 +51,7 @@ export function TemplateBuilder({
 }) {
   const router = useRouter();
   const { toast } = useFeedback();
+  const dates = useDisplayFormat();
   const [template, setTemplate] = useState(initial);
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description);
@@ -385,7 +387,7 @@ export function TemplateBuilder({
           <ul className="text-label text-secondary">
             {template.versions.map((v) => (
               <li key={v.id}>
-                Version {v.number} · {new Date(v.publishedAt).toLocaleString()}
+                Version {v.number} · {dates.dateTime(v.publishedAt)}
                 {v.publishedBy ? ` · ${v.publishedBy.name}` : ''}
               </li>
             ))}

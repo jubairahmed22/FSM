@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BUSINESS_HOURS } from './business-hours.js';
+import { displayFormatter } from './display-format.js';
 import {
   describeConflict,
   isBlockingConflict,
@@ -106,8 +107,21 @@ describe('[SCH-003] conflicts', () => {
     expect(c.map((x) => x.kind)).toEqual(['time_off', 'outside_hours']);
     expect(c.map(isBlockingConflict)).toEqual([true, false]);
     expect(iso(c[1]!.start)).toBe('2026-06-16T17:00:00.000Z');
-    expect(describeConflict(c[0]!, 'UTC')).toBe('On time off: Holiday (2026-06-16 00:00–00:00)');
-    expect(describeConflict(c[1]!, 'UTC')).toBe('Outside working hours (2026-06-16 17:00–18:00)');
+    // In the organization's formats; a whole day off shows both of its ends.
+    const dates = displayFormatter({
+      locale: 'en-GB',
+      timeZone: 'UTC',
+      dateFormat: 'ymd',
+      timeFormat: '24h',
+    });
+    expect(describeConflict(c[0]!, dates)).toBe(
+      'On time off: Holiday (2026-06-16 00:00 – 2026-06-17 00:00)',
+    );
+    expect(describeConflict(c[1]!, dates)).toBe('Outside working hours (2026-06-16 17:00–18:00)');
+    const us = displayFormatter({ ...dates.format, locale: 'en-US', dateFormat: 'locale' });
+    expect(describeConflict(c[1]!, us).replace(/\s/g, ' ')).toBe(
+      'Outside working hours (Jun 16, 2026, 17:00 – 18:00)',
+    );
   });
 
   it('treats a weekend as outside working hours in the person’s own zone', () => {

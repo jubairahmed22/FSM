@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { Job, Visit } from '@fsm/contracts';
 import { StatusBadge, type StatusTone } from '@fsm/design-system';
+import { displayFormatter, type DisplayFormat } from '@fsm/domain';
 
 type Status = Job['status'];
 type VStatus = Visit['status'];
@@ -85,25 +86,33 @@ export const PRIORITY_LABELS: Record<Job['priority'], string> = {
   urgent: 'Urgent',
 };
 
-/** "Tue, 26 Mar 2030, 09:00–12:00 (Europe/Paris)" in the visit's own zone. */
+/**
+ * "Tue, 26 Mar 2030, 09:00–12:00 (Europe/Paris)" in the visit's own zone, with the organization's
+ * date and time formats (CFG-001).
+ */
 export function formatWindow(
-  locale: string,
+  format: DisplayFormat,
   v: { startAt: string; endAt: string; timezone: string },
   showZone: boolean,
 ) {
-  const day = new Intl.DateTimeFormat(locale, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: v.timezone,
-  });
-  const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone: v.timezone });
+  const f = displayFormatter({ ...format, timeZone: v.timezone });
   const start = new Date(v.startAt);
   const end = new Date(v.endAt);
-  const sameDay = day.format(start) === day.format(end);
-  const text = sameDay
-    ? `${day.format(start)}, ${time.format(start)}–${time.format(end)}`
-    : `${day.format(start)}, ${time.format(start)} – ${day.format(end)}, ${time.format(end)}`;
+  let text: string;
+  if (format.dateFormat === 'locale') {
+    const day = new Intl.DateTimeFormat(format.locale, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: v.timezone,
+    });
+    const sameDay = day.format(start) === day.format(end);
+    text = sameDay
+      ? `${day.format(start)}, ${f.time(start)}–${f.time(end)}`
+      : `${day.format(start)}, ${f.time(start)} – ${day.format(end)}, ${f.time(end)}`;
+  } else {
+    text = f.window(start, end);
+  }
   return showZone ? `${text} (${v.timezone.replace(/_/g, ' ')})` : text;
 }

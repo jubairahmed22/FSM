@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CheckCircle2, Columns2, Plus, SlidersHorizontal } from 'lucide-react';
 import type { Comparison, Media } from '@fsm/contracts';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
 
@@ -16,15 +17,11 @@ const field = 'h-10 rounded-md border border-border-strong bg-surface px-2 text-
 export function Comparisons({
   organizationId,
   projectId,
-  locale,
-  timezone,
   canCreate,
   canApprove,
 }: {
   organizationId: string;
   projectId: string;
-  locale: string;
-  timezone: string;
   canCreate: boolean;
   canApprove: boolean;
 }) {
@@ -100,8 +97,6 @@ export function Comparisons({
             <PairCard
               key={pair.id}
               pair={pair}
-              locale={locale}
-              timezone={timezone}
               canApprove={canApprove}
               onEdit={() => setEditing(pair)}
               onArchive={() => void archive(pair)}
@@ -133,16 +128,12 @@ export function Comparisons({
 
 function PairCard({
   pair,
-  locale,
-  timezone,
   canApprove,
   onEdit,
   onArchive,
   onApprove,
 }: {
   pair: Comparison;
-  locale: string;
-  timezone: string;
   canApprove: boolean;
   onEdit: () => void;
   onArchive: () => void;
@@ -150,15 +141,10 @@ function PairCard({
 }) {
   const [mode, setMode] = useState<'side' | 'slider'>('side');
   const [split, setSplit] = useState(50);
+  const dates = useDisplayFormat();
   const date = (m: Media) => {
     const iso = m.capturedAt ?? m.uploadedAt;
-    return iso
-      ? new Intl.DateTimeFormat(locale, {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-          timeZone: timezone,
-        }).format(new Date(iso))
-      : null;
+    return iso ? dates.dateTime(iso) : null;
   };
   const src = (m: Media) => m.urls.preview ?? m.urls.thumbnail;
   const alt = (role: string, m: Media) => `${role}: ${m.caption || m.originalFilename}`;

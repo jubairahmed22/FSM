@@ -8,6 +8,7 @@ import { PdfDownload } from '@/components/pdf-download';
 import { QuoteDocumentView } from '@/components/quote-document';
 import { primaryButton, secondaryButton } from '@/components/ui';
 import { fieldErrors, sendJson } from '@/lib/client-api';
+import { documentDates } from '@/lib/format';
 
 type Action = PublicQuote['allowedResponses'][number];
 type State =
@@ -138,7 +139,7 @@ function StatusBanner({ quote }: { quote: PublicQuote }) {
         <CheckCircle2 className="text-success" />,
         'Quote approved',
         r
-          ? `Approved by ${r.signerName} on ${new Date(r.at).toLocaleDateString(quote.document.locale)}.`
+          ? `Approved by ${r.signerName} on ${documentDates(quote.document, Intl.DateTimeFormat().resolvedOptions().timeZone).date(r.at, 'long')}.`
           : undefined,
         'border-success bg-success-subtle',
       );

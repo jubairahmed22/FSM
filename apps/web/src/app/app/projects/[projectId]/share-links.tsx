@@ -5,6 +5,7 @@ import { Ban, Clock, Link2, LockKeyhole, Share2 } from 'lucide-react';
 import type { Media, ShareLink, ShareLinkDetail } from '@fsm/contracts';
 import { StatusBadge } from '@fsm/design-system';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { ShareDialog } from '@/components/share-dialog';
 import { secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
@@ -42,15 +43,11 @@ export function ShareLinks({
   organizationId,
   projectId,
   projectName,
-  locale,
-  timezone,
   canShare,
 }: {
   organizationId: string;
   projectId: string;
   projectName: string;
-  locale: string;
-  timezone: string;
   canShare: boolean;
 }) {
   const { toast, confirm } = useFeedback();
@@ -77,12 +74,8 @@ export function ShareLinks({
     };
   }, [url, organizationId]);
 
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: timezone,
-    }).format(new Date(iso));
+  const dates = useDisplayFormat();
+  const fmt = (iso: string) => dates.dateTime(iso);
 
   async function toggleHistory(link: ShareLink) {
     if (open?.id === link.id) return setOpen(null);

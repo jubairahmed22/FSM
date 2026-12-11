@@ -11,6 +11,7 @@ import { filterControl, secondaryButton, textLink } from '@/components/ui';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { OrganizationControls } from './organization-controls';
 import { MyPreferences } from './preferences';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Notifications' };
 
@@ -79,11 +80,7 @@ export default async function NotificationsPage({
     settings = s.body;
     log = l.body;
   }
-  const fmt = new Intl.DateTimeFormat(organization.locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: organization.timezone,
-  });
+  const fmt = formatterFor(organization);
 
   return (
     <>
@@ -169,7 +166,7 @@ export default async function NotificationsPage({
                       className="border-t border-border align-top"
                     >
                       <td className="whitespace-nowrap px-4 py-2">
-                        <time dateTime={m.createdAt}>{fmt.format(new Date(m.createdAt))}</time>
+                        <time dateTime={m.createdAt}>{fmt.dateTime(m.createdAt)}</time>
                       </td>
                       <td className="px-4 py-2">{TEMPLATE_LABELS[m.template]}</td>
                       <td className="px-4 py-2">

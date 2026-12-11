@@ -41,6 +41,8 @@ test.describe('[ORG-002][CFG-001][PLAT-008] business settings and audit log', ()
     const latest = page.getByTestId('audit-row').first();
     await expect(latest).toContainText('Changed business settings');
     await expect(latest).toContainText('businessHours');
+    // Screens now write dates and times as chosen, e.g. "2026-03-14 15:30".
+    await expect(latest).toContainText(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
     await expect(page.getByTestId('audit-row').last()).toContainText('Created the organization');
     await expectNoA11yViolations(page);
   });

@@ -113,6 +113,8 @@ export interface ShareEmailInput {
   title: string;
   kind: 'report' | 'gallery';
   expiresAt: string;
+  /** The expiry in the organization's zone and formats; messages queued earlier lack it. */
+  expiresOn?: string;
   hasPasscode: boolean;
   viewUrl: string;
 }
@@ -122,7 +124,7 @@ export function shareEmail(input: ShareEmailInput): OutgoingEmail {
   const org = escapeHtml(input.organizationDisplayName);
   const url = escapeHtml(input.viewUrl);
   const what = input.kind === 'report' ? 'a report' : 'photos';
-  const until = new Date(input.expiresAt).toISOString().slice(0, 10);
+  const until = input.expiresOn ?? new Date(input.expiresAt).toISOString().slice(0, 10);
   const passcode = input.hasPasscode
     ? 'You will need the passcode they gave you to open it.'
     : null;

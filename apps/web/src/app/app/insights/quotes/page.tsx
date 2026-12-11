@@ -17,6 +17,7 @@ import {
   tableClass,
   type Search,
 } from '../shared';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Quote report' };
 
@@ -38,10 +39,7 @@ export default async function QuoteReportPage({ searchParams }: { searchParams: 
   const search = await searchParams;
   const query = reportQuery(search, ['status']);
   const { status, body } = await apiGet<QuoteReport>(`/insights/quotes?${query}`, organization.id);
-  const date = new Intl.DateTimeFormat(organization.locale, {
-    dateStyle: 'medium',
-    timeZone: organization.timezone,
-  });
+  const date = formatterFor(organization);
   const money = (amount: string, currency: string) =>
     formatMoney(amount, currency, organization.locale);
 
@@ -110,7 +108,7 @@ export default async function QuoteReportPage({ searchParams }: { searchParams: 
                   {body.rows.map((r) => (
                     <tr key={r.id} data-testid="report-row" className="border-t border-border">
                       <td className={cellClass}>
-                        {r.firstSentAt ? date.format(new Date(r.firstSentAt)) : 'Not sent'}
+                        {r.firstSentAt ? date.date(r.firstSentAt) : 'Not sent'}
                       </td>
                       <td className={cellClass}>
                         <Link href={`/app/quotes/${r.id}`} className={textLink}>

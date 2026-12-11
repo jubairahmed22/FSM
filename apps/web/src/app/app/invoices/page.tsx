@@ -4,6 +4,7 @@ import { Plus, Receipt, ShieldAlert } from 'lucide-react';
 import type { InvoiceSummary } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { formatterFor } from '@/lib/format';
 import { formatMoney, primaryButton, secondaryButton, textLink } from '@/components/ui';
 import { INVOICE_STATUS_LABELS, InvoiceStatusBadge } from './status';
 
@@ -66,10 +67,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     `/invoices?${query}`,
     organization.id,
   );
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(organization.locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-      new Date(`${iso}T00:00:00Z`),
-    );
+  const date = (iso: string) => formatterFor(organization).day(iso);
 
   return (
     <>

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { FileText, Plus } from 'lucide-react';
 import type { Report, ReportSummary } from '@fsm/contracts';
 import { REPORT_TEMPLATES, type ReportTemplate } from '@fsm/domain';
+import { useDisplayFormat } from '@/components/display-format';
 import { primaryButton, secondaryButton } from '@/components/ui';
 import { fieldErrors, getJson, sendJson } from '@/lib/client-api';
 import { REPORT_TEMPLATE_LABELS, RevisionBadge } from '../../reports/status';
@@ -17,15 +18,11 @@ export function ReportsPanel({
   organizationId,
   projectId,
   projectName,
-  locale,
-  timezone,
   canCreate,
 }: {
   organizationId: string;
   projectId: string;
   projectName: string;
-  locale: string;
-  timezone: string;
   canCreate: boolean;
 }) {
   const [reports, setReports] = useState<ReportSummary[] | null>(null);
@@ -44,10 +41,8 @@ export function ReportsPanel({
     };
   }, [projectId, organizationId]);
 
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timezone }).format(
-      new Date(iso),
-    );
+  const dates = useDisplayFormat();
+  const fmt = (iso: string) => dates.date(iso);
 
   return (
     <section

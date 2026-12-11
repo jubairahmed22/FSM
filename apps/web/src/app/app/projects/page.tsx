@@ -5,6 +5,7 @@ import type { MediaTagSummary, ProjectSummary } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { primaryButton, secondaryButton, textLink } from '@/components/ui';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Projects' };
 
@@ -58,10 +59,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     ),
     apiGet<{ data: MediaTagSummary[] }>('/project-labels', organization.id),
   ]);
-  const date = new Intl.DateTimeFormat(organization.locale, {
-    dateStyle: 'medium',
-    timeZone: organization.timezone,
-  });
+  const date = formatterFor(organization);
 
   return (
     <>
@@ -179,7 +177,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   <span className="text-label text-secondary">{p.customer.name}</span>
                   <span className="text-caption text-secondary">
                     {p.mediaCount === 1 ? '1 item' : `${p.mediaCount} items`}
-                    {p.lastMediaAt ? ` · last added ${date.format(new Date(p.lastMediaAt))}` : ''}
+                    {p.lastMediaAt ? ` · last added ${date.date(p.lastMediaAt)}` : ''}
                     {p.archivedAt ? ' · archived' : ''}
                   </span>
                   {p.labels.length > 0 ? (

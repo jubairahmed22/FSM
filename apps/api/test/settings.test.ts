@@ -223,6 +223,122 @@ describe('[ORG-002][CFG-001] business settings', () => {
     expect(bad.body.errors[0].path).toBe('body.documentPrefixes.invoice');
   });
 
+  it('[ORG-002][ORG-004][CFG-001] new documents, emails and screens use the current settings; issued documents keep their snapshot', async () => {
+    const owner = await ownerWithOrg();
+    const h = { 'X-Organization-Id': owner.organizationId };
+    const customer = (
+      await owner.agent
+        .post('/api/v1/customers')
+        .set(h)
+        .send({ customerType: 'individual', firstName: 'Fran', lastName: 'Format' })
+        .expect(201)
+    ).body;
+    const location = (
+      await owner.agent
+        .post(`/api/v1/customers/${customer.id}/locations`)
+        .set(h)
+        .send({ line1: '1 Date St', city: 'York', countryCode: 'GB' })
+        .expect(201)
+    ).body;
+    const draft = async () =>
+      (
+        await owner.agent
+          .post('/api/v1/quotes')
+          .set(h)
+          .send({
+            customerId: customer.id,
+            serviceLocationId: location.id,
+            title: 'Survey',
+            expiryDate: '2030-03-14',
+            lines: [
+              {
+                itemType: 'service',
+                name: 'Survey',
+                quantity: '1',
+                unitPrice: '80',
+                taxTreatment: 'taxable',
+              },
+            ],
+          })
+          .expect(201)
+      ).body as { id: string; version: number };
+    const send = async (quote: { id: string; version: number }) => {
+      await owner.agent
+        .post(`/api/v1/quotes/${quote.id}/send`)
+        .set(h)
+        .send({ version: quote.version, email: 'fran@example.test' })
+        .expect(200);
+      const outbox = await sql.query(
+        `select payload from outbox_events where aggregate_id = $1 and event_type = 'quote.email_requested'`,
+        [quote.id],
+      );
+      return outbox.rows[0].payload as { expiryDate: string };
+    };
+
+    // Before the change: the language's own long date (en-GB).
+    const before = await draft();
+    expect((await send(before)).expiryDate).toBe('14 March 2030');
+
+    const current = await owner.agent.get('/api/v1/settings/business').set(h).expect(200);
+    const body = editable(current.body) as Record<string, unknown> & {
+      organization: Record<string, unknown>;
+    };
+    await owner.agent
+      .put('/api/v1/settings/business')
+      .set(h)
+      .send({
+        ...body,
+        organization: {
+          ...body.organization,
+          displayName: 'Acme Renamed',
+          locale: 'en-US',
+          defaultCurrency: 'EUR',
+        },
+        documentFooter: 'Registered in England',
+        dateFormat: 'ymd',
+        timeFormat: '24h',
+      })
+      .expect(200);
+
+    // Every screen reads the language, zone and formats from the current organization.
+    const organization = await owner.agent.get('/api/v1/organizations/current').set(h).expect(200);
+    expect(organization.body).toMatchObject({
+      displayName: 'Acme Renamed',
+      locale: 'en-US',
+      timezone: 'Europe/London',
+      dateFormat: 'ymd',
+      timeFormat: '24h',
+    });
+
+    // The issued revision keeps everything it was issued with.
+    const issued = await owner.agent
+      .get(`/api/v1/quotes/${before.id}/revisions/1`)
+      .set(h)
+      .expect(200);
+    expect(issued.body).toMatchObject({
+      locale: 'en-GB',
+      currency: 'GBP',
+      dateFormat: 'locale',
+      business: { name: 'Acme Heating', footer: null },
+    });
+
+    // New documents and emails use the current settings.
+    const after = await draft();
+    const preview = await owner.agent.get(`/api/v1/quotes/${after.id}/preview`).set(h).expect(200);
+    expect(preview.body).toMatchObject({
+      locale: 'en-US',
+      currency: 'EUR',
+      dateFormat: 'ymd',
+      business: { name: 'Acme Renamed', footer: 'Registered in England' },
+    });
+    expect((await send(after)).expiryDate).toBe('2030-03-14');
+    const reissued = await owner.agent
+      .get(`/api/v1/quotes/${before.id}/revisions/1`)
+      .set(h)
+      .expect(200);
+    expect(reissued.body).toEqual(issued.body);
+  });
+
   describe('[ORG-004] logo upload', () => {
     const png = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',

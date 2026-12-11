@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { businessHoursProblems } from '@fsm/domain';
+import { DATE_FORMATS, TIME_FORMATS, businessHoursProblems } from '@fsm/domain';
 import { TaxRateSchema } from './catalog.js';
 import { CreateOrganizationSchema } from './organizations.js';
 import { defineRoute } from './route.js';
@@ -77,8 +77,9 @@ const SettingsFields = {
   invoiceEmail: optionalEmail,
   invoicePhone: optionalText(40),
   taxRegistrationNumber: optionalText(50),
-  dateFormat: z.enum(['locale', 'dmy', 'mdy', 'ymd']),
-  timeFormat: z.enum(['locale', '12h', '24h']),
+  /** How dates and times are shown in the app, emails and new documents (CFG-001). */
+  dateFormat: z.enum(DATE_FORMATS),
+  timeFormat: z.enum(TIME_FORMATS),
   defaultVisitMinutes: z.int().min(5).max(1440),
   /** Changing a prefix affects new documents only; numbering continues from the current value. */
   documentPrefixes: DocumentPrefixesSchema,

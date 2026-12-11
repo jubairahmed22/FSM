@@ -11,6 +11,7 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS } from '../../quotes/status';
 import { InvoiceStatusBadge, PAYMENT_METHOD_LABELS } from '../status';
 import { InvoiceActions } from './invoice-actions';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Invoice' };
 
@@ -32,16 +33,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ invoic
   const canEdit = inv.allowedActions.includes('edit') && permissions.includes('invoice.create');
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, inv.currency, organization.locale, { unitPrice });
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(organization.locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-      new Date(`${iso}T00:00:00Z`),
-    );
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(organization.locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: organization.timezone,
-    }).format(new Date(iso));
+  const dates = formatterFor(organization);
+  const date = (iso: string) => dates.day(iso);
+  const fmt = (iso: string) => dates.dateTime(iso);
   const showCost = inv.lines.some((l) => l.unitCost);
   const issued = inv.lifecycle === 'issued';
 

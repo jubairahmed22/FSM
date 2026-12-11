@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Briefcase } from 'lucide-react';
 import type { JobSummary } from '@fsm/contracts';
+import type { DisplayFormat } from '@fsm/domain';
 import { EmptyState } from '@fsm/design-system';
 import { apiGet } from '@/lib/api';
 import { formatWindow, JobStatusBadge } from './status';
@@ -8,14 +9,13 @@ import { formatWindow, JobStatusBadge } from './status';
 /** Jobs of one customer, request or quote. */
 export async function LinkedJobs({
   organizationId,
-  locale,
-  timezone,
+  format,
   filter,
   emptyText,
 }: {
   organizationId: string;
-  locale: string;
-  timezone: string;
+  /** The organization's language, zone and formats. */
+  format: DisplayFormat;
   filter: { customerId: string } | { requestId: string } | { quoteId: string };
   emptyText: string;
 }) {
@@ -47,7 +47,9 @@ export async function LinkedJobs({
           </Link>
           <span className="flex items-center gap-3 text-label">
             {j.nextVisit ? (
-              <span>{formatWindow(locale, j.nextVisit, j.nextVisit.timezone !== timezone)}</span>
+              <span>
+                {formatWindow(format, j.nextVisit, j.nextVisit.timezone !== format.timeZone)}
+              </span>
             ) : null}
             <JobStatusBadge status={j.status} />
           </span>

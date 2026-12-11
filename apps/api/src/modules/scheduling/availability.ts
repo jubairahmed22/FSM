@@ -2,6 +2,7 @@ import type { ConflictOverrideInput, PersonConflicts, ScheduleConflictDto } from
 import {
   BOOKED_VISIT_STATUSES,
   describeConflict,
+  displayFormatter,
   isBlockingConflict,
   scheduleConflicts,
   type BusinessDay,
@@ -31,14 +32,32 @@ import { ApiError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 
-/** The organization's time zone and business hours; working hours are read in this zone. */
+/**
+ * The organization's time zone and business hours; working hours are read in this zone. `dates`
+ * writes times in that zone with the organization's date and time formats (CFG-001).
+ */
 export async function organizationCalendar(tx: Transaction, organizationId: string) {
   const [org] = await tx
-    .select({ timezone: organizations.timezone, businessHours: organizationSettings.businessHours })
+    .select({
+      timezone: organizations.timezone,
+      locale: organizations.locale,
+      businessHours: organizationSettings.businessHours,
+      dateFormat: organizationSettings.dateFormat,
+      timeFormat: organizationSettings.timeFormat,
+    })
     .from(organizations)
     .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
     .where(eq(organizations.id, organizationId));
-  return { timezone: org!.timezone, businessHours: org!.businessHours as BusinessDay[] };
+  return {
+    timezone: org!.timezone,
+    businessHours: org!.businessHours as BusinessDay[],
+    dates: displayFormatter({
+      locale: org!.locale,
+      timeZone: org!.timezone,
+      dateFormat: org!.dateFormat,
+      timeFormat: org!.timeFormat,
+    }),
+  };
 }
 
 /**
@@ -173,7 +192,7 @@ export async function peopleConflicts(
           blocking: isBlockingConflict(c),
           startAt: new Date(c.start).toISOString(),
           endAt: new Date(c.end).toISOString(),
-          message: describeConflict(c, calendar.timezone),
+          message: describeConflict(c, calendar.dates),
           visitId: c.kind === 'overlap' ? c.visitId : null,
           blockId: c.kind === 'time_off' || c.kind === 'block' ? c.blockId : null,
         })),

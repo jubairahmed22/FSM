@@ -5,7 +5,14 @@ import {
   type CurrentOrganization,
   type Organization,
 } from '@fsm/contracts';
-import { eq, organizations, roles, withTenant, type DatabaseHandle } from '@fsm/database';
+import {
+  eq,
+  organizations,
+  organizationSettings,
+  roles,
+  withTenant,
+  type DatabaseHandle,
+} from '@fsm/database';
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
 import {
@@ -60,8 +67,13 @@ export class OrganizationsController {
   async current(@Tenant() tenant: TenantContext): Promise<CurrentOrganization> {
     return withTenant(this.database.db, tenant, async (tx) => {
       const [organization] = await tx
-        .select(ORGANIZATION_COLUMNS)
+        .select({
+          ...ORGANIZATION_COLUMNS,
+          dateFormat: organizationSettings.dateFormat,
+          timeFormat: organizationSettings.timeFormat,
+        })
         .from(organizations)
+        .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
         .where(eq(organizations.id, tenant.organizationId));
       const [role] = await tx
         .select({ id: roles.id, name: roles.name, systemKey: roles.systemKey })

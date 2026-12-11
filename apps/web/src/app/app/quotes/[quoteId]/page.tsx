@@ -12,6 +12,8 @@ import { LinkedJobs } from '../../jobs/linked-jobs';
 import { ConvertToJobAction } from './convert-action';
 import { SharingActions } from './sharing-actions';
 import { VoidQuoteAction } from './void-action';
+import { displayFormatOf } from '@/lib/format';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Quote' };
 
@@ -32,16 +34,9 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
   const canVoid = permissions.includes('quote.void') && checkQuoteAction(q.status, 'void').ok;
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, q.currency, organization.locale, { unitPrice });
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(organization.locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-      new Date(`${iso}T00:00:00Z`),
-    );
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(organization.locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: organization.timezone,
-    }).format(new Date(iso));
+  const dates = formatterFor(organization);
+  const date = (iso: string) => dates.day(iso);
+  const fmt = (iso: string) => dates.dateTime(iso);
   const showCost = q.lines.some((l) => l.unitCost);
 
   return (
@@ -200,8 +195,7 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
               </h2>
               <LinkedJobs
                 organizationId={organization.id}
-                locale={organization.locale}
-                timezone={organization.timezone}
+                format={displayFormatOf(organization)}
                 filter={{ quoteId: q.id }}
                 emptyText="The job created from this quote appears here."
               />

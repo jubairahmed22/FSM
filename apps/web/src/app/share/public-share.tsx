@@ -3,10 +3,11 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import type { PublicShare, ReportContent } from '@fsm/contracts';
-import { REPORT_TEMPLATE_LABELS } from '@fsm/domain';
+import { REPORT_TEMPLATE_LABELS, type DisplayFormatter } from '@fsm/domain';
 import { PdfDownload } from '@/components/pdf-download';
 import { primaryButton } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
+import { sharedDates } from '@/lib/format';
 import { MarkupLayer } from '../app/projects/[projectId]/markup';
 
 type Photo = NonNullable<PublicShare['gallery']>['items'][number]['photo'];
@@ -114,6 +115,7 @@ export function PublicShareView() {
 
   if (state.kind !== 'ready') return null;
   const { share, passcode } = state;
+  const content = share.report ?? share.gallery;
   return (
     <article className="grid gap-6" data-testid="public-share">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -146,8 +148,7 @@ export function PublicShareView() {
               <SharedPhoto
                 photo={item.photo}
                 alt={item.caption || `Photo ${i + 1}`}
-                locale={share.gallery!.locale}
-                timezone={share.gallery!.timezone}
+                dates={sharedDates(share.gallery!)}
               />
               {item.caption ? <p className="text-body">{item.caption}</p> : null}
             </li>
@@ -156,9 +157,9 @@ export function PublicShareView() {
       ) : null}
       <p className="text-caption text-secondary">
         This link works until{' '}
-        {new Intl.DateTimeFormat(share.report?.locale ?? share.gallery?.locale, {
-          dateStyle: 'long',
-        }).format(new Date(share.expiresAt))}
+        {content
+          ? sharedDates(content).date(share.expiresAt, 'long')
+          : new Date(share.expiresAt).toLocaleDateString()}
         . Keep it private: anyone with it can see this page.
       </p>
     </article>
@@ -166,9 +167,8 @@ export function PublicShareView() {
 }
 
 function ReportBody({ report: r }: { report: ReportContent }) {
-  const date = new Intl.DateTimeFormat(r.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
-    new Date(`${r.generatedOn}T00:00:00Z`),
-  );
+  const dates = sharedDates(r);
+  const date = dates.day(r.generatedOn, 'long');
   return (
     <div className="grid gap-6 rounded-lg border border-border bg-surface p-6">
       <dl className="grid gap-x-4 gap-y-1 text-label sm:grid-cols-[9rem_1fr]">
@@ -200,8 +200,7 @@ function ReportBody({ report: r }: { report: ReportContent }) {
               <SharedPhoto
                 photo={item.photo}
                 alt={item.caption || `Photo ${i + 1}`}
-                locale={r.locale}
-                timezone={r.timezone}
+                dates={dates}
               />
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
@@ -216,8 +215,7 @@ function ReportBody({ report: r }: { report: ReportContent }) {
                     <SharedPhoto
                       photo={photo}
                       alt={`${label}${item.caption ? `: ${item.caption}` : ''}`}
-                      locale={r.locale}
-                      timezone={r.timezone}
+                      dates={dates}
                     />
                   </figure>
                 ))}
@@ -234,13 +232,12 @@ function ReportBody({ report: r }: { report: ReportContent }) {
 function SharedPhoto({
   photo,
   alt,
-  locale,
-  timezone,
+  dates,
 }: {
   photo: Photo;
   alt: string;
-  locale: string;
-  timezone: string;
+  /** The zone and formats of the report or gallery the photo is in. */
+  dates: DisplayFormatter;
 }) {
   const aspect = photo.width && photo.height ? photo.width / photo.height : 4 / 3;
   return (
@@ -259,12 +256,7 @@ function SharedPhoto({
       </div>
       {photo.capturedAt ? (
         <span className="text-caption text-secondary">
-          Taken{' '}
-          {new Intl.DateTimeFormat(locale, {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-            timeZone: timezone,
-          }).format(new Date(photo.capturedAt))}
+          Taken {dates.dateTime(photo.capturedAt)}
         </span>
       ) : null}
     </div>

@@ -12,6 +12,7 @@ import type {
 import { REPORT_MAX_ITEMS, REPORT_TEMPLATES, type ReportTemplate } from '@fsm/domain';
 import { PageHeader } from '@fsm/design-system';
 import { useFeedback } from '@/components/feedback';
+import { useDisplayFormat } from '@/components/display-format';
 import { PdfDownload } from '@/components/pdf-download';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { ShareDialog } from '@/components/share-dialog';
@@ -49,16 +50,12 @@ const sameDraft = (a: Draft, b: Draft) =>
 
 export function ReportEditor({
   organizationId,
-  locale,
-  timezone,
   initial,
   canEdit,
   canApprove,
   canShare,
 }: {
   organizationId: string;
-  locale: string;
-  timezone: string;
   initial: Report;
   canEdit: boolean;
   canApprove: boolean;
@@ -89,12 +86,8 @@ export function ReportEditor({
     return () => clearInterval(timer);
   }, [rendering, url, organizationId]);
 
-  const fmt = (iso: string) =>
-    new Intl.DateTimeFormat(locale, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: timezone,
-    }).format(new Date(iso));
+  const dates = useDisplayFormat();
+  const fmt = (iso: string) => dates.dateTime(iso);
 
   const update = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const setItem = (index: number, item: ReportItem) =>

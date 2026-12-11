@@ -23,6 +23,7 @@ import {
   type VisitStatus,
 } from '@fsm/domain';
 import { enqueue, sha256Hex } from '@/lib/field-queue';
+import { useDisplayFormat } from '@/components/display-format';
 import { primaryButton, secondaryButton, textLink } from '@/components/ui';
 import { VisitStatusBadge, formatWindow } from '../../../app/jobs/status';
 import { useQueue } from '../../field-runtime';
@@ -95,18 +96,17 @@ function mapsUrl(v: FieldVisit['location']) {
 export function VisitWorkspace({
   visit,
   organizationId,
-  locale,
   organizationTimezone,
   permissions,
 }: {
   visit: FieldVisit;
   organizationId: string;
-  locale: string;
   organizationTimezone: string;
   permissions: string[];
 }) {
   const router = useRouter();
   const queue = useQueue();
+  const dates = useDisplayFormat(visit.timezone);
   const [tapped, setTapped] = useState<{ id: string; action: FieldAction }[]>([]);
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState<string | null>(null);
@@ -265,7 +265,7 @@ export function VisitWorkspace({
         <p className="mt-1 text-caption text-secondary">
           {visit.startAt && visit.endAt
             ? formatWindow(
-                locale,
+                dates.format,
                 { startAt: visit.startAt, endAt: visit.endAt, timezone: visit.timezone },
                 visit.timezone !== organizationTimezone,
               )
@@ -614,19 +614,12 @@ export function VisitWorkspace({
             Time
           </h2>
           <ul className="mt-1 text-caption">
-            {visit.timeEntries.map((t) => {
-              const time = new Intl.DateTimeFormat(locale, {
-                timeStyle: 'short',
-                timeZone: visit.timezone,
-              });
-              return (
-                <li key={t.id}>
-                  {t.kind === 'travel' ? 'Travel' : 'On site'} · {t.user.name}:{' '}
-                  {time.format(new Date(t.startedAt))}–
-                  {t.endedAt ? time.format(new Date(t.endedAt)) : 'now'}
-                </li>
-              );
-            })}
+            {visit.timeEntries.map((t) => (
+              <li key={t.id}>
+                {t.kind === 'travel' ? 'Travel' : 'On site'} · {t.user.name}:{' '}
+                {dates.time(t.startedAt)}–{t.endedAt ? dates.time(t.endedAt) : 'now'}
+              </li>
+            ))}
           </ul>
         </section>
       )}

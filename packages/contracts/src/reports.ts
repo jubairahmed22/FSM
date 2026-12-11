@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import {
+  DATE_FORMATS,
   REPORT_MAX_ITEMS,
   REPORT_PDF_STATUSES,
   REPORT_REVISION_STATES,
   REPORT_TEMPLATES,
+  TIME_FORMATS,
 } from '@fsm/domain';
 import { AnnotationObjectSchema } from './projects.js';
 import { defineRoute } from './route.js';
@@ -165,6 +167,9 @@ export const ReportContentSchema = z
     generatedOn: IsoDate,
     locale: z.string(),
     timezone: z.string(),
+    /** The organization's formats when the report was generated (CFG-001). */
+    dateFormat: z.enum(DATE_FORMATS),
+    timeFormat: z.enum(TIME_FORMATS),
     revision: z.int(),
     preparedBy: z.string(),
     business: z.object({

@@ -6,11 +6,9 @@ import { EmptyState, PageHeader, StatusBadge } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ProfileButton } from './profile-dialog';
 import { InvitationActions, InviteForm, MemberActions } from './team-client';
+import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Team' };
-
-const dateFormat = (locale: string, timeZone: string) =>
-  new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone });
 
 export default async function TeamPage() {
   const me = await requireMe('/app/team');
@@ -45,7 +43,7 @@ export default async function TeamPage() {
   const grantableRoles = (roles.body?.data ?? []).filter((r) =>
     r.permissions.every((p) => permissions.has(p)),
   );
-  const fmt = dateFormat(organization.locale, organization.timezone);
+  const fmt = formatterFor(organization);
 
   return (
     <>
@@ -136,9 +134,7 @@ export default async function TeamPage() {
                     ) : null}
                   </td>
                   <td className="px-4 py-2">{m.role.name}</td>
-                  <td className="hidden px-4 py-2 sm:table-cell">
-                    {fmt.format(new Date(m.joinedAt))}
-                  </td>
+                  <td className="hidden px-4 py-2 sm:table-cell">{fmt.date(m.joinedAt)}</td>
                   <td className="px-4 py-2">
                     <StatusBadge
                       tone={m.status === 'active' ? 'success' : 'neutral'}
@@ -199,9 +195,7 @@ export default async function TeamPage() {
                     <p className="font-medium">{inv.email}</p>
                     <p className="text-label text-secondary">
                       {inv.role.name} · invited by {inv.invitedBy.name} ·{' '}
-                      {inv.status === 'expired'
-                        ? 'expired'
-                        : `expires ${fmt.format(new Date(inv.expiresAt))}`}
+                      {inv.status === 'expired' ? 'expired' : `expires ${fmt.date(inv.expiresAt)}`}
                     </p>
                   </div>
                   {inv.status === 'expired' ? (

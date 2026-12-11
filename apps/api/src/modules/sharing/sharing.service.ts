@@ -37,6 +37,7 @@ import {
   type Transaction,
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
+import { organizationFormatter } from '../../common/display-format.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
@@ -348,6 +349,7 @@ export class SharingService {
             title: input.title,
             kind: input.kind,
             expiresAt: row!.expiresAt.toISOString(),
+            expiresOn: (await organizationFormatter(tx, org)).dateTime(row!.expiresAt),
             hasPasscode: passcodeHash !== null,
             viewUrl: url,
           },
@@ -585,6 +587,8 @@ export class SharingService {
         name: organizations.displayName,
         locale: organizations.locale,
         timezone: organizations.timezone,
+        dateFormat: organizationSettings.dateFormat,
+        timeFormat: organizationSettings.timeFormat,
         email: organizationSettings.contactEmail,
         phone: organizationSettings.contactPhone,
         logoKey: organizationSettings.logoKey,
@@ -661,6 +665,8 @@ export class SharingService {
       gallery: {
         locale: facts!.locale,
         timezone: facts!.timezone,
+        dateFormat: facts!.dateFormat,
+        timeFormat: facts!.timeFormat,
         items: await Promise.all(
           items.map(async (i) => ({
             caption: i.caption,
