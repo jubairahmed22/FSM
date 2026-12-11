@@ -12,11 +12,14 @@ export function InvoiceDocumentView({
   document: d,
   paid,
   balance,
+  credited,
 }: {
   document: InvoiceDocument;
   /** Shown under the total once payments exist. */
   paid?: string;
   balance?: string;
+  /** FIN-007: the sum of the credit notes, shown under the total when there are any. */
+  credited?: string;
 }) {
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, d.currency, d.locale, { unitPrice });
@@ -145,10 +148,22 @@ export function InvoiceDocumentView({
         >
           {money(d.totals.total)}
         </dd>
-        {paid !== undefined && !isZero(paid) ? (
+        {credited !== undefined && !isZero(credited) ? (
           <>
-            <dt className="text-secondary">Paid</dt>
-            <dd className="text-right">−{money(paid)}</dd>
+            <dt className="text-secondary">Credited</dt>
+            <dd className="text-right" data-testid="document-credited">
+              −{money(credited)}
+            </dd>
+          </>
+        ) : null}
+        {(paid !== undefined && !isZero(paid)) || (credited !== undefined && !isZero(credited)) ? (
+          <>
+            {paid !== undefined && !isZero(paid) ? (
+              <>
+                <dt className="text-secondary">Paid</dt>
+                <dd className="text-right">−{money(paid)}</dd>
+              </>
+            ) : null}
             <dt className="font-semibold">Balance due</dt>
             <dd className="text-right font-semibold" data-testid="document-balance">
               {money(balance ?? '0')}

@@ -97,6 +97,41 @@ export const RecordPaymentSchema = z
   })
   .meta({ id: 'RecordPayment' });
 
+/** FIN-007: money given back on a payment, or a payment taken back (recorded in error, bounced). */
+export const RecordRefundSchema = z
+  .discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('refund'),
+      /** How the money went back to the customer. */
+      method: z.enum(PAYMENT_METHODS),
+    }),
+    z.object({ kind: z.literal('reversal') }),
+  ])
+  .and(
+    z.object({
+      amount: DecimalAmountSchema.refine((v) => Number(v) > 0, 'Enter an amount above zero'),
+      refundedOn: IsoDate,
+      reason: z.string().trim().min(1, 'Give the reason').max(2000),
+      reference: z.string().trim().max(200).default(''),
+      idempotencyKey: z.uuid(),
+    }),
+  )
+  .meta({ id: 'RecordRefund' });
+
+export const PaymentRefundSchema = z
+  .object({
+    id: z.uuid(),
+    kind: z.enum(['refund', 'reversal']),
+    amount: z.string(),
+    method: z.enum(PAYMENT_METHODS).nullable(),
+    refundedOn: IsoDate,
+    reason: z.string(),
+    reference: z.string(),
+    recordedBy: Ref.nullable(),
+    createdAt: Instant,
+  })
+  .meta({ id: 'PaymentRefund' });
+
 export const PaymentSchema = z
   .object({
     id: z.uuid(),
@@ -107,8 +142,35 @@ export const PaymentSchema = z
     notes: z.string(),
     recordedBy: Ref.nullable(),
     createdAt: Instant,
+    /** FIN-007: refunds and reversals of this payment, oldest first. */
+    refunds: z.array(PaymentRefundSchema),
+    /** What is left of the payment to refund or reverse. */
+    refundable: z.string(),
   })
   .meta({ id: 'Payment' });
+
+/** FIN-007: reduce what is owed on an issued invoice without changing it. */
+export const CreateCreditNoteSchema = z
+  .object({
+    amount: DecimalAmountSchema.refine((v) => Number(v) > 0, 'Enter an amount above zero'),
+    issuedOn: IsoDate,
+    /** Shown to the customer. */
+    reason: z.string().trim().min(1, 'Give the reason').max(2000),
+    idempotencyKey: z.uuid(),
+  })
+  .meta({ id: 'CreateCreditNote' });
+
+export const CreditNoteSchema = z
+  .object({
+    id: z.uuid(),
+    number: z.string(),
+    amount: z.string(),
+    issuedOn: IsoDate,
+    reason: z.string(),
+    createdBy: Ref.nullable(),
+    createdAt: Instant,
+  })
+  .meta({ id: 'CreditNote' });
 
 export const InvoiceSummarySchema = z
   .object({
@@ -124,6 +186,8 @@ export const InvoiceSummarySchema = z
     visitId: z.uuid().nullable(),
     currency: z.string(),
     total: z.string(),
+    /** FIN-007: the sum of the credit notes; balance is total − credited − paid. */
+    credited: z.string(),
     paid: z.string(),
     balance: z.string(),
     issueDate: IsoDate.nullable(),
@@ -142,7 +206,9 @@ export const InvoiceSchema = InvoiceSummarySchema.extend({
   lines: z.array(DocumentLineSchema),
   /** Present for members with `payment.read`; otherwise empty. */
   payments: z.array(PaymentSchema),
-  allowedActions: z.array(z.enum(['edit', 'issue', 'void', 'record_payment'])),
+  /** FIN-007: oldest first. */
+  creditNotes: z.array(CreditNoteSchema),
+  allowedActions: z.array(z.enum(['edit', 'issue', 'void', 'record_payment', 'credit'])),
   issuedAt: Instant.nullable(),
   issuedBy: Ref.nullable(),
   voidedAt: Instant.nullable(),
@@ -239,10 +305,18 @@ export const PublicInvoiceLookupSchema = z
 export const PublicInvoiceSchema = z
   .object({
     document: InvoiceDocumentSchema,
-    status: z.enum(['issued', 'partially_paid', 'paid', 'overdue']),
+    status: z.enum(['issued', 'partially_paid', 'paid', 'overdue', 'credited']),
+    credited: z.string(),
     paid: z.string(),
     balance: z.string(),
     payments: z.array(z.object({ amount: z.string(), receivedOn: IsoDate })),
+    /** FIN-007: money given back; the reason stays internal. */
+    refunds: z.array(
+      z.object({ kind: z.enum(['refund', 'reversal']), amount: z.string(), refundedOn: IsoDate }),
+    ),
+    creditNotes: z.array(
+      z.object({ number: z.string(), amount: z.string(), issuedOn: IsoDate, reason: z.string() }),
+    ),
   })
   .meta({ id: 'PublicInvoice' });
 
@@ -253,6 +327,10 @@ export type VoidInvoiceInput = z.output<typeof VoidInvoiceSchema>;
 export type IssueInvoiceInput = z.output<typeof IssueInvoiceSchema>;
 export type ShareInvoiceInput = z.output<typeof ShareInvoiceSchema>;
 export type RecordPaymentInput = z.output<typeof RecordPaymentSchema>;
+export type RecordRefundInput = z.output<typeof RecordRefundSchema>;
+export type CreateCreditNoteInput = z.output<typeof CreateCreditNoteSchema>;
+export type PaymentRefund = z.infer<typeof PaymentRefundSchema>;
+export type CreditNote = z.infer<typeof CreditNoteSchema>;
 export type Payment = z.infer<typeof PaymentSchema>;
 export type InvoiceSummary = z.infer<typeof InvoiceSummarySchema>;
 export type Invoice = z.infer<typeof InvoiceSchema>;
@@ -265,6 +343,7 @@ const read = { kind: 'organization', permission: 'invoice.read' } as const;
 const write = { kind: 'organization', permission: 'invoice.create' } as const;
 const issue = { kind: 'organization', permission: 'invoice.issue' } as const;
 const params = z.object({ invoiceId: z.uuid() });
+const paymentParams = z.object({ invoiceId: z.uuid(), paymentId: z.uuid() });
 const PdfSchema = z.string().meta({ format: 'binary' });
 
 export const invoiceRoutes = {
@@ -398,6 +477,29 @@ export const invoiceRoutes = {
     tags: ['Invoices'],
     access: { kind: 'organization', permission: 'payment.record' },
     request: { params, body: RecordPaymentSchema },
+    responses: { 201: InvoiceSchema },
+    errors: [404, 409],
+  }),
+  recordRefund: defineRoute({
+    operationId: 'recordRefund',
+    method: 'post',
+    path: '/invoices/{invoiceId}/payments/{paymentId}/refunds',
+    summary:
+      'Refund or reverse part or all of a payment (FIN-007); the payment stays on the record',
+    tags: ['Invoices'],
+    access: { kind: 'organization', permission: 'payment.refund' },
+    request: { params: paymentParams, body: RecordRefundSchema },
+    responses: { 201: InvoiceSchema },
+    errors: [404, 409],
+  }),
+  createCreditNote: defineRoute({
+    operationId: 'createCreditNote',
+    method: 'post',
+    path: '/invoices/{invoiceId}/credit-notes',
+    summary: 'Reduce what is owed on an issued invoice with a credit note (FIN-007)',
+    tags: ['Invoices'],
+    access: { kind: 'organization', permission: 'invoice.void' },
+    request: { params, body: CreateCreditNoteSchema },
     responses: { 201: InvoiceSchema },
     errors: [404, 409],
   }),

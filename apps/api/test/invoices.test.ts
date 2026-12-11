@@ -128,7 +128,7 @@ describe('[FIN-001][FIN-002][FIN-003][FIN-004][FIN-005][CUS-002][JOB-006] invoic
       lifecycle: 'issued',
       status: 'issued',
       balance: '100.00',
-      allowedActions: ['record_payment', 'void'],
+      allowedActions: ['record_payment', 'credit', 'void'],
     });
     expect(issued.invoice.issueDate).not.toBeNull();
     const outbox = await sql.query(
@@ -218,7 +218,7 @@ describe('[FIN-001][FIN-002][FIN-003][FIN-004][FIN-005][CUS-002][JOB-006] invoic
     const partial = (await s.owner.agent.post(`${at}/payments`).set(s.h).send(first).expect(201))
       .body;
     expect(partial).toMatchObject({ status: 'partially_paid', paid: '40.00', balance: '60.00' });
-    expect(partial.allowedActions).toEqual(['record_payment']);
+    expect(partial.allowedActions).toEqual(['record_payment', 'credit']);
     // A retried submit records nothing new.
     const replay = (await s.owner.agent.post(`${at}/payments`).set(s.h).send(first).expect(201))
       .body;
@@ -247,7 +247,7 @@ describe('[FIN-001][FIN-002][FIN-003][FIN-004][FIN-005][CUS-002][JOB-006] invoic
          values (uuidv7(), $1, $2, 1, 'GBP', 'cash', current_date, gen_random_uuid())`,
         [s.owner.organizationId, draft.id],
       ),
-    ).rejects.toThrow(/invoices_paid_check/);
+    ).rejects.toThrow(/invoices_(paid|credited)_check/);
     // A paid invoice cannot be voided.
     await s.owner.agent
       .post(`${at}/void`)

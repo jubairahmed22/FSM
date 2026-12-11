@@ -35,7 +35,7 @@ export function InvoiceActions({
 }) {
   const router = useRouter();
   const { toast, confirm } = useFeedback();
-  const [dialog, setDialog] = useState<'issue' | 'share' | 'pay' | 'void' | null>(null);
+  const [dialog, setDialog] = useState<'issue' | 'share' | 'pay' | 'void' | 'credit' | null>(null);
   const [shared, setShared] = useState<InvoiceShared | null>(null);
   const [busy, setBusy] = useState(false);
   const actions = new Set(invoice.allowedActions);
@@ -43,6 +43,8 @@ export function InvoiceActions({
   const shareable = canIssue && invoice.lifecycle === 'issued';
   const payable = canRecord && actions.has('record_payment');
   const voidable = canVoid && actions.has('void');
+  // FIN-007: credit notes need the same permission as voiding.
+  const creditable = canVoid && actions.has('credit');
 
   async function revokeLink() {
     const ok = await confirm({
@@ -108,6 +110,11 @@ export function InvoiceActions({
           Turn off link
         </button>
       ) : null}
+      {creditable ? (
+        <button type="button" onClick={() => setDialog('credit')} className={secondaryButton}>
+          Credit note
+        </button>
+      ) : null}
       {voidable ? (
         <button
           type="button"
@@ -150,6 +157,21 @@ export function InvoiceActions({
           }}
         />
       ) : null}
+      {dialog === 'credit' ? (
+        <CreditNoteDialog
+          organizationId={organizationId}
+          locale={locale}
+          today={today}
+          invoice={invoice}
+          onClose={() => setDialog(null)}
+          onDone={(next) => {
+            setDialog(null);
+            const note = next.creditNotes[next.creditNotes.length - 1];
+            toast(`Credit note ${note?.number ?? ''} issued.`);
+            router.refresh();
+          }}
+        />
+      ) : null}
       {dialog === 'void' ? (
         <ReasonDialog
           title={`Void ${invoice.number}`}
@@ -164,7 +186,7 @@ export function InvoiceActions({
   );
 }
 
-function useModal() {
+export function useModal() {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -172,9 +194,9 @@ function useModal() {
   return ref;
 }
 
-const dialogClass =
+export const dialogClass =
   'm-auto w-full max-w-md rounded-lg border border-border bg-surface p-5 text-primary shadow-[var(--fsm-shadow-overlay)] backdrop:bg-black/40';
-const inputClass =
+export const inputClass =
   'h-10 rounded-md border border-border-strong bg-surface px-3 text-body font-normal';
 
 function SendDialog({
@@ -472,6 +494,137 @@ function LinkDialog({ shared, onClose }: { shared: InvoiceShared; onClose: () =>
           </button>
         </div>
       </div>
+    </dialog>
+  );
+}
+
+/** FIN-007: reduce what is owed without changing the issued invoice. */
+function CreditNoteDialog({
+  organizationId,
+  locale,
+  today,
+  invoice,
+  onClose,
+  onDone,
+}: {
+  organizationId: string;
+  locale: string;
+  today: string;
+  invoice: Invoice;
+  onClose: () => void;
+  onDone: (invoice: Invoice) => void;
+}) {
+  const ref = useModal();
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [alert, setAlert] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const text = (k: string) => String(data.get(k) ?? '').trim();
+    setPending(true);
+    setErrors({});
+    setAlert(null);
+    const result = await sendJson<Invoice>(
+      `/api/v1/invoices/${invoice.id}/credit-notes`,
+      {
+        amount: text('amount'),
+        issuedOn: text('issuedOn'),
+        reason: text('reason'),
+        idempotencyKey,
+      },
+      { organizationId },
+    );
+    setPending(false);
+    if (result.ok) onDone(result.data);
+    else if (result.status === 422) setErrors(fieldErrors(result.problem));
+    else setAlert(result.problem.detail ?? 'The credit note was not issued. Try again.');
+  }
+
+  const err = (k: string) =>
+    errors[k] ? (
+      <span id={`credit-${k}-error`} className="text-caption font-normal text-danger">
+        {errors[k]}
+      </span>
+    ) : null;
+  const described = (k: string) => (errors[k] ? `credit-${k}-error` : undefined);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="credit-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      className={dialogClass}
+    >
+      <form onSubmit={submit} className="grid gap-3" noValidate>
+        <h2 id="credit-title" className="text-title-sm font-semibold">
+          Credit note for {invoice.number}
+        </h2>
+        <p className="text-label text-secondary">
+          Lowers what the customer owes; the invoice itself is not changed. Up to the balance of{' '}
+          <span className="font-semibold tabular-nums text-primary">
+            {formatMoney(invoice.balance, invoice.currency, locale)}
+          </span>
+          . If the customer already paid, refund the payment first. Credit notes cannot be edited or
+          deleted.
+        </p>
+        {alert ? <FormAlert>{alert}</FormAlert> : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1 text-label font-medium">
+            Amount ({invoice.currency})
+            <input
+              name="amount"
+              inputMode="decimal"
+              required
+              autoFocus
+              aria-invalid={errors.amount ? true : undefined}
+              aria-describedby={described('amount')}
+              className={inputClass}
+            />
+            {err('amount')}
+          </label>
+          <label className="grid gap-1 text-label font-medium">
+            Dated
+            <input
+              type="date"
+              name="issuedOn"
+              required
+              max={today}
+              min={invoice.issueDate ?? undefined}
+              defaultValue={today}
+              aria-invalid={errors.issuedOn ? true : undefined}
+              aria-describedby={described('issuedOn')}
+              className={inputClass}
+            />
+            {err('issuedOn')}
+          </label>
+        </div>
+        <label className="grid gap-1 text-label font-medium">
+          Reason (shown to the customer)
+          <textarea
+            name="reason"
+            rows={2}
+            required
+            maxLength={2000}
+            aria-invalid={errors.reason ? true : undefined}
+            aria-describedby={described('reason')}
+            className="rounded-md border border-border-strong bg-surface px-3 py-2 text-body font-normal"
+          />
+          {err('reason')}
+        </label>
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className={secondaryButton}>
+            Cancel
+          </button>
+          <button type="submit" disabled={pending} className={primaryButton}>
+            Issue credit note
+          </button>
+        </div>
+      </form>
     </dialog>
   );
 }

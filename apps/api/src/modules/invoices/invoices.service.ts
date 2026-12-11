@@ -7,12 +7,16 @@ import type {
   InvoiceSummary,
   DocumentLineInput,
   RecordPaymentInput,
+  RecordRefundInput,
+  CreateCreditNoteInput,
   UpdateInvoiceInput,
   VoidInvoiceInput,
 } from '@fsm/contracts';
 import {
   balanceMinor,
+  checkCredit,
   checkPayment,
+  checkRefund,
   currencyMinorDigits,
   formatTotals,
   fromMinor,
@@ -20,6 +24,7 @@ import {
   invoiceDisplayStatus,
   isOverdue,
   normalizeDecimal,
+  owedMinor,
   toMinor,
   type DocumentTotals,
   type InvoiceLifecycle,
@@ -29,6 +34,7 @@ import {
   and,
   asc,
   branches,
+  creditNotes,
   customers,
   desc,
   eq,
@@ -44,6 +50,7 @@ import {
   or,
   organizations,
   organizationSettings,
+  paymentRefunds,
   payments,
   recordAuditEvent,
   serviceLocations,
@@ -145,7 +152,10 @@ export class InvoicesService {
       const org = tenant.organizationId;
       const today = orgToday(org);
       const issued = eq(invoices.lifecycle, 'issued');
-      const unpaid = sql`${invoices.paidMinor} < ${invoices.totalMinor}`;
+      // FIN-007: what is owed is the total less credit notes.
+      const owed = sql`(${invoices.totalMinor} - ${invoices.creditedMinor})`;
+      const unpaid = sql`${invoices.paidMinor} < ${owed}`;
+      const credited = sql`${invoices.creditedMinor} > 0 and ${invoices.creditedMinor} >= ${invoices.totalMinor}`;
       const notDue = sql`${invoices.dueDate} >= ${today}`;
       const byStatus: Record<InvoiceListQuery['status'], SQL | undefined> = {
         all: undefined,
@@ -153,7 +163,8 @@ export class InvoicesService {
         void: eq(invoices.lifecycle, 'void'),
         outstanding: and(issued, unpaid),
         open: or(eq(invoices.lifecycle, 'draft'), and(issued, unpaid)),
-        paid: and(issued, sql`${invoices.paidMinor} >= ${invoices.totalMinor}`),
+        paid: and(issued, sql`${invoices.paidMinor} >= ${owed}`, sql`not (${credited})`),
+        credited: and(issued, credited),
         overdue: and(issued, unpaid, sql`${invoices.dueDate} < ${today}`),
         partially_paid: and(issued, unpaid, notDue, sql`${invoices.paidMinor} > 0`),
         issued: and(issued, unpaid, notDue, sql`${invoices.paidMinor} = 0`),
@@ -215,6 +226,28 @@ export class InvoicesService {
           .where(and(eq(payments.organizationId, org), eq(payments.invoiceId, id)))
           .orderBy(asc(payments.id))
       : [];
+    const refundRows = paymentRows.length
+      ? await tx
+          .select({
+            refund: paymentRefunds,
+            recordedByName: sql<
+              string | null
+            >`(select u.name from users u where u.id = "payment_refunds"."recorded_by_user_id")`,
+          })
+          .from(paymentRefunds)
+          .where(and(eq(paymentRefunds.organizationId, org), eq(paymentRefunds.invoiceId, id)))
+          .orderBy(asc(paymentRefunds.createdAt), asc(paymentRefunds.id))
+      : [];
+    const creditRows = await tx
+      .select({
+        note: creditNotes,
+        createdByName: sql<
+          string | null
+        >`(select u.name from users u where u.id = "credit_notes"."created_by_user_id")`,
+      })
+      .from(creditNotes)
+      .where(and(eq(creditNotes.organizationId, org), eq(creditNotes.invoiceId, id)))
+      .orderBy(asc(creditNotes.sequence));
     const [link] = await tx
       .select({ createdAt: invoiceLinks.createdAt, lastUsedAt: invoiceLinks.lastUsedAt })
       .from(invoiceLinks)
@@ -269,20 +302,53 @@ export class InvoicesService {
         taxTreatment: l.taxTreatment,
         lineTotal: fromMinor(l.lineTotalMinor, digits),
       })),
-      payments: paymentRows.map(({ payment: p, recordedByName }) => ({
-        id: p.id,
-        amount: fromMinor(p.amountMinor, digits),
-        method: p.method,
-        receivedOn: p.receivedOn,
-        reference: p.reference,
-        notes: p.notes,
-        recordedBy:
-          p.recordedByUserId && recordedByName
-            ? { id: p.recordedByUserId, name: recordedByName }
+      payments: paymentRows.map(({ payment: p, recordedByName }) => {
+        const refunds = refundRows.filter((r) => r.refund.paymentId === p.id);
+        const refunded = refunds.reduce((sum, r) => sum + r.refund.amountMinor, 0n);
+        return {
+          id: p.id,
+          amount: fromMinor(p.amountMinor, digits),
+          method: p.method,
+          receivedOn: p.receivedOn,
+          reference: p.reference,
+          notes: p.notes,
+          recordedBy:
+            p.recordedByUserId && recordedByName
+              ? { id: p.recordedByUserId, name: recordedByName }
+              : null,
+          createdAt: p.createdAt.toISOString(),
+          refunds: refunds.map(({ refund: r, recordedByName: by }) => ({
+            id: r.id,
+            kind: r.kind,
+            amount: fromMinor(r.amountMinor, digits),
+            method: r.method,
+            refundedOn: r.refundedOn,
+            reason: r.reason,
+            reference: r.reference,
+            recordedBy: r.recordedByUserId && by ? { id: r.recordedByUserId, name: by } : null,
+            createdAt: r.createdAt.toISOString(),
+          })),
+          refundable: fromMinor(p.amountMinor - refunded, digits),
+        };
+      }),
+      creditNotes: creditRows.map(({ note: c, createdByName }) => ({
+        id: c.id,
+        number: c.number,
+        amount: fromMinor(c.amountMinor, digits),
+        issuedOn: c.issuedOn,
+        reason: c.reason,
+        createdBy:
+          c.createdByUserId && createdByName
+            ? { id: c.createdByUserId, name: createdByName }
             : null,
-        createdAt: p.createdAt.toISOString(),
+        createdAt: c.createdAt.toISOString(),
       })),
-      allowedActions: invoiceActions(i.lifecycle as InvoiceLifecycle, i.paidMinor),
+      allowedActions: invoiceActions(
+        i.lifecycle as InvoiceLifecycle,
+        i.paidMinor,
+        i.totalMinor,
+        i.creditedMinor,
+      ),
       issuedAt: i.issuedAt?.toISOString() ?? null,
       issuedBy:
         i.issuedByUserId && row.issuedByName
@@ -628,7 +694,7 @@ export class InvoicesService {
           'invalid_transition',
           before.lifecycle === 'void'
             ? 'This invoice is already void.'
-            : 'An invoice with payments cannot be voided. Payment reversals and credit notes come later.',
+            : 'An invoice with payments or credit notes cannot be voided. Reverse the payments first; credit notes stay on the record.',
         );
       }
       await tx
@@ -692,7 +758,7 @@ export class InvoicesService {
           'The payment date cannot be in the future',
         );
       }
-      const totalMinor = toMinor(before.total, digits);
+      const totalMinor = owedMinor(toMinor(before.total, digits), toMinor(before.credited, digits));
       const paidMinor = toMinor(before.paid, digits);
       const check = checkPayment(before.lifecycle, totalMinor, paidMinor, amountMinor);
       if (!check.ok) {
@@ -737,6 +803,226 @@ export class InvoicesService {
       return this.load(tx, tenant, id);
     });
   }
+
+  private async orgTodayText(tx: Transaction, tenant: TenantContext) {
+    const [{ today }] = (
+      await tx.execute<{ today: string }>(
+        sql`select ${orgToday(tenant.organizationId)}::text as today`,
+      )
+    ).rows as [{ today: string }];
+    return today;
+  }
+
+  private amountMinor(amount: string, digits: number) {
+    if (!/^\d+(\.\d+)?$/.test(amount) || (amount.split('.')[1]?.length ?? 0) > digits) {
+      throw invalid(
+        'body.amount',
+        'invalid_amount',
+        digits === 0 ? 'Enter a whole amount' : `Use at most ${digits} decimal places`,
+      );
+    }
+    return toMinor(amount, digits);
+  }
+
+  /**
+   * FIN-007: money given back on a payment, or a payment taken back. The payment stays; the
+   * refund is its own record and lowers the paid amount (trigger). Idempotent by the browser's key.
+   */
+  recordRefund(
+    tenant: TenantContext,
+    id: string,
+    paymentId: string,
+    input: RecordRefundInput,
+  ): Promise<Invoice> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const before = await this.lockAndLoad(tx, tenant, id);
+      const [replay] = await tx
+        .select({ paymentId: paymentRefunds.paymentId })
+        .from(paymentRefunds)
+        .where(
+          and(
+            eq(paymentRefunds.organizationId, org),
+            eq(paymentRefunds.idempotencyKey, input.idempotencyKey),
+          ),
+        );
+      if (replay) {
+        if (replay.paymentId !== paymentId) {
+          throw new ApiError(409, 'idempotency_conflict', 'This refund was already recorded.');
+        }
+        return this.load(tx, tenant, id);
+      }
+      const [payment] = await tx
+        .select()
+        .from(payments)
+        .where(
+          and(
+            eq(payments.organizationId, org),
+            eq(payments.invoiceId, id),
+            eq(payments.id, paymentId),
+          ),
+        );
+      if (!payment) throw new ApiError(404, 'payment_not_found', 'Payment not found.');
+      if (before.lifecycle !== 'issued') {
+        throw new ApiError(409, 'invoice_not_issued', 'Refunds need an issued invoice.');
+      }
+      const digits = currencyMinorDigits(before.currency);
+      const amountMinor = this.amountMinor(input.amount, digits);
+      const today = await this.orgTodayText(tx, tenant);
+      if (input.refundedOn > today) {
+        throw invalid('body.refundedOn', 'date_in_future', 'The date cannot be in the future');
+      }
+      if (input.refundedOn < payment.receivedOn) {
+        throw invalid(
+          'body.refundedOn',
+          'before_payment',
+          'The date cannot be before the payment was received',
+        );
+      }
+      const [{ refunded }] = (await tx
+        .select({ refunded: sql<string>`coalesce(sum(${paymentRefunds.amountMinor}), 0)::text` })
+        .from(paymentRefunds)
+        .where(
+          and(eq(paymentRefunds.organizationId, org), eq(paymentRefunds.paymentId, paymentId)),
+        )) as [{ refunded: string }];
+      const check = checkRefund(payment.amountMinor, BigInt(refunded), amountMinor);
+      if (!check.ok) {
+        throw check.code === 'amount_not_positive'
+          ? invalid('body.amount', 'amount_not_positive', 'Enter an amount above zero')
+          : invalid(
+              'body.amount',
+              'exceeds_payment',
+              `The most you can ${input.kind === 'refund' ? 'refund' : 'reverse'} is ${fromMinor(
+                payment.amountMinor - BigInt(refunded),
+                digits,
+              )}`,
+            );
+      }
+      // The payment_refunds_apply trigger lowers paid_minor in the same statement.
+      await tx.insert(paymentRefunds).values({
+        organizationId: org,
+        paymentId,
+        invoiceId: id,
+        kind: input.kind,
+        amountMinor,
+        currency: before.currency,
+        method: input.kind === 'refund' ? input.method : null,
+        refundedOn: input.refundedOn,
+        reason: input.reason,
+        reference: input.reference,
+        idempotencyKey: input.idempotencyKey,
+        recordedByUserId: tenant.userId,
+      });
+      await this.audit(
+        tx,
+        tenant,
+        input.kind === 'refund' ? 'payment.refunded' : 'payment.reversed',
+        ids(before),
+        {
+          paymentId,
+          amount: fromMinor(amountMinor, digits),
+          ...(input.kind === 'refund' ? { method: input.method } : {}),
+          refundedOn: input.refundedOn,
+          reason: input.reason,
+        },
+      );
+      return this.load(tx, tenant, id);
+    });
+  }
+
+  /**
+   * FIN-007: a credit note lowers what is owed on an issued invoice, which itself stays as
+   * issued. Only what is unpaid can be credited; refund a payment first if the customer paid.
+   */
+  createCreditNote(
+    tenant: TenantContext,
+    id: string,
+    input: CreateCreditNoteInput,
+  ): Promise<Invoice> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const before = await this.lockAndLoad(tx, tenant, id);
+      const [replay] = await tx
+        .select({ invoiceId: creditNotes.invoiceId })
+        .from(creditNotes)
+        .where(
+          and(
+            eq(creditNotes.organizationId, org),
+            eq(creditNotes.idempotencyKey, input.idempotencyKey),
+          ),
+        );
+      if (replay) {
+        if (replay.invoiceId !== id) {
+          throw new ApiError(409, 'idempotency_conflict', 'This credit note was already issued.');
+        }
+        return before;
+      }
+      const digits = currencyMinorDigits(before.currency);
+      const amountMinor = this.amountMinor(input.amount, digits);
+      const today = await this.orgTodayText(tx, tenant);
+      if (input.issuedOn > today) {
+        throw invalid('body.issuedOn', 'date_in_future', 'The date cannot be in the future');
+      }
+      if (before.issueDate && input.issuedOn < before.issueDate) {
+        throw invalid(
+          'body.issuedOn',
+          'before_invoice',
+          'The date cannot be before the invoice was issued',
+        );
+      }
+      const check = checkCredit(
+        before.lifecycle,
+        toMinor(before.total, digits),
+        toMinor(before.credited, digits),
+        toMinor(before.paid, digits),
+        amountMinor,
+      );
+      if (!check.ok) {
+        if (check.code === 'invoice_not_issued') {
+          throw new ApiError(
+            409,
+            'invoice_not_issued',
+            before.lifecycle === 'void'
+              ? 'A void invoice cannot be credited.'
+              : 'Edit the draft instead; credit notes are for issued invoices.',
+          );
+        }
+        throw check.code === 'amount_not_positive'
+          ? invalid('body.amount', 'amount_not_positive', 'Enter an amount above zero')
+          : invalid(
+              'body.amount',
+              'exceeds_balance',
+              `The most you can credit is the balance of ${before.balance}. Refund a payment first to credit more.`,
+            );
+      }
+      const [{ next }] = (await tx
+        .select({ next: sql<number>`coalesce(max(${creditNotes.sequence}), 0) + 1` })
+        .from(creditNotes)
+        .where(and(eq(creditNotes.organizationId, org), eq(creditNotes.invoiceId, id)))) as [
+        { next: number },
+      ];
+      const number = `${before.number}-C${Number(next)}`;
+      // The credit_notes_apply trigger raises credited_minor in the same statement.
+      await tx.insert(creditNotes).values({
+        organizationId: org,
+        invoiceId: id,
+        sequence: Number(next),
+        number,
+        amountMinor,
+        currency: before.currency,
+        issuedOn: input.issuedOn,
+        reason: input.reason,
+        idempotencyKey: input.idempotencyKey,
+        createdByUserId: tenant.userId,
+      });
+      await this.audit(tx, tenant, 'invoice.credited', ids(before), {
+        creditNote: number,
+        amount: fromMinor(amountMinor, digits),
+        reason: input.reason,
+      });
+      return this.load(tx, tenant, id);
+    });
+  }
 }
 
 export function summary(row: Row): InvoiceSummary {
@@ -746,6 +1032,7 @@ export function summary(row: Row): InvoiceSummary {
     lifecycle: i.lifecycle as InvoiceLifecycle,
     totalMinor: i.totalMinor,
     paidMinor: i.paidMinor,
+    creditedMinor: i.creditedMinor,
     dueDate: i.dueDate,
     today: row.today,
   };
@@ -761,9 +1048,12 @@ export function summary(row: Row): InvoiceSummary {
     visitId: i.visitId,
     currency: i.currency,
     total: fromMinor(i.totalMinor, digits),
+    credited: fromMinor(i.creditedMinor, digits),
     paid: fromMinor(i.paidMinor, digits),
     balance: fromMinor(
-      i.lifecycle === 'issued' ? balanceMinor(i.totalMinor, i.paidMinor) : 0n,
+      i.lifecycle === 'issued'
+        ? balanceMinor(owedMinor(i.totalMinor, i.creditedMinor), i.paidMinor)
+        : 0n,
       digits,
     ),
     issueDate: i.issueDate,

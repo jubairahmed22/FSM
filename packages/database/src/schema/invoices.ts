@@ -69,6 +69,10 @@ export const invoices = pgTable(
     paidMinor: bigint({ mode: 'bigint' })
       .notNull()
       .default(sql`0`),
+    /** FIN-007: the sum of the invoice's credit notes, kept by a trigger. */
+    creditedMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
     /** The issued, customer-facing document (InvoiceDocument without payments). */
     document: jsonb().$type<Record<string, unknown>>(),
     issuedAt: timestamp({ withTimezone: true }),
@@ -122,6 +126,10 @@ export const invoices = pgTable(
     ),
     // FIN-005: no overpayment without a credit workflow (P1).
     check('invoices_paid_check', sql`${t.paidMinor} between 0 and ${t.totalMinor}`),
+    check(
+      'invoices_credited_check',
+      sql`${t.creditedMinor} >= 0 and ${t.paidMinor} + ${t.creditedMinor} <= ${t.totalMinor}`,
+    ),
     check('invoices_visit_needs_job_check', sql`${t.visitId} is null or ${t.jobId} is not null`),
     check(
       'invoices_issued_check',
@@ -132,7 +140,10 @@ export const invoices = pgTable(
       'invoices_void_check',
       sql`(${t.lifecycle} = 'void') = (${t.voidReason} is not null and ${t.voidedAt} is not null)`,
     ),
-    check('invoices_void_unpaid_check', sql`${t.lifecycle} <> 'void' or ${t.paidMinor} = 0`),
+    check(
+      'invoices_void_unpaid_check',
+      sql`${t.lifecycle} <> 'void' or (${t.paidMinor} = 0 and ${t.creditedMinor} = 0)`,
+    ),
   ],
 );
 
@@ -228,6 +239,7 @@ export const payments = pgTable(
   },
   (t) => [
     unique('payments_idempotency_unique').on(t.organizationId, t.idempotencyKey),
+    unique('payments_org_id_unique').on(t.organizationId, t.id),
     foreignKey({
       name: 'payments_invoice_fk',
       columns: [t.organizationId, t.invoiceId],
@@ -296,5 +308,95 @@ export const quoteDeposits = pgTable(
       'quote_deposits_applied_check',
       sql`(${t.appliedInvoiceId} is null) = (${t.appliedPaymentId} is null) and (${t.appliedInvoiceId} is null) = (${t.appliedAt} is null)`,
     ),
+  ],
+);
+
+export const PAYMENT_REFUND_KINDS = ['refund', 'reversal'] as const;
+
+/**
+ * FIN-007: money given back on a payment (`refund`), or a payment taken back because it was
+ * recorded in error or did not clear (`reversal`). Append-only; the payment itself is never
+ * changed. A trigger lowers the invoice's paid amount and keeps the refunds of one payment
+ * within its amount.
+ */
+export const paymentRefunds = pgTable(
+  'payment_refunds',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    paymentId: uuid().notNull(),
+    invoiceId: uuid().notNull(),
+    kind: text({ enum: PAYMENT_REFUND_KINDS }).notNull(),
+    amountMinor: bigint({ mode: 'bigint' }).notNull(),
+    currency: text().notNull(),
+    /** How the money went back; none for a reversal. */
+    method: text({ enum: PAYMENT_METHODS }),
+    refundedOn: date().notNull(),
+    reason: text().notNull(),
+    reference: text().notNull().default(''),
+    idempotencyKey: uuid().notNull(),
+    recordedByUserId: uuid().references(() => users.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('payment_refunds_idempotency_unique').on(t.organizationId, t.idempotencyKey),
+    foreignKey({
+      name: 'payment_refunds_payment_fk',
+      columns: [t.organizationId, t.paymentId],
+      foreignColumns: [payments.organizationId, payments.id],
+    }),
+    foreignKey({
+      name: 'payment_refunds_invoice_fk',
+      columns: [t.organizationId, t.invoiceId],
+      foreignColumns: [invoices.organizationId, invoices.id],
+    }),
+    index('payment_refunds_invoice_idx').on(t.organizationId, t.invoiceId),
+    check('payment_refunds_kind_check', sql`${t.kind} in ('refund', 'reversal')`),
+    check('payment_refunds_amount_check', sql`${t.amountMinor} > 0`),
+    check('payment_refunds_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      'payment_refunds_method_check',
+      sql`(${t.kind} = 'refund') = (${t.method} is not null) and (${t.method} is null or ${t.method} in ('cash', 'check', 'bank_transfer', 'card', 'other'))`,
+    ),
+    check('payment_refunds_reason_check', sql`length(${t.reason}) between 1 and 2000`),
+    check('payment_refunds_reference_check', sql`length(${t.reference}) <= 200`),
+  ],
+);
+
+/**
+ * FIN-007: a credit note reduces what is owed on an issued invoice without changing the invoice.
+ * Numbered per invoice (`INV-0004-C1`). Append-only; a trigger raises the invoice's credited
+ * amount, and `invoices_credited_check` keeps payments plus credits within the total.
+ */
+export const creditNotes = pgTable(
+  'credit_notes',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    invoiceId: uuid().notNull(),
+    sequence: integer().notNull(),
+    number: text().notNull(),
+    amountMinor: bigint({ mode: 'bigint' }).notNull(),
+    currency: text().notNull(),
+    issuedOn: date().notNull(),
+    /** Shown to the customer. */
+    reason: text().notNull(),
+    idempotencyKey: uuid().notNull(),
+    createdByUserId: uuid().references(() => users.id),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('credit_notes_idempotency_unique').on(t.organizationId, t.idempotencyKey),
+    unique('credit_notes_invoice_sequence_unique').on(t.organizationId, t.invoiceId, t.sequence),
+    unique('credit_notes_number_unique').on(t.organizationId, t.number),
+    foreignKey({
+      name: 'credit_notes_invoice_fk',
+      columns: [t.organizationId, t.invoiceId],
+      foreignColumns: [invoices.organizationId, invoices.id],
+    }),
+    check('credit_notes_amount_check', sql`${t.amountMinor} > 0`),
+    check('credit_notes_sequence_check', sql`${t.sequence} >= 1`),
+    check('credit_notes_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check('credit_notes_reason_check', sql`length(${t.reason}) between 1 and 2000`),
   ],
 );

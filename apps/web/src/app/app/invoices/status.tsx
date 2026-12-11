@@ -1,4 +1,12 @@
-import { AlertTriangle, Ban, CheckCircle2, CircleDollarSign, FilePen, Send } from 'lucide-react';
+import {
+  AlertTriangle,
+  Ban,
+  CheckCircle2,
+  CircleDollarSign,
+  FilePen,
+  ReceiptText,
+  Send,
+} from 'lucide-react';
 import type { InvoiceSummary } from '@fsm/contracts';
 import { StatusBadge, type StatusTone } from '@fsm/design-system';
 
@@ -10,6 +18,7 @@ export const INVOICE_STATUS_LABELS: Record<Status, string> = {
   partially_paid: 'Partially paid',
   paid: 'Paid',
   overdue: 'Overdue',
+  credited: 'Credited',
   void: 'Void',
 };
 
@@ -19,6 +28,7 @@ const STYLE: Record<Status, { tone: StatusTone; icon: React.ReactNode }> = {
   partially_paid: { tone: 'warning', icon: <CircleDollarSign /> },
   paid: { tone: 'success', icon: <CheckCircle2 /> },
   overdue: { tone: 'danger', icon: <AlertTriangle /> },
+  credited: { tone: 'neutral', icon: <ReceiptText /> },
   void: { tone: 'neutral', icon: <Ban /> },
 };
 

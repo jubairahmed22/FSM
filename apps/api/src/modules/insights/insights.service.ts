@@ -192,13 +192,15 @@ export class InsightsService {
 
   private invoiceWhere(org: string, cal: Calendar, q: InvoiceReportQuery): SQL {
     const issued = eq(invoices.lifecycle, 'issued');
-    const unpaid = sql`${invoices.paidMinor} < ${invoices.totalMinor}`;
+    // FIN-007: what is owed is the total less credit notes.
+    const owed = sql`(${invoices.totalMinor} - ${invoices.creditedMinor})`;
+    const unpaid = sql`${invoices.paidMinor} < ${owed}`;
     const byStatus: Record<InvoiceReportQuery['status'], SQL | undefined> = {
       all: undefined,
       billed: issued,
       outstanding: and(issued, unpaid),
       overdue: and(issued, unpaid, sql`${invoices.dueDate} < ${cal.today}::date`),
-      paid: and(issued, sql`${invoices.paidMinor} >= ${invoices.totalMinor}`),
+      paid: and(issued, sql`${invoices.paidMinor} >= ${owed}`),
       draft: eq(invoices.lifecycle, 'draft'),
       void: eq(invoices.lifecycle, 'void'),
     };
@@ -243,9 +245,10 @@ export class InsightsService {
       .select({
         currency: invoices.currency,
         count,
-        total: sql<string>`coalesce(sum(${invoices.totalMinor}), 0)::text`,
+        // FIN-007: billed after credit notes.
+        total: sql<string>`coalesce(sum(${invoices.totalMinor} - ${invoices.creditedMinor}), 0)::text`,
         paid: sql<string>`coalesce(sum(${invoices.paidMinor}), 0)::text`,
-        balance: sql<string>`coalesce(sum(greatest(${invoices.totalMinor} - ${invoices.paidMinor}, 0)), 0)::text`,
+        balance: sql<string>`coalesce(sum(greatest(${invoices.totalMinor} - ${invoices.creditedMinor} - ${invoices.paidMinor}, 0)), 0)::text`,
       })
       .from(invoices)
       .where(where)
@@ -605,6 +608,7 @@ export class InsightsService {
         currency: invoices.currency,
         totalMinor: invoices.totalMinor,
         paidMinor: invoices.paidMinor,
+        creditedMinor: invoices.creditedMinor,
         issueDate: invoices.issueDate,
         dueDate: invoices.dueDate,
       })
@@ -625,7 +629,8 @@ export class InsightsService {
     r: Awaited<ReturnType<InsightsService['invoiceRows']>>[number],
     today: string,
   ) {
-    const balance = r.totalMinor > r.paidMinor ? r.totalMinor - r.paidMinor : 0n;
+    const owed = r.totalMinor - r.creditedMinor;
+    const balance = owed > r.paidMinor ? owed - r.paidMinor : 0n;
     return {
       id: r.id,
       number: r.number,
@@ -635,6 +640,7 @@ export class InsightsService {
         lifecycle: r.lifecycle,
         totalMinor: r.totalMinor,
         paidMinor: r.paidMinor,
+        creditedMinor: r.creditedMinor,
         dueDate: r.dueDate,
         today,
       }),

@@ -5,7 +5,9 @@ import {
   type CreateJobInvoiceInput,
   type InvoiceListQuery,
   type IssueInvoiceInput,
+  type CreateCreditNoteInput,
   type RecordPaymentInput,
+  type RecordRefundInput,
   type ShareInvoiceInput,
   type UpdateInvoiceInput,
   type VoidInvoiceInput,
@@ -107,6 +109,24 @@ export class InvoicesController {
     @Input('body') body: RecordPaymentInput,
   ) {
     return this.invoices.recordPayment(t, p.invoiceId, body);
+  }
+
+  @Contract(invoiceRoutes.recordRefund)
+  recordRefund(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { invoiceId: string; paymentId: string },
+    @Input('body') body: RecordRefundInput,
+  ) {
+    return this.invoices.recordRefund(t, p.invoiceId, p.paymentId, body);
+  }
+
+  @Contract(invoiceRoutes.createCreditNote)
+  createCreditNote(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: CreateCreditNoteInput,
+  ) {
+    return this.invoices.createCreditNote(t, p.invoiceId, body);
   }
 
   @Contract(invoiceRoutes.publicView)

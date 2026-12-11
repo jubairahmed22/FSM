@@ -5,7 +5,10 @@ import {
   checkPayment,
   invoiceActions,
   invoiceDisplayStatus,
+  checkCredit,
+  checkRefund,
   isOverdue,
+  owedMinor,
   paymentStatus,
 } from './invoices.js';
 
@@ -72,8 +75,49 @@ describe('[FIN-003][FIN-005] payments', () => {
   });
 
   it('allows voiding only before any payment', () => {
-    expect(invoiceActions('issued', 0n)).toContain('void');
-    expect(invoiceActions('issued', 1n)).not.toContain('void');
-    expect(invoiceActions('void', 0n)).toEqual([]);
+    expect(invoiceActions('issued', 0n, 100n)).toContain('void');
+    expect(invoiceActions('issued', 1n, 100n)).not.toContain('void');
+    expect(invoiceActions('void', 0n, 100n)).toEqual([]);
+  });
+});
+
+describe('[FIN-007] credit notes, refunds and reversals', () => {
+  it('derives status from what is owed after credit notes', () => {
+    expect(owedMinor(10_000n, 2_500n)).toBe(7_500n);
+    expect(invoiceDisplayStatus({ ...base, creditedMinor: 2_500n, paidMinor: 7_500n })).toBe(
+      'paid',
+    );
+    expect(invoiceDisplayStatus({ ...base, creditedMinor: 2_500n, paidMinor: 1_000n })).toBe(
+      'partially_paid',
+    );
+    expect(invoiceDisplayStatus({ ...base, creditedMinor: 10_000n })).toBe('credited');
+    expect(
+      isOverdue({ ...base, creditedMinor: 4_000n, paidMinor: 6_000n, today: '2026-06-01' }),
+    ).toBe(false);
+  });
+
+  it('credits only what is still unpaid on an issued invoice', () => {
+    expect(checkCredit('draft', 100n, 0n, 0n, 10n)).toEqual({
+      ok: false,
+      code: 'invoice_not_issued',
+    });
+    expect(checkCredit('issued', 100n, 0n, 0n, 0n)).toMatchObject({ ok: false });
+    expect(checkCredit('issued', 100n, 20n, 60n, 21n)).toEqual({
+      ok: false,
+      code: 'exceeds_balance',
+    });
+    expect(checkCredit('issued', 100n, 20n, 60n, 20n)).toEqual({ ok: true });
+  });
+
+  it('never refunds more than the payment, across several refunds', () => {
+    expect(checkRefund(100n, 0n, 0n)).toEqual({ ok: false, code: 'amount_not_positive' });
+    expect(checkRefund(100n, 60n, 41n)).toEqual({ ok: false, code: 'exceeds_payment' });
+    expect(checkRefund(100n, 60n, 40n)).toEqual({ ok: true });
+  });
+
+  it('offers payment and credit only while a balance is open, and void only untouched', () => {
+    expect(invoiceActions('issued', 0n, 100n)).toEqual(['record_payment', 'credit', 'void']);
+    expect(invoiceActions('issued', 60n, 100n, 40n)).toEqual([]);
+    expect(invoiceActions('issued', 0n, 100n, 10n)).toEqual(['record_payment', 'credit']);
   });
 });

@@ -66,29 +66,36 @@ export function PublicInvoiceView() {
   const money = (v: string) => formatMoney(v, d.currency, d.locale);
   const date = (iso: string) => documentDates(d).day(iso, 'long');
   const banner =
-    invoice.status === 'paid'
+    invoice.status === 'credited'
       ? {
           icon: <CheckCircle2 className="text-success" />,
-          title: 'Paid in full',
-          body: `Thank you. ${d.business.name} has received your payment.`,
-          tone: 'border-success bg-success-subtle',
+          title: 'Nothing to pay',
+          body: `${d.business.name} has credited this invoice in full.`,
+          tone: 'border-border bg-surface',
         }
-      : invoice.status === 'overdue'
+      : invoice.status === 'paid'
         ? {
-            icon: <AlertTriangle className="text-danger" />,
-            title: `${money(invoice.balance)} was due on ${date(d.dueDate)}`,
-            body: `This invoice is overdue. Contact ${d.business.name} if you have already paid.`,
-            tone: 'border-danger bg-surface',
+            icon: <CheckCircle2 className="text-success" />,
+            title: 'Paid in full',
+            body: `Thank you. ${d.business.name} has received your payment.`,
+            tone: 'border-success bg-success-subtle',
           }
-        : {
-            icon: <Clock />,
-            title: `${money(invoice.balance)} due by ${date(d.dueDate)}`,
-            body:
-              invoice.status === 'partially_paid'
-                ? `Invoice ${d.number} from ${d.business.name}. Thank you for your payment of ${money(invoice.paid)}.`
-                : `Invoice ${d.number} from ${d.business.name}.`,
-            tone: 'border-border bg-surface',
-          };
+        : invoice.status === 'overdue'
+          ? {
+              icon: <AlertTriangle className="text-danger" />,
+              title: `${money(invoice.balance)} was due on ${date(d.dueDate)}`,
+              body: `This invoice is overdue. Contact ${d.business.name} if you have already paid.`,
+              tone: 'border-danger bg-surface',
+            }
+          : {
+              icon: <Clock />,
+              title: `${money(invoice.balance)} due by ${date(d.dueDate)}`,
+              body:
+                invoice.status === 'partially_paid'
+                  ? `Invoice ${d.number} from ${d.business.name}. Thank you for your payment of ${money(invoice.paid)}.`
+                  : `Invoice ${d.number} from ${d.business.name}.`,
+              tone: 'border-border bg-surface',
+            };
   return (
     <div className="grid gap-6">
       <div
@@ -107,7 +114,39 @@ export function PublicInvoiceView() {
       <div className="flex justify-end">
         <PdfDownload path="/api/v1/public/invoices/pdf" token={token} />
       </div>
-      <InvoiceDocumentView document={d} paid={invoice.paid} balance={invoice.balance} />
+      <InvoiceDocumentView
+        document={d}
+        paid={invoice.paid}
+        balance={invoice.balance}
+        credited={invoice.credited}
+      />
+      {invoice.creditNotes.length > 0 ? (
+        <section
+          aria-labelledby="credit-notes-heading"
+          className="rounded-lg border border-border bg-surface p-6"
+        >
+          <h2 id="credit-notes-heading" className="mb-2 text-title-sm font-semibold">
+            Credit notes
+          </h2>
+          <ul className="grid gap-2 text-body">
+            {invoice.creditNotes.map((c) => (
+              <li
+                key={c.number}
+                data-testid="public-credit-note"
+                className="flex justify-between gap-4"
+              >
+                <span>
+                  {c.number} · {date(c.issuedOn)}
+                  <span className="block whitespace-pre-line text-label text-secondary">
+                    {c.reason}
+                  </span>
+                </span>
+                <span className="tabular-nums">−{money(c.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {invoice.payments.length > 0 ? (
         <section
           aria-labelledby="payments-heading"
@@ -121,6 +160,18 @@ export function PublicInvoiceView() {
               <li key={i} className="flex justify-between gap-4 tabular-nums">
                 <span>{date(p.receivedOn)}</span>
                 <span>{money(p.amount)}</span>
+              </li>
+            ))}
+            {invoice.refunds.map((r, i) => (
+              <li
+                key={`r${i}`}
+                data-testid="public-refund"
+                className="flex justify-between gap-4 tabular-nums text-secondary"
+              >
+                <span>
+                  {r.kind === 'refund' ? 'Refunded' : 'Payment reversed'} {date(r.refundedOn)}
+                </span>
+                <span>−{money(r.amount)}</span>
               </li>
             ))}
           </ul>

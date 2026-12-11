@@ -11,6 +11,7 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS } from '../../quotes/status';
 import { InvoiceStatusBadge, PAYMENT_METHOD_LABELS } from '../status';
 import { InvoiceActions } from './invoice-actions';
+import { RefundPayment } from './refund-payment';
 import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Invoice' };
@@ -38,6 +39,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ invoic
   const fmt = (iso: string) => dates.dateTime(iso);
   const showCost = inv.lines.some((l) => l.unitCost);
   const issued = inv.lifecycle === 'issued';
+  const today = todayIn(organization.timezone);
+  const canRefund = permissions.includes('payment.refund') && issued;
+  const credited = !/^0(\.0+)?$/.test(inv.credited);
 
   return (
     <>
@@ -53,7 +57,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ invoic
             <InvoiceActions
               organizationId={organization.id}
               locale={organization.locale}
-              today={todayIn(organization.timezone)}
+              today={today}
               invoice={inv}
               customerEmail={customer?.email ?? null}
               canIssue={permissions.includes('invoice.issue')}
@@ -197,6 +201,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ invoic
               </dd>
               {issued ? (
                 <>
+                  {credited ? (
+                    <>
+                      <dt className="text-secondary">Credited</dt>
+                      <dd className="text-right" data-testid="invoice-credited">
+                        −{money(inv.credited)}
+                      </dd>
+                    </>
+                  ) : null}
                   <dt className="text-secondary">Paid</dt>
                   <dd className="text-right">{money(inv.paid)}</dd>
                   <dt className="font-semibold">Balance due</dt>
@@ -233,10 +245,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ invoic
                       <th scope="col" className="px-4 py-2 text-right font-medium">
                         Amount
                       </th>
+                      {canRefund ? (
+                        <th scope="col" className="px-4 py-2">
+                          <span className="sr-only">Actions</span>
+                        </th>
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody>
-                    {inv.payments.map((p) => (
+                    {inv.payments.map((p) => [
                       <tr
                         key={p.id}
                         data-testid="payment-row"
@@ -258,14 +275,77 @@ export default async function InvoicePage({ params }: { params: Promise<{ invoic
                           {p.recordedBy?.name ?? '—'} · {fmt(p.createdAt)}
                         </td>
                         <td className="px-4 py-2 text-right tabular-nums">{money(p.amount)}</td>
-                      </tr>
-                    ))}
+                        {canRefund ? (
+                          <td className="px-4 py-2 text-right">
+                            <RefundPayment
+                              organizationId={organization.id}
+                              locale={organization.locale}
+                              today={today}
+                              invoice={inv}
+                              payment={p}
+                              receivedOnText={date(p.receivedOn)}
+                            />
+                          </td>
+                        ) : null}
+                      </tr>,
+                      ...p.refunds.map((r) => (
+                        <tr
+                          key={r.id}
+                          data-testid="refund-row"
+                          className="border-t border-dashed border-border align-top text-label"
+                        >
+                          <td className="px-4 py-2 pl-8 text-secondary">{date(r.refundedOn)}</td>
+                          <td className="px-4 py-2">
+                            {r.kind === 'refund'
+                              ? `Refunded by ${PAYMENT_METHOD_LABELS[r.method ?? 'other'].toLowerCase()}`
+                              : 'Reversed'}
+                            <span className="block whitespace-pre-line text-secondary">
+                              {r.reason}
+                              {r.reference ? ` · ${r.reference}` : ''}
+                            </span>
+                          </td>
+                          <td className="hidden px-4 py-2 text-secondary md:table-cell">
+                            {r.recordedBy?.name ?? '—'} · {fmt(r.createdAt)}
+                          </td>
+                          <td className="px-4 py-2 text-right tabular-nums">−{money(r.amount)}</td>
+                          {canRefund ? <td /> : null}
+                        </tr>
+                      )),
+                    ])}
                   </tbody>
                 </table>
               )}
             </section>
           ) : null}
 
+          {inv.creditNotes.length > 0 ? (
+            <section
+              aria-labelledby="credit-notes-heading"
+              className="grid gap-2 rounded-lg border border-border bg-surface p-4"
+            >
+              <h2 id="credit-notes-heading" className="text-title-sm font-semibold">
+                Credit notes
+              </h2>
+              <ul className="grid gap-2">
+                {inv.creditNotes.map((c) => (
+                  <li
+                    key={c.id}
+                    data-testid="credit-note"
+                    className="flex flex-wrap items-baseline justify-between gap-2 text-body"
+                  >
+                    <span>
+                      <span className="font-medium">{c.number}</span> · {date(c.issuedOn)}
+                      <span className="block whitespace-pre-line text-label text-secondary">
+                        {c.reason}
+                        {c.createdBy ? ` · ${c.createdBy.name}` : ''}
+                      </span>
+                    </span>
+                    <span className="tabular-nums">−{money(c.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           {inv.message || inv.terms ? (
             <section
               aria-labelledby="terms-heading"

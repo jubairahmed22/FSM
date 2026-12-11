@@ -11,6 +11,7 @@ import type {
 import {
   balanceMinor,
   currencyMinorDigits,
+  owedMinor,
   fromMinor,
   invoiceDisplayStatus,
   toMinor,
@@ -19,6 +20,8 @@ import {
 import {
   and,
   asc,
+  creditNotes,
+  paymentRefunds,
   queueNotification,
   eq,
   invoiceLinks,
@@ -185,6 +188,7 @@ export class InvoiceSharingService {
     snapshot: InvoiceSnapshot,
     paid: string,
     balance: string,
+    credited = '0',
   ): Promise<{ filename: string; body: Buffer }> {
     let logo: Buffer | null = null;
     const key = snapshot.business.logoKey;
@@ -195,6 +199,7 @@ export class InvoiceSharingService {
       }
     }
     const paidSomething = !/^0(\.0+)?$/.test(paid);
+    const creditedSomething = !/^0(\.0+)?$/.test(credited);
     return {
       filename: `${snapshot.number.replace(/[^\w-]/g, '')}${snapshot.issued ? '' : '-preview'}.pdf`,
       body: await renderDocumentPdf(snapshot, logo, {
@@ -208,6 +213,7 @@ export class InvoiceSharingService {
         preparedFor: 'Bill to',
         extraTotals: snapshot.issued
           ? [
+              ...(creditedSomething ? [{ label: 'Credited', amount: credited }] : []),
               ...(paidSomething ? [{ label: 'Paid', amount: paid }] : []),
               { label: 'Balance due', amount: balance, bold: true },
             ]
@@ -219,7 +225,12 @@ export class InvoiceSharingService {
   pdfFor(tenant: TenantContext, id: string) {
     return this.invoices.tx(tenant, async (tx) => {
       const invoice = await this.invoices.load(tx, tenant, id);
-      return this.pdf(await this.documentOf(tx, tenant, invoice), invoice.paid, invoice.balance);
+      return this.pdf(
+        await this.documentOf(tx, tenant, invoice),
+        invoice.paid,
+        invoice.balance,
+        invoice.credited,
+      );
     });
   }
 
@@ -446,10 +457,32 @@ export class InvoiceSharingService {
       .from(payments)
       .where(and(eq(payments.organizationId, organizationId), eq(payments.invoiceId, invoiceId)))
       .orderBy(asc(payments.id));
+    const refundRows = await tx
+      .select({
+        kind: paymentRefunds.kind,
+        amountMinor: paymentRefunds.amountMinor,
+        refundedOn: paymentRefunds.refundedOn,
+      })
+      .from(paymentRefunds)
+      .where(
+        and(
+          eq(paymentRefunds.organizationId, organizationId),
+          eq(paymentRefunds.invoiceId, invoiceId),
+        ),
+      )
+      .orderBy(asc(paymentRefunds.createdAt), asc(paymentRefunds.id));
+    const creditRows = await tx
+      .select()
+      .from(creditNotes)
+      .where(
+        and(eq(creditNotes.organizationId, organizationId), eq(creditNotes.invoiceId, invoiceId)),
+      )
+      .orderBy(asc(creditNotes.sequence));
     const status = invoiceDisplayStatus({
       lifecycle: i.lifecycle as InvoiceLifecycle,
       totalMinor: i.totalMinor,
       paidMinor: i.paidMinor,
+      creditedMinor: i.creditedMinor,
       dueDate: i.dueDate,
       today: row.today,
     }) as PublicInvoice['status'];
@@ -457,11 +490,26 @@ export class InvoiceSharingService {
       row: i,
       snapshot: i.document as InvoiceSnapshot,
       status,
+      credited: fromMinor(i.creditedMinor, digits),
       paid: fromMinor(i.paidMinor, digits),
-      balance: fromMinor(balanceMinor(i.totalMinor, i.paidMinor), digits),
+      balance: fromMinor(
+        balanceMinor(owedMinor(i.totalMinor, i.creditedMinor), i.paidMinor),
+        digits,
+      ),
       payments: paymentRows.map((p) => ({
         amount: fromMinor(p.amountMinor, digits),
         receivedOn: p.receivedOn,
+      })),
+      refunds: refundRows.map((r) => ({
+        kind: r.kind,
+        amount: fromMinor(r.amountMinor, digits),
+        refundedOn: r.refundedOn,
+      })),
+      creditNotes: creditRows.map((c) => ({
+        number: c.number,
+        amount: fromMinor(c.amountMinor, digits),
+        issuedOn: c.issuedOn,
+        reason: c.reason,
       })),
     };
   }
@@ -501,9 +549,12 @@ export class InvoiceSharingService {
       return {
         document: await this.present(state.snapshot),
         status: state.status,
+        credited: state.credited,
         paid: state.paid,
         balance: state.balance,
         payments: state.payments,
+        refunds: state.refunds,
+        creditNotes: state.creditNotes,
       };
     });
   }
@@ -512,7 +563,7 @@ export class InvoiceSharingService {
     const link = await this.resolveLink(token);
     return withTenant(this.database.db, { organizationId: link.organizationId }, async (tx) => {
       const state = await this.publicState(tx, link.organizationId, link.invoiceId);
-      return this.pdf(state.snapshot, state.paid, state.balance);
+      return this.pdf(state.snapshot, state.paid, state.balance, state.credited);
     });
   }
 }

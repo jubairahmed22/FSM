@@ -45,6 +45,7 @@ export default async function InvoiceDocumentPage({
           document={body}
           paid={invoice.lifecycle === 'issued' ? invoice.paid : undefined}
           balance={invoice.balance}
+          credited={invoice.lifecycle === 'issued' ? invoice.credited : undefined}
         />
       </div>
     </>
