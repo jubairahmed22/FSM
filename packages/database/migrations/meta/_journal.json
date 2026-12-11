@@ -267,6 +267,13 @@
       "when": 1797023669089,
       "tag": "0037_progress_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797024644271,
+      "tag": "0038_visit_series",
+      "breakpoints": true
     }
   ]
 }

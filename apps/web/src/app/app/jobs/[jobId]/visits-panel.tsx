@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CalendarPlus, UserPlus, X } from 'lucide-react';
+import { CalendarPlus, Repeat, UserPlus, X } from 'lucide-react';
 import type { Assignee, Job, PersonConflicts, Visit } from '@fsm/contracts';
 import {
   checkVisitAction,
@@ -18,9 +18,15 @@ import { ReasonDialog } from '@/components/reason-dialog';
 import { primaryButton, secondaryButton } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
 import { formatWindow, VisitStatusBadge } from '../status';
+import { CreateSeriesDialog, SeriesList } from './visit-series';
 
 const inputClass = 'h-10 rounded-md border border-border-strong bg-surface px-3 text-body';
 const timeZones = Intl.supportedValuesOf('timeZone');
+
+/** Today's date in a zone; outside render so the lint rule on impure render holds. */
+function todayIn(timeZone: string) {
+  return instantToWallTime(Date.now(), timeZone).date;
+}
 
 /**
  * JOB-003: a job's visits, each with its own window and technicians. Times are entered in the
@@ -47,6 +53,7 @@ export function VisitsPanel({
   const router = useRouter();
   const { toast } = useFeedback();
   const [editing, setEditing] = useState<Visit | 'new' | null>(null);
+  const [repeating, setRepeating] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<Visit | null>(null);
   const [busy, setBusy] = useState(false);
   const open = isJobEditable(job.status);
@@ -95,12 +102,28 @@ export function VisitsPanel({
           Visits
         </h2>
         {open && canSchedule ? (
-          <button type="button" onClick={() => setEditing('new')} className={secondaryButton}>
-            <CalendarPlus aria-hidden="true" className="size-4" />
-            Add visit
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setRepeating(todayIn(organizationTimezone))}
+              className={secondaryButton}
+            >
+              <Repeat aria-hidden="true" className="size-4" />
+              Repeat visits
+            </button>
+            <button type="button" onClick={() => setEditing('new')} className={secondaryButton}>
+              <CalendarPlus aria-hidden="true" className="size-4" />
+              Add visit
+            </button>
+          </div>
         ) : null}
       </div>
+      <SeriesList
+        series={job.visitSeries}
+        canSchedule={open && canSchedule}
+        busy={busy}
+        call={call}
+      />
       {job.visits.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border-strong px-4 py-6 text-center text-body text-secondary">
           No visits yet.{' '}
@@ -166,6 +189,24 @@ export function VisitsPanel({
                     'Visit saved.',
                   );
             if (ok) setEditing(null);
+          }}
+        />
+      ) : null}
+      {repeating ? (
+        <CreateSeriesDialog
+          organizationTimezone={organizationTimezone}
+          today={repeating}
+          expectedMinutes={job.expectedDurationMinutes}
+          assignees={canAssign ? assignees : []}
+          onCancel={() => setRepeating(null)}
+          onSubmit={async (body) => {
+            const ok = await call(
+              `/api/v1/jobs/${job.id}/visit-series`,
+              body,
+              'POST',
+              'Recurring visits booked.',
+            );
+            if (ok) setRepeating(null);
           }}
         />
       ) : null}
@@ -289,6 +330,12 @@ function VisitCard({
           </div>
         ) : null}
       </div>
+      {v.series ? (
+        <p className="inline-flex items-center gap-1 text-label text-secondary">
+          <Repeat aria-hidden="true" className="size-3.5" />
+          {v.series.detached ? 'Part of a series · changed on its own' : 'Part of a series'}
+        </p>
+      ) : null}
       {v.cancelReason ? (
         <p className="text-label text-secondary">Cancelled: {v.cancelReason}</p>
       ) : null}

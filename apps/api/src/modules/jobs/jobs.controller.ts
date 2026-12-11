@@ -4,6 +4,9 @@ import {
   type AssignInput,
   type UpdateTimeEntryInput,
   type CancelVisitInput,
+  type CreateVisitSeriesInput,
+  type EndVisitSeriesInput,
+  type UpdateVisitSeriesInput,
   type ConvertQuoteInput,
   type CreateJobInput,
   type CreateVisitInput,
@@ -91,6 +94,33 @@ export class JobsController {
     @Input('body') body: CancelVisitInput,
   ) {
     return this.jobs.cancelVisit(t, p.visitId, body);
+  }
+
+  @Contract(jobRoutes.createVisitSeries)
+  createVisitSeries(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { jobId: string },
+    @Input('body') body: CreateVisitSeriesInput,
+  ) {
+    return this.jobs.createVisitSeries(t, p.jobId, body);
+  }
+
+  @Contract(jobRoutes.updateVisitSeries)
+  updateVisitSeries(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { seriesId: string },
+    @Input('body') body: UpdateVisitSeriesInput,
+  ) {
+    return this.jobs.updateVisitSeries(t, p.seriesId, body);
+  }
+
+  @Contract(jobRoutes.endVisitSeries)
+  endVisitSeries(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { seriesId: string },
+    @Input('body') body: EndVisitSeriesInput,
+  ) {
+    return this.jobs.endVisitSeries(t, p.seriesId, body);
   }
 
   @Contract(jobRoutes.assign)

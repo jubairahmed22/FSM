@@ -4,6 +4,7 @@ import {
   JOB_ACTIONS,
   JOB_PRIORITIES,
   JOB_STATUSES,
+  RECURRENCE_FREQUENCIES,
   TIME_ENTRY_KINDS,
   VISIT_STATUSES,
 } from '@fsm/domain';
@@ -150,6 +151,72 @@ export const UpdateTimeEntrySchema = z
   })
   .meta({ id: 'UpdateTimeEntry' });
 
+const LocalDate = z.iso.date();
+const LocalTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM');
+
+/** Recurring visits (SCH-008): a local wall-clock time repeated in the series' zone. */
+export const CreateVisitSeriesSchema = z
+  .object({
+    frequency: z.enum(RECURRENCE_FREQUENCIES),
+    interval: z.int().min(1).max(52).default(1),
+    /** ISO weekdays (1 = Monday) for weekly series; empty means the start date's weekday. */
+    weekdays: z.array(z.int().min(1).max(7)).max(7).default([]),
+    startDate: LocalDate,
+    startTime: LocalTime,
+    durationMinutes: z.int().min(5).max(1440),
+    timezone: TimeZone.optional(),
+    end: z.discriminatedUnion('type', [
+      z.object({ type: z.literal('count'), count: z.int().min(1).max(200) }),
+      z.object({ type: z.literal('until'), until: LocalDate }),
+    ]),
+    instructions: z.string().trim().max(5000).default(''),
+    assigneeIds: z.array(z.uuid()).max(20).default([]),
+    override: ConflictOverrideSchema.optional(),
+  })
+  .meta({ id: 'CreateVisitSeries' });
+
+/** Applies to the series' visits still to come that were not edited on their own. */
+export const UpdateVisitSeriesSchema = z
+  .object({
+    startTime: LocalTime.optional(),
+    durationMinutes: z.int().min(5).max(1440).optional(),
+    instructions: z.string().trim().max(5000).optional(),
+    version: z.int().min(1),
+    override: ConflictOverrideSchema.optional(),
+  })
+  .meta({ id: 'UpdateVisitSeries' });
+
+export const EndVisitSeriesSchema = z
+  .object({
+    reason: z.string().trim().min(1, 'Give a reason').max(1000),
+    version: z.int().min(1),
+  })
+  .meta({ id: 'EndVisitSeries' });
+
+export const VisitSeriesSchema = z
+  .object({
+    id: z.uuid(),
+    frequency: z.enum(RECURRENCE_FREQUENCIES),
+    interval: z.int(),
+    weekdays: z.array(z.int()),
+    startDate: LocalDate,
+    startTime: z.string(),
+    durationMinutes: z.int(),
+    timezone: z.string(),
+    end: z.discriminatedUnion('type', [
+      z.object({ type: z.literal('count'), count: z.int() }),
+      z.object({ type: z.literal('until'), until: LocalDate }),
+    ]),
+    instructions: z.string(),
+    /** e.g. "Every 2 weeks on Mon, Thu · 6 visits". */
+    description: z.string(),
+    endedAt: Instant.nullable(),
+    /** Visits still to come that series-wide changes apply to. */
+    upcoming: z.int(),
+    version: z.int(),
+  })
+  .meta({ id: 'VisitSeries' });
+
 export const VisitSchema = z
   .object({
     id: z.uuid(),
@@ -164,6 +231,8 @@ export const VisitSchema = z
     ),
     /** Travel and on-site time recorded against the visit (TEC-004). */
     timeEntries: z.array(TimeEntrySchema),
+    /** The recurring series that generated the visit (SCH-008). */
+    series: z.object({ id: z.uuid(), occurrenceDate: LocalDate, detached: z.boolean() }).nullable(),
     version: z.int(),
   })
   .meta({ id: 'Visit' });
@@ -201,6 +270,7 @@ export const JobSchema = JobSummarySchema.extend({
   totals: QuoteTotalsSchema,
   lines: z.array(DocumentLineSchema),
   visits: z.array(VisitSchema),
+  visitSeries: z.array(VisitSeriesSchema),
   createdBy: Ref.nullable(),
   /** The job's primary Work Project (PRD v1.1 C.1). */
   project: z.object({ id: z.uuid(), mediaCount: z.int() }).nullable(),
@@ -232,6 +302,10 @@ export type ConvertQuoteInput = z.output<typeof ConvertQuoteSchema>;
 export type CreateVisitInput = z.output<typeof CreateVisitSchema>;
 export type UpdateVisitInput = z.output<typeof UpdateVisitSchema>;
 export type CancelVisitInput = z.output<typeof CancelVisitSchema>;
+export type CreateVisitSeriesInput = z.output<typeof CreateVisitSeriesSchema>;
+export type UpdateVisitSeriesInput = z.output<typeof UpdateVisitSeriesSchema>;
+export type EndVisitSeriesInput = z.output<typeof EndVisitSeriesSchema>;
+export type VisitSeries = z.infer<typeof VisitSeriesSchema>;
 export type JobListQuery = z.output<typeof JobListQuerySchema>;
 export type Job = z.infer<typeof JobSchema>;
 export type JobSummary = z.infer<typeof JobSummarySchema>;
@@ -246,6 +320,7 @@ const read = {
 } as const;
 const params = z.object({ jobId: z.uuid() });
 const visitParams = z.object({ visitId: z.uuid() });
+const seriesParams = z.object({ seriesId: z.uuid() });
 
 export const jobRoutes = {
   list: defineRoute({
@@ -349,6 +424,41 @@ export const jobRoutes = {
     tags: ['Jobs'],
     access: { kind: 'organization', permission: 'schedule.manage' },
     request: { params: visitParams, body: CancelVisitSchema },
+    responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  createVisitSeries: defineRoute({
+    operationId: 'createVisitSeries',
+    method: 'post',
+    path: '/jobs/{jobId}/visit-series',
+    summary:
+      'Book recurring visits (SCH-008): generates one visit per occurrence at the local time in the series’ zone; conflicts are a 409 `schedule_conflict` unless overridden',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'schedule.manage' },
+    request: { params, body: CreateVisitSeriesSchema },
+    responses: { 201: JobSchema },
+    errors: [404, 409],
+  }),
+  updateVisitSeries: defineRoute({
+    operationId: 'updateVisitSeries',
+    method: 'patch',
+    path: '/visit-series/{seriesId}',
+    summary:
+      'Change the time, length or instructions of a series’ visits still to come; visits edited on their own keep their changes',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'schedule.manage' },
+    request: { params: seriesParams, body: UpdateVisitSeriesSchema },
+    responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  endVisitSeries: defineRoute({
+    operationId: 'endVisitSeries',
+    method: 'post',
+    path: '/visit-series/{seriesId}/end',
+    summary: 'End a series: its visits still to come are cancelled with the reason; past ones stay',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'schedule.manage' },
+    request: { params: seriesParams, body: EndVisitSeriesSchema },
     responses: { 200: JobSchema },
     errors: [404, 409],
   }),

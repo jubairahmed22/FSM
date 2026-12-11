@@ -5,6 +5,10 @@ import type {
   UpdateTimeEntryInput,
   Assignee,
   CancelVisitInput,
+  CreateVisitSeriesInput,
+  EndVisitSeriesInput,
+  UpdateVisitSeriesInput,
+  VisitSeries,
   ConvertQuoteInput,
   CreateJobInput,
   CreateVisitInput,
@@ -38,6 +42,11 @@ import {
   type RequestStatus,
   type VisitStatus,
   CUSTOMER_VISIT_NOTICES,
+  describeRecurrence,
+  instantToWallTime,
+  occurrenceDates,
+  occurrenceWindow,
+  type RecurrenceRule,
   type VisitNoticeKind,
 } from '@fsm/domain';
 import {
@@ -70,6 +79,7 @@ import {
   timeEntries,
   users,
   visitAssignments,
+  visitSeries,
   activeStaff,
   queueNotification,
   withTenant,
@@ -278,7 +288,40 @@ export class JobsService {
         .filter((a) => a.visitId === v.id)
         .map((a) => ({ userId: a.userId, name: a.name, status: a.status })),
       timeEntries: entries.get(v.id) ?? [],
+      series:
+        v.seriesId && v.occurrenceDate
+          ? { id: v.seriesId, occurrenceDate: v.occurrenceDate, detached: v.detached }
+          : null,
       version: v.version,
+    }));
+    const seriesRows = await tx
+      .select()
+      .from(visitSeries)
+      .where(and(eq(visitSeries.organizationId, org), eq(visitSeries.jobId, id)))
+      .orderBy(asc(visitSeries.createdAt), asc(visitSeries.id));
+    const now = Date.now();
+    const series: VisitSeries[] = seriesRows.map((s) => ({
+      id: s.id,
+      frequency: s.frequency,
+      interval: s.interval,
+      weekdays: s.weekdays,
+      startDate: s.startDate,
+      startTime: s.startTime,
+      durationMinutes: s.durationMinutes,
+      timezone: s.timezone,
+      end: seriesEnd(s),
+      instructions: s.instructions,
+      description: describeRecurrence(ruleOf(s)),
+      endedAt: s.endedAt?.toISOString() ?? null,
+      upcoming: visitRows.filter(
+        (v) =>
+          v.seriesId === s.id &&
+          !v.detached &&
+          v.status === 'scheduled' &&
+          v.startAt !== null &&
+          v.startAt.getTime() > now,
+      ).length,
+      version: s.version,
     }));
     const canSeeProject =
       tenant.permissions.has('project.read') || tenant.permissions.has('project.read_assigned');
@@ -296,6 +339,7 @@ export class JobsService {
       : [];
     return {
       ...detail(row, lines, visits, tenant.permissions.has('service.manage')),
+      visitSeries: series,
       project: project ?? null,
     };
   }
@@ -1069,6 +1113,336 @@ export class JobsService {
     });
   }
 
+  // ---- Recurring visits (SCH-008) ------------------------------------------------------------
+
+  createVisitSeries(
+    tenant: TenantContext,
+    jobId: string,
+    input: CreateVisitSeriesInput,
+  ): Promise<Job> {
+    return this.tx(tenant, async (tx) => {
+      const job = await this.openJob(tx, tenant, jobId);
+      const timezone =
+        input.timezone ?? (await this.orgDefaults(tx, tenant.organizationId)).timezone;
+      const rule: RecurrenceRule = {
+        frequency: input.frequency,
+        interval: input.interval,
+        weekdays: [...new Set(input.weekdays)].sort((a, b) => a - b),
+        startDate: input.startDate,
+        end: input.end,
+      };
+      if (input.startDate < instantToWallTime(Date.now(), timezone).date) {
+        throw invalid('body.startDate', 'start_in_past', 'Start today or later');
+      }
+      const generated = occurrenceDates(rule);
+      if (!generated.ok) {
+        const [path, message] = {
+          invalid_start: ['body.startDate', 'Use a valid date'],
+          invalid_interval: ['body.interval', 'Repeat every 1 to 52'],
+          invalid_weekdays: ['body.weekdays', 'Choose weekdays 1 (Monday) to 7 (Sunday)'],
+          invalid_end: ['body.end', 'Give a valid end'],
+          until_before_start: ['body.end.until', 'End on or after the start date'],
+          too_many_occurrences: ['body.end', 'A series can have at most 200 visits'],
+          no_occurrences: ['body.end', 'No visit falls between the start and the end'],
+        }[generated.problem] as [string, string];
+        throw invalid(path, generated.problem, message);
+      }
+      const assigneeIds = [...new Set(input.assigneeIds)];
+      if (assigneeIds.length > 0 && !tenant.permissions.has('job.assign')) {
+        throw new ApiError(
+          403,
+          'forbidden',
+          'Assigning technicians needs the "Assign" permission.',
+        );
+      }
+      for (const [index, userId] of assigneeIds.entries()) {
+        await this.assertAssignable(tx, tenant, userId, `body.assigneeIds.${index}`);
+      }
+      const [series] = await tx
+        .insert(visitSeries)
+        .values({
+          organizationId: tenant.organizationId,
+          jobId,
+          frequency: rule.frequency,
+          interval: rule.interval,
+          weekdays: [...rule.weekdays],
+          startDate: rule.startDate,
+          startTime: input.startTime,
+          durationMinutes: input.durationMinutes,
+          timezone,
+          endCount: rule.end.type === 'count' ? rule.end.count : null,
+          endUntil: rule.end.type === 'until' ? rule.end.until : null,
+          instructions: input.instructions,
+          createdByUserId: tenant.userId,
+        })
+        .returning();
+      const created = await this.generateOccurrences(tx, tenant, job, series!, generated.dates, {
+        assigneeIds,
+        override: input.override,
+      });
+      await this.audit(
+        tx,
+        tenant,
+        'visit_series.created',
+        { type: 'job', id: jobId, customerId: job.customer.id },
+        {
+          number: job.number,
+          seriesId: series!.id,
+          rule: describeRecurrence(rule),
+          startTime: input.startTime,
+          durationMinutes: input.durationMinutes,
+          timezone,
+          visits: created.length,
+          assigneeIds,
+        },
+      );
+      // One notice for the first visit; a notice per occurrence would flood inboxes.
+      if (created[0] && assigneeIds.length > 0) {
+        await this.notifyVisit(tx, tenant, job, created[0], 'scheduled', assigneeIds);
+      }
+      await this.syncStatus(tx, tenant, job);
+      return this.load(tx, tenant, jobId);
+    });
+  }
+
+  /**
+   * Inserts the visits for these occurrence dates. Idempotent: an occurrence that already has
+   * a visit (unique on series and date) is skipped, so regenerating never duplicates.
+   */
+  private async generateOccurrences(
+    tx: Transaction,
+    tenant: TenantContext,
+    job: Job,
+    series: SeriesRow,
+    dates: string[],
+    options: { assigneeIds: string[]; override: CreateVisitSeriesInput['override'] },
+  ) {
+    const ids: string[] = [];
+    for (const date of dates) {
+      const window = occurrenceWindow(
+        date,
+        series.startTime,
+        series.durationMinutes,
+        series.timezone,
+      )!;
+      const start = new Date(window.start);
+      const end = new Date(window.end);
+      const [visit] = await tx
+        .insert(jobVisits)
+        .values({
+          organizationId: tenant.organizationId,
+          jobId: job.id,
+          status: 'scheduled',
+          startAt: start,
+          endAt: end,
+          timezone: series.timezone,
+          instructions: series.instructions,
+          seriesId: series.id,
+          occurrenceDate: date,
+          createdByUserId: tenant.userId,
+        })
+        .onConflictDoNothing()
+        .returning({ id: jobVisits.id });
+      if (!visit) continue;
+      ids.push(visit.id);
+      await enforceAvailability(tx, tenant, {
+        userIds: options.assigneeIds,
+        start,
+        end,
+        visitId: visit.id,
+        override: options.override,
+        audit: {
+          entityType: 'job',
+          entityId: job.id,
+          metadata: { customerId: job.customer.id, number: job.number, visitId: visit.id },
+        },
+      });
+      if (options.assigneeIds.length > 0) {
+        await tx.insert(visitAssignments).values(
+          options.assigneeIds.map((userId) => ({
+            organizationId: tenant.organizationId,
+            visitId: visit.id,
+            userId,
+            assignedByUserId: tenant.userId,
+          })),
+        );
+      }
+    }
+    return ids;
+  }
+
+  private async seriesOf(tx: Transaction, tenant: TenantContext, seriesId: string) {
+    const where = and(
+      eq(visitSeries.organizationId, tenant.organizationId),
+      eq(visitSeries.id, seriesId),
+    );
+    const [found] = await tx.select({ jobId: visitSeries.jobId }).from(visitSeries).where(where);
+    if (!found) {
+      throw new ApiError(404, 'visit_series_not_found', 'Recurring visit series not found.');
+    }
+    const job = await this.openJob(tx, tenant, found.jobId);
+    const [series] = await tx.select().from(visitSeries).where(where).for('update');
+    return { series: series!, job };
+  }
+
+  /** The series' visits still to come that series-wide changes apply to. */
+  private async upcomingSeriesVisits(
+    tx: Transaction,
+    tenant: TenantContext,
+    seriesId: string,
+    options: { includeDetached: boolean },
+  ) {
+    return tx
+      .select()
+      .from(jobVisits)
+      .where(
+        and(
+          eq(jobVisits.organizationId, tenant.organizationId),
+          eq(jobVisits.seriesId, seriesId),
+          options.includeDetached
+            ? inArray(jobVisits.status, ['unscheduled', 'scheduled'])
+            : and(eq(jobVisits.status, 'scheduled'), eq(jobVisits.detached, false)),
+          or(sql`${jobVisits.startAt} is null`, sql`${jobVisits.startAt} > now()`),
+        ),
+      )
+      .orderBy(asc(jobVisits.startAt))
+      .for('update');
+  }
+
+  updateVisitSeries(
+    tenant: TenantContext,
+    seriesId: string,
+    input: UpdateVisitSeriesInput,
+  ): Promise<Job> {
+    return this.tx(tenant, async (tx) => {
+      const { series, job } = await this.seriesOf(tx, tenant, seriesId);
+      if (series.version !== input.version) throw conflict('series');
+      if (series.endedAt) {
+        throw new ApiError(409, 'series_ended', 'This series has ended; start a new one.');
+      }
+      const startTime = input.startTime ?? series.startTime;
+      const durationMinutes = input.durationMinutes ?? series.durationMinutes;
+      const instructions = input.instructions ?? series.instructions;
+      const changed = [
+        startTime !== series.startTime && 'startTime',
+        durationMinutes !== series.durationMinutes && 'durationMinutes',
+        instructions !== series.instructions && 'instructions',
+      ].filter((c): c is string => c !== false);
+      await tx
+        .update(visitSeries)
+        .set({ startTime, durationMinutes, instructions, version: sql`${visitSeries.version} + 1` })
+        .where(
+          and(eq(visitSeries.organizationId, tenant.organizationId), eq(visitSeries.id, seriesId)),
+        );
+      const targets = await this.upcomingSeriesVisits(tx, tenant, seriesId, {
+        includeDetached: false,
+      });
+      let firstMoved: { id: string; assignees: string[] } | null = null;
+      for (const visit of targets) {
+        const window = occurrenceWindow(
+          visit.occurrenceDate!,
+          startTime,
+          durationMinutes,
+          series.timezone,
+        )!;
+        const start = new Date(window.start);
+        const end = new Date(window.end);
+        const moved =
+          start.getTime() !== visit.startAt?.getTime() || end.getTime() !== visit.endAt?.getTime();
+        if (moved) {
+          const assignees = await this.activeAssignees(tx, tenant, visit.id);
+          await enforceAvailability(tx, tenant, {
+            userIds: assignees,
+            start,
+            end,
+            visitId: visit.id,
+            override: input.override,
+            audit: {
+              entityType: 'job',
+              entityId: job.id,
+              metadata: { customerId: job.customer.id, number: job.number, visitId: visit.id },
+            },
+          });
+          firstMoved ??= { id: visit.id, assignees };
+        }
+        if (!moved && visit.instructions === instructions) continue;
+        await tx
+          .update(jobVisits)
+          .set({ startAt: start, endAt: end, instructions, version: sql`${jobVisits.version} + 1` })
+          .where(
+            and(eq(jobVisits.organizationId, tenant.organizationId), eq(jobVisits.id, visit.id)),
+          );
+      }
+      await this.audit(
+        tx,
+        tenant,
+        'visit_series.updated',
+        { type: 'job', id: job.id, customerId: job.customer.id },
+        { number: job.number, seriesId, changed, visits: targets.length },
+      );
+      if (firstMoved) {
+        await this.notifyVisit(tx, tenant, job, firstMoved.id, 'rescheduled', firstMoved.assignees);
+      }
+      return this.load(tx, tenant, job.id);
+    });
+  }
+
+  endVisitSeries(
+    tenant: TenantContext,
+    seriesId: string,
+    input: EndVisitSeriesInput,
+  ): Promise<Job> {
+    return this.tx(tenant, async (tx) => {
+      const { series, job } = await this.seriesOf(tx, tenant, seriesId);
+      if (series.version !== input.version) throw conflict('series');
+      if (series.endedAt) {
+        throw new ApiError(409, 'series_ended', 'This series has already ended.');
+      }
+      await tx
+        .update(visitSeries)
+        .set({ endedAt: sql`now()`, version: sql`${visitSeries.version} + 1` })
+        .where(
+          and(eq(visitSeries.organizationId, tenant.organizationId), eq(visitSeries.id, seriesId)),
+        );
+      const targets = await this.upcomingSeriesVisits(tx, tenant, seriesId, {
+        includeDetached: true,
+      });
+      if (targets.length > 0) {
+        await tx
+          .update(jobVisits)
+          .set({
+            status: 'cancelled',
+            cancelReason: input.reason,
+            statusChangedAt: sql`now()`,
+            version: sql`${jobVisits.version} + 1`,
+          })
+          .where(
+            and(
+              eq(jobVisits.organizationId, tenant.organizationId),
+              inArray(
+                jobVisits.id,
+                targets.map((v) => v.id),
+              ),
+            ),
+          );
+      }
+      await this.audit(
+        tx,
+        tenant,
+        'visit_series.ended',
+        { type: 'job', id: job.id, customerId: job.customer.id },
+        { number: job.number, seriesId, reason: input.reason, cancelled: targets.length },
+      );
+      const next = targets.find((v) => v.startAt);
+      if (next) {
+        const assignees = await this.activeAssignees(tx, tenant, next.id);
+        await this.notifyVisit(tx, tenant, job, next.id, 'cancelled', assignees);
+      }
+      await this.syncStatus(tx, tenant, job);
+      return this.load(tx, tenant, job.id);
+    });
+  }
+
   updateVisit(tenant: TenantContext, visitId: string, input: UpdateVisitInput): Promise<Job> {
     return this.tx(tenant, async (tx) => {
       const { visit, job } = await this.visitOf(tx, tenant, visitId);
@@ -1127,6 +1501,8 @@ export class JobsService {
       }
       if (input.timezone !== undefined) changes.timezone = input.timezone;
       if (input.instructions !== undefined) changes.instructions = input.instructions;
+      // A series visit edited on its own keeps its changes when the series changes (SCH-008).
+      if (visit.seriesId && Object.keys(changes).length > 0) changes.detached = true;
       await tx
         .update(jobVisits)
         .set({ ...changes, version: sql`${jobVisits.version} + 1` })
@@ -1428,7 +1804,7 @@ function detail(
   lines: (typeof jobLineItems.$inferSelect)[],
   visits: Visit[],
   showCost: boolean,
-): Omit<Job, 'project'> {
+): Omit<Job, 'project' | 'visitSeries'> {
   const j = row.job;
   const digits = currencyMinorDigits(j.currency);
   return {
@@ -1473,5 +1849,23 @@ function detail(
         : null,
     version: j.version,
     updatedAt: j.updatedAt.toISOString(),
+  };
+}
+
+type SeriesRow = typeof visitSeries.$inferSelect;
+
+function seriesEnd(s: SeriesRow): VisitSeries['end'] {
+  return s.endCount !== null
+    ? { type: 'count', count: s.endCount }
+    : { type: 'until', until: s.endUntil! };
+}
+
+function ruleOf(s: SeriesRow): RecurrenceRule {
+  return {
+    frequency: s.frequency,
+    interval: s.interval,
+    weekdays: s.weekdays,
+    startDate: s.startDate,
+    end: seriesEnd(s),
   };
 }

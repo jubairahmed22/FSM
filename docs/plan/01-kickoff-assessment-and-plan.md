@@ -656,7 +656,9 @@ The rules that prevent double billing:
 
 On the job page, "Create invoice" offers the whole job, part of the job (by percentage or amount), or a single visit. Progress invoices are marked "Progress" in the job's invoice list.
 
-Automated tests after FIN-008: 1013 unit/integration (domain 118, contracts 9, database 38, worker 26, API 822) and 61 Playwright E2E.
+**SCH-008 recurring visits (migration 0038).** "Repeat visits" on a job books a series: daily, weekly (on chosen weekdays, or the first date's weekday) or monthly (on the first date's day of the month; months without that day, such as the 31st in April, are skipped rather than moved), every n days, weeks or months, ending after a number of visits or on a date, with at most 200 visits per series. The rule repeats a local start time in the series' IANA zone, so a 09:00 visit stays at 09:00 after a daylight-saving change; the length is elapsed time, and a start time skipped by a spring-forward jump moves to just after the gap. Each occurrence is a normal visit that also stores the series and its local date, with a unique index on the pair, so generating again can never create a duplicate. Technicians picked for the series are assigned to every visit and checked for conflicts on each one; the first visit sends the "scheduled" notice rather than one notice per occurrence. A visit changed on its own (rescheduled, unscheduled, new instructions) is marked as changed on its own, and series-wide changes leave it alone. "Change series" moves the upcoming attached visits to a new start time or length and updates their instructions, with the same conflict checks and one "rescheduled" notice. Changing the pattern itself means ending the series and starting a new one. "End series" cancels the series' upcoming open visits with the reason given, and past visits stay. All three actions are audited (`visit_series.created`, `.updated`, `.ended`).
+
+Automated tests after SCH-008: 1034 unit/integration (domain 126, contracts 9, database 38, worker 26, API 835) and 62 Playwright E2E.
 
 ## 8. Test strategy
 
