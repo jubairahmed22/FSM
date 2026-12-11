@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { CatalogItem, Customer, DepositRule, Quote } from '@fsm/contracts';
+import type { CatalogItem, Customer, DepositRule, Quote, ResolvedPrices } from '@fsm/contracts';
 import { CustomerPicker, type PickedCustomer } from '@/components/customer-picker';
 import { useFeedback } from '@/components/feedback';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
@@ -51,6 +51,16 @@ export function QuoteEditor({
   );
   const [loaded, setLoaded] = useState<{ customerId: string; locations: Customer['locations'] }>();
   const locations = loaded && loaded.customerId === customer?.id ? loaded.locations : [];
+  // CAT-005: catalog prices for this customer today, from the applicable price books.
+  const [priced, setPriced] = useState<ResolvedPrices>();
+  const prices = priced && priced.customerId === customer?.id ? priced.prices : [];
+  const pricedCatalog = catalog.map((item) => {
+    const p = prices.find((x) => x.catalogItemId === item.id);
+    return p ? { ...item, unitPrice: p.unitPrice } : item;
+  });
+  const bookNames = [
+    ...new Set(prices.flatMap((p) => (p.priceBook ? [p.priceBook.name] : []))),
+  ].sort();
   const [lines, setLines] = useState<DraftLine[]>(() => toDraftLines(quote?.lines));
   const [taxRate, setTaxRate] = useState(quote?.taxRate ?? defaultTaxRate);
   const [depositType, setDepositType] = useState<DepositRule['type']>(
@@ -75,10 +85,18 @@ export function QuoteEditor({
         });
       }
     });
+    if (catalog.length > 0) {
+      void getJson<ResolvedPrices>(
+        `/api/v1/catalog/prices?customerId=${customer.id}`,
+        organizationId,
+      ).then((r) => {
+        if (!cancelled && r.ok) setPriced(r.data);
+      });
+    }
     return () => {
       cancelled = true;
     };
-  }, [customer, organizationId, quote?.serviceLocation.id]);
+  }, [customer, organizationId, quote?.serviceLocation.id, catalog.length]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -229,11 +247,17 @@ export function QuoteEditor({
         <h2 id="lines-heading" className="text-title-sm font-semibold">
           Line items
         </h2>
+        {bookNames.length > 0 ? (
+          <p data-testid="price-books-note" className="text-label text-secondary">
+            Catalog prices for this customer come from{' '}
+            {bookNames.length === 1 ? 'the price book' : 'the price books'} {bookNames.join(', ')}.
+          </p>
+        ) : null}
         <LineItemsEditor
           allowOptional
           lines={lines}
           setLines={setLines}
-          catalog={catalog}
+          catalog={pricedCatalog}
           currency={currency}
           locale={locale}
           taxRate={taxRate}

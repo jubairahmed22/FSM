@@ -55,12 +55,17 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
         title="Services"
         description="Reusable services, materials, fees and discounts for quotes and jobs."
         actions={
-          canManage ? (
-            <Link href="/app/services/new" className={primaryButton}>
-              <Plus aria-hidden="true" className="size-4" />
-              New item
+          <div className="flex flex-wrap gap-2">
+            <Link href="/app/services/price-books" className={secondaryButton}>
+              Price books
             </Link>
-          ) : null
+            {canManage ? (
+              <Link href="/app/services/new" className={primaryButton}>
+                <Plus aria-hidden="true" className="size-4" />
+                New item
+              </Link>
+            ) : null}
+          </div>
         }
       />
       <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">

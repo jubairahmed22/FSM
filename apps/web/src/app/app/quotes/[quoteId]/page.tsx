@@ -151,6 +151,7 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
                           {l.optional ? 'Optional · ' : ''}
                           {ITEM_TYPE_LABELS[l.itemType]}
                           {l.taxTreatment === 'exempt' ? ' · tax exempt' : ''}
+                          {l.priceBook ? ` · price book: ${l.priceBook.name}` : ''}
                         </span>
                         {l.description ? (
                           <span className="block whitespace-pre-line text-label text-secondary">

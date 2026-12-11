@@ -168,6 +168,11 @@ export const DocumentLineSchema = z
 export const QuoteLineSchema = DocumentLineSchema.extend({
   /** Left out of the totals unless the customer chooses it (QUO-006). */
   optional: z.boolean(),
+  /**
+   * CAT-005: the price book the unit price matched when the line was saved; null for the
+   * catalog price or a price entered by hand. Internal; not on customer documents.
+   */
+  priceBook: z.object({ id: z.uuid(), name: z.string() }).nullable(),
 }).meta({ id: 'QuoteLine' });
 
 export const QuoteSummarySchema = z

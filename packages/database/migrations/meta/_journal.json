@@ -281,6 +281,13 @@
       "when": 1797025366581,
       "tag": "0039_job_required_skills",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797026570316,
+      "tag": "0040_price_books",
+      "breakpoints": true
     }
   ]
 }

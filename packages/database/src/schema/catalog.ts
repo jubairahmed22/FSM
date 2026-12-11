@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -12,7 +13,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { id, organizationId, timestamps } from './columns.js';
-import { organizations } from './tenancy.js';
+import { branches, organizations } from './tenancy.js';
 
 /** Groups services for quoting and requests (CAT-001). */
 export const serviceCategories = pgTable(
@@ -91,5 +92,74 @@ export const catalogItems = pgTable(
       'catalog_items_duration_check',
       sql`${t.defaultDurationMinutes} is null or ${t.defaultDurationMinutes} between 1 and 10080`,
     ),
+  ],
+);
+
+/**
+ * Price books (CAT-005): alternative prices for catalog items, limited to a branch, a customer
+ * segment (a customer tag) and/or an effective date range. Selection rules live in
+ * @fsm/domain (`rankPriceBooks`); documents copy the price and the book's name per line.
+ */
+export const priceBooks = pgTable(
+  'price_books',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    name: text().notNull(),
+    branchId: uuid(),
+    customerTag: text(),
+    effectiveFrom: date({ mode: 'string' }),
+    effectiveTo: date({ mode: 'string' }),
+    status: text({ enum: ['active', 'archived'] })
+      .notNull()
+      .default('active'),
+    archivedAt: timestamp({ withTimezone: true }),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('price_books_org_id_unique').on(t.organizationId, t.id),
+    unique('price_books_org_name_unique').on(t.organizationId, t.name),
+    foreignKey({
+      name: 'price_books_branch_fk',
+      columns: [t.organizationId, t.branchId],
+      foreignColumns: [branches.organizationId, branches.id],
+    }),
+    check('price_books_status_check', sql`${t.status} in ('active', 'archived')`),
+    check('price_books_name_check', sql`length(${t.name}) between 1 and 120`),
+    check(
+      'price_books_tag_check',
+      sql`${t.customerTag} is null or length(${t.customerTag}) between 1 and 50`,
+    ),
+    check(
+      'price_books_dates_check',
+      sql`${t.effectiveFrom} is null or ${t.effectiveTo} is null or ${t.effectiveFrom} <= ${t.effectiveTo}`,
+    ),
+  ],
+);
+
+export const priceBookEntries = pgTable(
+  'price_book_entries',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    priceBookId: uuid().notNull(),
+    catalogItemId: uuid().notNull(),
+    unitPrice: numeric({ precision: 18, scale: 6 }).notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('price_book_entries_item_unique').on(t.organizationId, t.priceBookId, t.catalogItemId),
+    foreignKey({
+      name: 'price_book_entries_book_fk',
+      columns: [t.organizationId, t.priceBookId],
+      foreignColumns: [priceBooks.organizationId, priceBooks.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'price_book_entries_item_fk',
+      columns: [t.organizationId, t.catalogItemId],
+      foreignColumns: [catalogItems.organizationId, catalogItems.id],
+    }),
+    check('price_book_entries_price_check', sql`${t.unitPrice} >= 0`),
   ],
 );

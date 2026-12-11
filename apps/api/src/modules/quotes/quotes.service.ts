@@ -63,6 +63,7 @@ import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
+import { resolveCustomerPrices } from '../catalog/price-books.service.js';
 import { likeEscape } from '../customers/customer-rules.js';
 
 /** The organization's calendar date. */
@@ -386,10 +387,24 @@ export class QuotesService {
     tx: Transaction,
     tenant: TenantContext,
     quoteId: string,
+    customerId: string,
     lines: readonly QuoteLineInput[],
     totals: DocumentTotals,
   ) {
     const costs = await catalogCosts(tx, tenant, lines);
+    // CAT-005: a catalog line whose price matches the customer's price book today records the
+    // book; any other price is the catalog's own or entered by hand.
+    const itemIds = [...new Set(lines.map((l) => l.catalogItemId).filter((v) => v !== null))];
+    const resolved =
+      itemIds.length === 0
+        ? null
+        : await resolveCustomerPrices(tx, tenant.organizationId, customerId, { itemIds });
+    const bookOf = (line: QuoteLineInput) => {
+      const match = resolved?.prices.find((p) => p.catalogItemId === line.catalogItemId);
+      return match?.priceBook && normalizeDecimal(line.unitPrice) === match.unitPrice
+        ? match.priceBook
+        : null;
+    };
     await tx
       .delete(quoteLineItems)
       .where(
@@ -406,6 +421,8 @@ export class QuotesService {
         quoteId,
         position,
         unitCost: line.catalogItemId ? (costs.get(line.catalogItemId) ?? null) : null,
+        priceBookId: bookOf(line)?.id ?? null,
+        priceBookName: bookOf(line)?.name ?? null,
         lineTotalMinor: totals.lines[position]!,
       })),
     );
@@ -515,7 +532,7 @@ export class QuotesService {
         })
         .returning({ id: quotes.id });
       const quoteId = row!.id;
-      await this.replaceLines(tx, tenant, quoteId, lines, totals);
+      await this.replaceLines(tx, tenant, quoteId, input.customerId, lines, totals);
       await this.audit(
         tx,
         tenant,
@@ -608,7 +625,7 @@ export class QuotesService {
         )
         .returning({ id: quotes.id });
       if (!row) throw conflict();
-      if (lines) await this.replaceLines(tx, tenant, id, lines, totals);
+      if (lines) await this.replaceLines(tx, tenant, id, before.customer.id, lines, totals);
       await this.audit(
         tx,
         tenant,
@@ -913,6 +930,8 @@ function detail(
       ...(showCost ? { unitCost: l.unitCost === null ? null : normalizeDecimal(l.unitCost) } : {}),
       taxTreatment: l.taxTreatment,
       optional: l.optional,
+      priceBook:
+        l.priceBookId && l.priceBookName ? { id: l.priceBookId, name: l.priceBookName } : null,
       lineTotal: fromMinor(l.lineTotalMinor, digits),
     })),
     deposit: depositRuleOf(q),

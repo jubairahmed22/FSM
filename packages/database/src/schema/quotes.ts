@@ -161,6 +161,13 @@ export const quoteLineItems = pgTable(
     unitPrice: numeric({ precision: 18, scale: 6 }).notNull(),
     /** Internal only (CAT-003). */
     unitCost: numeric({ precision: 18, scale: 6 }),
+    /**
+     * CAT-005: the price book the unit price came from when the line was saved; the name is a
+     * snapshot, so renaming or archiving the book never changes history. Null: catalog or
+     * hand-entered price.
+     */
+    priceBookId: uuid(),
+    priceBookName: text(),
     taxTreatment: text({ enum: TAX_TREATMENTS }).notNull(),
     /** An add-on the customer may choose at approval; left out of the totals (QUO-006). */
     optional: boolean().notNull().default(false),
