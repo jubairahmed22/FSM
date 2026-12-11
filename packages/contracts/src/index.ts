@@ -14,6 +14,7 @@ export * from './requests.js';
 export * from './request-forms.js';
 export * from './quotes.js';
 export * from './jobs.js';
+export * from './change-orders.js';
 export * from './projects.js';
 export * from './scheduling.js';
 export * from './field.js';

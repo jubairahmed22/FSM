@@ -6,6 +6,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   text,
@@ -300,3 +301,76 @@ export const visitAssignments = pgTable(
     ),
   ],
 );
+
+export const CHANGE_ORDER_STATUSES = ['pending', 'approved', 'declined', 'cancelled'] as const;
+export const CHANGE_ORDER_APPROVALS = ['customer', 'emergency_override'] as const;
+
+/**
+ * JOB-007: additional work on a job, described separately and approved before it changes the
+ * billable scope. Approval appends its lines to the job; the record keeps what was approved.
+ */
+export const jobChangeOrders = pgTable(
+  'job_change_orders',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    jobId: uuid().notNull(),
+    /** 1, 2, 3… within the job. */
+    number: integer().notNull(),
+    title: text().notNull(),
+    description: text().notNull().default(''),
+    /** The priced lines as proposed; frozen. Each with its signed total in minor units. */
+    lines: jsonb().$type<ChangeOrderLineSnapshot[]>().notNull(),
+    subtotalMinor: bigint({ mode: 'bigint' }).notNull(),
+    discountMinor: bigint({ mode: 'bigint' }).notNull(),
+    taxMinor: bigint({ mode: 'bigint' }).notNull(),
+    totalMinor: bigint({ mode: 'bigint' }).notNull(),
+    status: text({ enum: CHANGE_ORDER_STATUSES }).notNull().default('pending'),
+    approval: text({ enum: CHANGE_ORDER_APPROVALS }),
+    /** Customer approval: who approved and how (e.g. "On site, signed the work sheet"). */
+    approverName: text(),
+    /** Emergency override reason, decline reason or approval note. */
+    decisionNote: text().notNull().default(''),
+    decidedAt: timestamp({ withTimezone: true }),
+    decidedByUserId: uuid().references(() => users.id),
+    createdByUserId: uuid().references(() => users.id),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('job_change_orders_number_unique').on(t.organizationId, t.jobId, t.number),
+    foreignKey({
+      name: 'job_change_orders_job_fk',
+      columns: [t.organizationId, t.jobId],
+      foreignColumns: [jobs.organizationId, jobs.id],
+    }),
+    check(
+      'job_change_orders_status_check',
+      sql`${t.status} in ('pending', 'approved', 'declined', 'cancelled')`,
+    ),
+    check(
+      'job_change_orders_approval_check',
+      sql`(${t.status} = 'approved') = (${t.approval} is not null)
+        and (${t.approval} is distinct from 'customer' or length(coalesce(${t.approverName}, '')) > 0)
+        and (${t.approval} is distinct from 'emergency_override' or length(${t.decisionNote}) > 0)`,
+    ),
+    check(
+      'job_change_orders_decided_check',
+      sql`(${t.status} = 'pending') = (${t.decidedAt} is null)`,
+    ),
+    check('job_change_orders_title_check', sql`length(${t.title}) between 1 and 200`),
+  ],
+);
+
+export interface ChangeOrderLineSnapshot {
+  catalogItemId: string | null;
+  itemType: (typeof CATALOG_ITEM_TYPES)[number];
+  name: string;
+  description: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  unitCost: string | null;
+  taxTreatment: (typeof TAX_TREATMENTS)[number];
+  lineTotalMinor: string;
+}

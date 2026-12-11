@@ -635,6 +635,10 @@ Automated tests after QUO-007: 957 unit/integration (domain 109, contracts 9, da
 
 Automated tests after JOB-008: 980 unit/integration (domain 110, contracts 9, database 38, worker 26, API 797) and 58 Playwright E2E.
 
+**JOB-007 change orders (migration 0035).** Extra work found on a job is written up as a change order: a title, an optional reason and priced lines, with tax and totals worked out by the same rules as quotes and jobs. Change orders are numbered per job (CO-1, CO-2…). While a change order waits for approval, the job's lines and totals do not change. Approval is recorded by staff in one of two ways: customer approval, with the name of the person who approved and how (for example "Pat Lee, by phone"); or an emergency override when the work could not wait, which requires a reason. On approval, the lines are added after the job's own lines and the job's totals are recomputed, so they are billed with the job. A change order can also be marked declined or cancelled; neither touches the job. Once decided, a change order cannot be changed: a database trigger refuses any update, and the application role cannot delete one. New change orders and approvals need an open job (not completed or cancelled); a pending change order on a closed job can still be cancelled. Everything needs `job.update` (viewing needs `job.read`), and each step is audited, with overrides audited under their own action. Customers cannot yet approve a change order themselves through a link. Staff with `job.update` can still edit job lines directly; change orders are the recorded route for extra work.
+
+Automated tests after JOB-007: 993 unit/integration (domain 110, contracts 9, database 38, worker 26, API 810) and 59 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

@@ -5,6 +5,7 @@ import { Camera, Pencil } from 'lucide-react';
 import type {
   Asset,
   Assignee,
+  ChangeOrder,
   ChecklistRun,
   ChecklistTemplateSummary,
   CompletionStatus,
@@ -23,6 +24,8 @@ import { CreateInvoiceAction } from './create-invoice-action';
 import { RequirementsPanel } from './requirements-panel';
 import { VisitsPanel } from './visits-panel';
 import { EquipmentPanel } from './equipment-panel';
+import { ChangeOrdersPanel } from './change-orders-panel';
+import { quoteEditorOptions } from '../../quotes/data';
 import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Job' };
@@ -66,6 +69,14 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
         return { linked: linked.body?.data ?? [], available: available.body?.data ?? null };
       })()
     : null;
+  // JOB-007: extra work priced on its own and added once approved.
+  const [changeOrders, coOptions] = await Promise.all([
+    apiGet<{ data: ChangeOrder[] }>(`/jobs/${j.id}/change-orders`, organization.id),
+    canUpdate && open
+      ? quoteEditorOptions(organization.id, permissions)
+      : Promise.resolve({ catalog: [] }),
+  ]);
+  const changeOrderList = changeOrders.body?.data ?? [];
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, j.currency, organization.locale, { unitPrice });
   const fmt = (iso: string) => formatterFor(organization).dateTime(iso);
@@ -303,6 +314,20 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
               </dd>
             </dl>
           </section>
+          <ChangeOrdersPanel
+            organizationId={organization.id}
+            locale={organization.locale}
+            jobId={j.id}
+            currency={j.currency}
+            taxRate={j.taxRate}
+            catalog={coOptions.catalog}
+            changeOrders={changeOrderList}
+            decidedText={Object.fromEntries(
+              changeOrderList.flatMap((c) => (c.decidedAt ? [[c.id, fmt(c.decidedAt)]] : [])),
+            )}
+            canCreate={canUpdate && open}
+            canDecide={canUpdate}
+          />
           {j.terms ? (
             <section
               aria-labelledby="terms-heading"
