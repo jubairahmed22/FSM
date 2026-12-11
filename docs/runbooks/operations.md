@@ -4,8 +4,8 @@ This runbook covers what to watch in a running deployment and how to answer the 
 questions that come up most. Setting up a development machine is in
 [local-setup.md](local-setup.md). Backups and restores are in
 [backup-restore.md](backup-restore.md). Setting up a new organization and importing its
-customers is in [onboarding-import.md](onboarding-import.md). Incident response belongs to the
-GA gate and is not covered yet.
+customers is in [onboarding-import.md](onboarding-import.md). Outages and data exposure are in
+[incident-response.md](incident-response.md).
 
 ## Services
 
@@ -93,5 +93,5 @@ project and can restore it; the history records both steps.
 
 - A production-sized restore drill with the managed database and object storage
   ([backup-restore.md](backup-restore.md) has the procedure and the local drill).
-- Incident response roles, severity levels and customer communication.
+- On-call rota, paging and a status page (see [incident-response.md](incident-response.md#not-decided-yet)).
 - Payment provider approval (decision D-4) and its webhook monitoring.

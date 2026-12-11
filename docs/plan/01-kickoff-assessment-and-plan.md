@@ -603,6 +603,8 @@ Automated tests after GA preparation part 1: 906 unit/integration (domain 98, co
 
 Automated tests after GA preparation part 2: 920 unit/integration (domain 103, API 745) and 53 Playwright E2E.
 
+**Incident response (part 3).** [`docs/runbooks/incident-response.md`](../runbooks/incident-response.md) defines severity levels and update intervals, the roles, the first 15 minutes, and playbooks for outages, stuck background work, data exposure and data loss. Each step uses a control the product already has: turning off share links, member deactivation that takes effect on the next request, session removal, application rollback against the forward-only schema, and restore into a new database. It also covers customer communication and the post-incident review. It needs an on-call rota, a status page and a legal owner for breach notification, which wait on hosting (D-B) and the legal documents.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |
