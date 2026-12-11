@@ -239,6 +239,13 @@
       "when": 1796990718162,
       "tag": "0033_deposit_policy_check",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797018622719,
+      "tag": "0034_assets",
+      "breakpoints": true
     }
   ]
 }

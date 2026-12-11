@@ -14,3 +14,4 @@ export * from './checklists.js';
 export * from './invoices.js';
 export * from './reports.js';
 export * from './notifications.js';
+export * from './assets.js';

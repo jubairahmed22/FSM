@@ -7,6 +7,7 @@ import { EmptyState, PageHeader } from '@fsm/design-system';
 import { DeliveryStatus } from '@/components/delivery-status';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { LinkedJobs } from '../../jobs/linked-jobs';
+import { AssetList } from '../../assets/asset-list';
 import { LinkedInvoices } from '../../invoices/linked-invoices';
 import { LinkedQuotes } from '../../quotes/linked-quotes';
 import { RequestStatusBadge } from '../../requests/status';
@@ -39,6 +40,7 @@ const TABS = [
   { key: 'requests', label: 'Requests' },
   { key: 'quotes', label: 'Quotes' },
   { key: 'jobs', label: 'Jobs' },
+  { key: 'equipment', label: 'Equipment' },
   { key: 'invoices', label: 'Invoices and payments' },
 ] as const;
 
@@ -428,6 +430,25 @@ export default async function CustomerPage({
         ) : (
           <p className="text-secondary">You do not have access to quotes.</p>
         )
+      ) : tab.key === 'equipment' ? (
+        <div className="grid gap-3">
+          {can('customer.update') && customer.status === 'active' ? (
+            <div>
+              <Link
+                href={`/app/assets/new?customerId=${customer.id}`}
+                className="inline-flex items-center gap-1 text-brand underline"
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                Add equipment
+              </Link>
+            </div>
+          ) : null}
+          <AssetList
+            organizationId={organization.id}
+            query={{ customerId: customer.id, status: 'all' }}
+            emptyText="Boilers, units and other equipment you service for this customer appear here, with their warranty and history."
+          />
+        </div>
       ) : tab.key === 'invoices' ? (
         can('invoice.read') ? (
           <div className="grid gap-3">

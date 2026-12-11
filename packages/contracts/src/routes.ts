@@ -1,3 +1,4 @@
+import { assetRoutes } from './assets.js';
 import { auditRoutes } from './audit.js';
 import { catalogRoutes } from './catalog.js';
 import { requestRoutes } from './requests.js';
@@ -33,6 +34,7 @@ export const ROUTES: readonly RouteContract[] = [
   ...Object.values(settingsRoutes),
   ...Object.values(auditRoutes),
   ...Object.values(customerRoutes),
+  ...Object.values(assetRoutes),
   ...Object.values(catalogRoutes),
   ...Object.values(requestRoutes),
   ...Object.values(requestFormRoutes),

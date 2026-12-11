@@ -10,6 +10,7 @@ import { HealthController } from './modules/health/health.controller.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { CustomersModule } from './modules/customers/customers.module.js';
+import { AssetsModule } from './modules/assets/assets.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
 import { RequestsModule } from './modules/requests/requests.module.js';
 import { QuotesModule } from './modules/quotes/quotes.module.js';
@@ -47,6 +48,7 @@ export class AppModule {
         AuditModule,
         CustomersModule,
         CatalogModule,
+        AssetsModule,
         RequestsModule,
         RequestFormsModule,
         QuotesModule,

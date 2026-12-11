@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Camera, Pencil } from 'lucide-react';
 import type {
+  Asset,
   Assignee,
   ChecklistRun,
   ChecklistTemplateSummary,
@@ -21,6 +22,7 @@ import { LinkedInvoices } from '../../invoices/linked-invoices';
 import { CreateInvoiceAction } from './create-invoice-action';
 import { RequirementsPanel } from './requirements-panel';
 import { VisitsPanel } from './visits-panel';
+import { EquipmentPanel } from './equipment-panel';
 import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Job' };
@@ -49,6 +51,21 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   ]);
   if (!j) notFound();
   const open = isJobEditable(j.status);
+  // JOB-008: equipment needs customer access; the picker needs the location's active items.
+  const equipment = permissions.includes('customer.read')
+    ? await (async () => {
+        const [linked, available] = await Promise.all([
+          apiGet<{ data: Asset[] }>(`/assets?jobId=${j.id}&status=all`, organization.id),
+          canUpdate && open
+            ? apiGet<{ data: Asset[] }>(
+                `/assets?serviceLocationId=${j.serviceLocation.id}`,
+                organization.id,
+              )
+            : Promise.resolve({ body: null }),
+        ]);
+        return { linked: linked.body?.data ?? [], available: available.body?.data ?? null };
+      })()
+    : null;
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, j.currency, organization.locale, { unitPrice });
   const fmt = (iso: string) => formatterFor(organization).dateTime(iso);
@@ -155,6 +172,16 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
                 emptyText="Bill the whole job or one visit with Create invoice."
               />
             </section>
+          ) : null}
+          {equipment ? (
+            <EquipmentPanel
+              organizationId={organization.id}
+              jobId={j.id}
+              customerId={j.customer.id}
+              linked={equipment.linked}
+              available={equipment.available}
+              canEdit={canUpdate && open}
+            />
           ) : null}
           {j.description ? (
             <section

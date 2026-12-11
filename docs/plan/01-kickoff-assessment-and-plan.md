@@ -631,6 +631,10 @@ Automated tests after CUS-004: 941 unit/integration (domain 106, contracts 9, da
 
 Automated tests after QUO-007: 957 unit/integration (domain 109, contracts 9, database 38, worker 26, API 775) and 57 Playwright E2E.
 
+**JOB-008 equipment (migration 0034).** Equipment (a boiler, an AC unit, a pump) is recorded against a service location. Its customer and address come from that location, so nothing about the customer is copied. Each item has a name, an optional type, manufacturer, model, serial number, install date, warranty end date and notes. The warranty shows as under warranty, ending soon (30 days or fewer, on the organization's calendar) or ended. A job can list the equipment it works on, but only items at the job's own location; staff choose them on the job page. The equipment's history lists, newest first, the jobs that worked on it (dated by their first visit) and service the team recorded (maintenance, repair, inspection or note, optionally on one of those jobs). Recorded service cannot be changed: the application role has no UPDATE or DELETE on that table. A job stays linked to an item once service has been recorded on it for that job. Archiving hides equipment that was removed or replaced; it keeps its history and can be restored, but cannot be added to jobs or given new service while archived. Viewing needs `customer.read`; adding, editing and recording service need `customer.update`; choosing a job's equipment needs `job.update`. All changes are audited. Staff find equipment on the Equipment tab of the customer page; customers do not see it.
+
+Automated tests after JOB-008: 980 unit/integration (domain 110, contracts 9, database 38, worker 26, API 797) and 58 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

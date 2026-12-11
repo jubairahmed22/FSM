@@ -8,6 +8,7 @@ export * from './invitations.js';
 export * from './settings.js';
 export * from './audit.js';
 export * from './customers.js';
+export * from './assets.js';
 export * from './catalog.js';
 export * from './requests.js';
 export * from './request-forms.js';
