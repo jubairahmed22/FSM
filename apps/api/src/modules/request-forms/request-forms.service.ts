@@ -30,6 +30,7 @@ import {
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import { organizationFormatter } from '../../common/display-format.js';
+import { emailPreferencesUrl } from '../../common/email-preferences-token.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
@@ -396,6 +397,12 @@ export class RequestFormsService {
         title: r.title,
         preferredDate: r.input.preferredDate ? format.day(r.input.preferredDate, 'full') : null,
         preferredWindow: WINDOW_WORDS[r.input.preferredWindow],
+        preferencesUrl: emailPreferencesUrl(
+          this.config.publicUrl,
+          this.config.authSecret,
+          organizationId,
+          r.customerId,
+        ),
       },
     });
   }

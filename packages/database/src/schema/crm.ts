@@ -17,6 +17,9 @@ import { citext, id, organizationId, timestamps } from './columns.js';
 import { users } from './identity.js';
 import { branches, organizations } from './tenancy.js';
 
+/** CRM-005: how a customer's service-email consent was last set. */
+export const SERVICE_EMAIL_SOURCES = ['staff', 'import', 'customer_link'] as const;
+
 /**
  * Customers (CRM-001). Individuals and businesses share one table; `display_name` is derived by
  * the API. `phone_digits` holds digits only so duplicate checks ignore formatting.
@@ -47,6 +50,13 @@ export const customers = pgTable(
      * sends on purpose (quotes, invoices, shared reports) are transactional and not affected.
      */
     serviceEmails: boolean().notNull().default(true),
+    /**
+     * CRM-005: who last set `serviceEmails` and when. Null while the customer still has the
+     * default from creation.
+     */
+    serviceEmailsSource: text({ enum: SERVICE_EMAIL_SOURCES }),
+    serviceEmailsChangedAt: timestamp({ withTimezone: true }),
+    serviceEmailsChangedByUserId: uuid().references(() => users.id),
     status: text({ enum: ['active', 'archived'] })
       .notNull()
       .default('active'),
@@ -68,6 +78,10 @@ export const customers = pgTable(
     index('customers_org_phone_idx').on(t.organizationId, t.phoneDigits),
     check('customers_type_check', sql`${t.customerType} in ('individual', 'business')`),
     check('customers_status_check', sql`${t.status} in ('active', 'archived')`),
+    check(
+      'customers_service_emails_source_check',
+      sql`(${t.serviceEmailsSource} is null) = (${t.serviceEmailsChangedAt} is null) and (${t.serviceEmailsSource} is null or ${t.serviceEmailsSource} in ('staff', 'import', 'customer_link'))`,
+    ),
     check(
       'customers_names_check',
       sql`(${t.customerType} = 'business' and ${t.companyName} is not null) or (${t.customerType} = 'individual' and (${t.firstName} is not null or ${t.lastName} is not null))`,

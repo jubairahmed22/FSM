@@ -1,0 +1,5 @@
+ALTER TABLE "customers" ADD COLUMN "service_emails_source" text;--> statement-breakpoint
+ALTER TABLE "customers" ADD COLUMN "service_emails_changed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "customers" ADD COLUMN "service_emails_changed_by_user_id" uuid;--> statement-breakpoint
+ALTER TABLE "customers" ADD CONSTRAINT "customers_service_emails_changed_by_user_id_users_id_fk" FOREIGN KEY ("service_emails_changed_by_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "customers" ADD CONSTRAINT "customers_service_emails_source_check" CHECK (("customers"."service_emails_source" is null) = ("customers"."service_emails_changed_at" is null) and ("customers"."service_emails_source" is null or "customers"."service_emails_source" in ('staff', 'import', 'customer_link')));

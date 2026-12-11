@@ -283,6 +283,7 @@ describe('[REQ-006] request acknowledgement consumer', () => {
       title: 'Leaking tap',
       preferredDate: 'Monday, 4 May 2026',
       preferredWindow: 'Morning',
+      preferencesUrl: 'http://localhost:3000/portal/email-preferences#tok',
       messageId: '0190a0a0-0000-7000-8000-000000000010',
     },
   });
@@ -306,6 +307,11 @@ describe('[REQ-006] request acknowledgement consumer', () => {
     expect(sent[0]!.text).toContain('Preferred time: Monday, 4 May 2026, Morning');
     expect(sent[0]!.html).toContain('Casey &#60;Customer&#62;');
     expect(sent[0]!.text).not.toContain('/app/');
+    // CRM-005: every customer service email carries their own preferences link.
+    expect(sent[0]!.text).toContain(
+      'Change your preferences: http://localhost:3000/portal/email-preferences#tok',
+    );
+    expect(sent[0]!.html).toContain('href="http://localhost:3000/portal/email-preferences#tok"');
     expect(outcomes).toEqual([
       { id: '0190a0a0-0000-7000-8000-000000000010', status: 'sent' },
       { id: '0190a0a0-0000-7000-8000-000000000010', status: 'sent' },

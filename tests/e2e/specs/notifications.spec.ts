@@ -69,6 +69,8 @@ test.describe('[NOT-001][NOT-002] notification settings and delivery log', () =>
     await consent.uncheck();
     await page.getByRole('button', { name: 'Create customer' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Quiet Customer' })).toBeVisible();
-    await expect(page.getByText('No, customer opted out')).toBeVisible();
+    const state = page.getByTestId('customer-service-emails');
+    await expect(state).toContainText('No');
+    await expect(state).toContainText('Turned off by Test Owner');
   });
 });

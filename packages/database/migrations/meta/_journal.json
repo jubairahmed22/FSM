@@ -211,6 +211,13 @@
       "when": 1796988405025,
       "tag": "0029_request_acknowledgement",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796989256134,
+      "tag": "0030_customer_email_preferences",
+      "breakpoints": true
     }
   ]
 }

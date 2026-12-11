@@ -619,6 +619,10 @@ Automated tests after QUO-006: 934 unit/integration (domain 106, contracts 9, da
 
 Automated tests after REQ-006: 937 unit/integration (domain 106, contracts 9, database 38, worker 26, API 758) and 55 Playwright E2E.
 
+**CRM-005 communication preferences (migration 0030).** The customer's service-email consent (NOT-002) now records how it was last set (by the team, in a customer import, or by the customer from an email link), when, and by which member. A customer created with the default has no record until someone changes it; customers who opted out before this change show "No" without a source. Every customer service email (visit notices and request receipts) ends with a "change your email preferences" link to /portal/email-preferences. The token in its fragment is the organization and customer ids with an HMAC under the server secret: no table, no expiry (an unsubscribe link must keep working), and a forged or altered token is simply not found. The page lets the customer turn service emails off or back on; the change is audited as `customer.email_preferences_updated` with source `customer_link`. Every message workflow that sends service emails goes through `queueNotification` with `customerConsent`, so the opt-out applies to all of them; quotes, invoices and shared reports, which the team sends on purpose, are not affected, and the page says so. Assumption: rotating AUTH_SECRET invalidates old preferences links, as it does sessions.
+
+Automated tests after CRM-005: 940 unit/integration (domain 106, contracts 9, database 38, worker 26, API 761) and 56 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

@@ -22764,6 +22764,156 @@
         }
       }
     },
+    "/public/email-preferences": {
+      "post": {
+        "operationId": "updatePublicEmailPreferences",
+        "summary": "The customer turns service emails off or back on from the link in one (CRM-005); recorded with source and time",
+        "tags": [
+          "Public"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicEmailPreferences"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-access": "public",
+        "x-permission": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePublicEmailPreferences"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/email-preferences/view": {
+      "post": {
+        "operationId": "viewPublicEmailPreferences",
+        "summary": "Whether the customer behind a preferences link gets service emails (CRM-005); the token is sent in the body",
+        "tags": [
+          "Public"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicEmailPreferences"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-access": "public",
+        "x-permission": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicEmailPreferencesLookup"
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/invoices/pdf": {
       "post": {
         "operationId": "getPublicInvoicePdf",
@@ -37209,6 +37359,62 @@
               "serviceEmails": {
                 "type": "boolean"
               },
+              "serviceEmailsChange": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "staff",
+                          "import",
+                          "customer_link"
+                        ]
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      "by": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "at",
+                      "by"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "status": {
                 "type": "string",
                 "enum": [
@@ -37268,6 +37474,7 @@
               "tags",
               "internalNotes",
               "serviceEmails",
+              "serviceEmailsChange",
               "status",
               "archivedAt",
               "version",
@@ -44970,6 +45177,45 @@
               "updatedAt"
             ],
             "additionalProperties": false
+          }
+        }
+      },
+      "PublicEmailPreferences": {
+        "$ref": "#/$defs/PublicEmailPreferences",
+        "$defs": {
+          "PublicEmailPreferences": {
+            "type": "object",
+            "properties": {
+              "organizationName": {
+                "type": "string"
+              },
+              "serviceEmails": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "organizationName",
+              "serviceEmails"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "PublicEmailPreferencesLookup": {
+        "$ref": "#/$defs/PublicEmailPreferencesLookup",
+        "$defs": {
+          "PublicEmailPreferencesLookup": {
+            "type": "object",
+            "properties": {
+              "token": {
+                "type": "string",
+                "minLength": 20,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "token"
+            ]
           }
         }
       },
@@ -53497,6 +53743,28 @@
             },
             "required": [
               "version"
+            ]
+          }
+        }
+      },
+      "UpdatePublicEmailPreferences": {
+        "$ref": "#/$defs/UpdatePublicEmailPreferences",
+        "$defs": {
+          "UpdatePublicEmailPreferences": {
+            "type": "object",
+            "properties": {
+              "token": {
+                "type": "string",
+                "minLength": 20,
+                "maxLength": 200
+              },
+              "serviceEmails": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "token",
+              "serviceEmails"
             ]
           }
         }

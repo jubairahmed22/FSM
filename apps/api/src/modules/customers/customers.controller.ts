@@ -8,6 +8,8 @@ import {
   type CustomerImportPreviewInput,
   type CustomerListQuery,
   type DuplicateQuery,
+  type PublicEmailPreferencesLookup,
+  type UpdatePublicEmailPreferencesInput,
   type UpdateContactInput,
   type UpdateCustomerInput,
   type UpdateLocationInput,
@@ -28,6 +30,16 @@ type LocationParams = { locationId: string };
 @Controller()
 export class CustomersController {
   constructor(@Inject(CustomersService) private readonly customers: CustomersService) {}
+
+  @Contract(customerRoutes.publicEmailPreferences)
+  publicEmailPreferences(@Input('body') body: PublicEmailPreferencesLookup) {
+    return this.customers.publicEmailPreferences(body.token);
+  }
+
+  @Contract(customerRoutes.updatePublicEmailPreferences)
+  updatePublicEmailPreferences(@Input('body') body: UpdatePublicEmailPreferencesInput) {
+    return this.customers.updatePublicEmailPreferences(body.token, body.serviceEmails);
+  }
 
   @Contract(customerRoutes.list)
   list(@Tenant() t: TenantContext, @Input('query') q: CustomerListQuery) {

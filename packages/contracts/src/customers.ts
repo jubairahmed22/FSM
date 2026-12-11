@@ -193,6 +193,25 @@ export const CustomerSummarySchema = z
   })
   .meta({ id: 'CustomerSummary' });
 
+/** CRM-005: how service-email consent was last set. */
+export const SERVICE_EMAIL_SOURCES = ['staff', 'import', 'customer_link'] as const;
+
+/** The customer's own email-preferences page; the token comes from a link in a service email. */
+export const PublicEmailPreferencesLookupSchema = z
+  .object({ token: z.string().min(20).max(200) })
+  .meta({ id: 'PublicEmailPreferencesLookup' });
+
+export const PublicEmailPreferencesSchema = z
+  .object({
+    organizationName: z.string(),
+    serviceEmails: z.boolean(),
+  })
+  .meta({ id: 'PublicEmailPreferences' });
+
+export const UpdatePublicEmailPreferencesSchema = PublicEmailPreferencesLookupSchema.extend({
+  serviceEmails: z.boolean(),
+}).meta({ id: 'UpdatePublicEmailPreferences' });
+
 export const CustomerSchema = z
   .object({
     id: z.uuid(),
@@ -206,6 +225,14 @@ export const CustomerSchema = z
     tags: z.array(z.string()),
     internalNotes: z.string(),
     serviceEmails: z.boolean(),
+    /** CRM-005: who last set service emails and when; null while it is the creation default. */
+    serviceEmailsChange: z
+      .object({
+        source: z.enum(SERVICE_EMAIL_SOURCES),
+        at: z.iso.datetime({ offset: true }),
+        by: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+      })
+      .nullable(),
     status: z.enum(['active', 'archived']),
     archivedAt: z.iso.datetime({ offset: true }).nullable(),
     version: z.int(),
@@ -335,6 +362,9 @@ export const CustomerImportResultSchema = z
 
 export type CustomerSummary = z.infer<typeof CustomerSummarySchema>;
 export type Customer = z.infer<typeof CustomerSchema>;
+export type PublicEmailPreferences = z.infer<typeof PublicEmailPreferencesSchema>;
+export type PublicEmailPreferencesLookup = z.infer<typeof PublicEmailPreferencesLookupSchema>;
+export type UpdatePublicEmailPreferencesInput = z.infer<typeof UpdatePublicEmailPreferencesSchema>;
 export type CustomerContact = z.infer<typeof CustomerContactSchema>;
 export type ServiceLocation = z.infer<typeof ServiceLocationSchema>;
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>;
@@ -358,6 +388,30 @@ const read = { kind: 'organization', permission: 'customer.read' } as const;
 const update = { kind: 'organization', permission: 'customer.update' } as const;
 
 export const customerRoutes = {
+  publicEmailPreferences: defineRoute({
+    operationId: 'viewPublicEmailPreferences',
+    method: 'post',
+    path: '/public/email-preferences/view',
+    summary:
+      'Whether the customer behind a preferences link gets service emails (CRM-005); the token is sent in the body',
+    tags: ['Public'],
+    access: { kind: 'public' },
+    request: { body: PublicEmailPreferencesLookupSchema },
+    responses: { 200: PublicEmailPreferencesSchema },
+    errors: [404],
+  }),
+  updatePublicEmailPreferences: defineRoute({
+    operationId: 'updatePublicEmailPreferences',
+    method: 'post',
+    path: '/public/email-preferences',
+    summary:
+      'The customer turns service emails off or back on from the link in one (CRM-005); recorded with source and time',
+    tags: ['Public'],
+    access: { kind: 'public' },
+    request: { body: UpdatePublicEmailPreferencesSchema },
+    responses: { 200: PublicEmailPreferencesSchema },
+    errors: [404],
+  }),
   list: defineRoute({
     operationId: 'listCustomers',
     method: 'get',

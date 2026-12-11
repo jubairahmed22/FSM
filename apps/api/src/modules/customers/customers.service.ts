@@ -19,6 +19,7 @@ import type {
   UpdateContactInput,
   UpdateCustomerInput,
   UpdateLocationInput,
+  PublicEmailPreferences,
 } from '@fsm/contracts';
 import {
   and,
@@ -46,9 +47,11 @@ import {
   type Transaction,
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
+import { readEmailPreferencesToken } from '../../common/email-preferences-token.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { eventEntry, timelineEventColumns } from '../../common/timeline.js';
+import { APP_CONFIG, type AppConfig } from '../../config.js';
 import { DATABASE } from '../../database/database.module.js';
 import {
   decodeCursor,
@@ -95,7 +98,81 @@ const readable = (access: Record<string, string | undefined>, tenant: TenantCont
 
 @Injectable()
 export class CustomersService {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: DatabaseHandle,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  // ---- The customer's own email preferences (CRM-005) ----------------------------------------
+
+  /** Reads the customer behind a preferences link; a bad or foreign token is simply not found. */
+  publicEmailPreferences(token: string): Promise<PublicEmailPreferences> {
+    const ref = this.preferencesRef(token);
+    return withTenant(this.database.db, { organizationId: ref.organizationId }, (tx) =>
+      this.preferencesOf(tx, ref),
+    );
+  }
+
+  /**
+   * The customer turns service emails off or on. Recorded with source `customer_link` and the
+   * time, and audited as the customer acting through the link; a repeat is a no-op.
+   */
+  updatePublicEmailPreferences(
+    token: string,
+    serviceEmails: boolean,
+  ): Promise<PublicEmailPreferences> {
+    const ref = this.preferencesRef(token);
+    return withTenant(this.database.db, { organizationId: ref.organizationId }, async (tx) => {
+      const current = await this.preferencesOf(tx, ref);
+      if (current.serviceEmails === serviceEmails) return current;
+      await tx
+        .update(customers)
+        .set({
+          serviceEmails,
+          serviceEmailsSource: 'customer_link',
+          serviceEmailsChangedAt: new Date(),
+          serviceEmailsChangedByUserId: null,
+          version: sql`${customers.version} + 1`,
+        })
+        .where(
+          and(eq(customers.organizationId, ref.organizationId), eq(customers.id, ref.customerId)),
+        );
+      await recordAuditEvent(tx, {
+        organizationId: ref.organizationId,
+        actor: { type: 'system' },
+        action: 'customer.email_preferences_updated',
+        entityType: 'customer',
+        entityId: ref.customerId,
+        request: currentRequestContext(),
+        metadata: { source: 'customer_link', serviceEmails },
+      });
+      return { ...current, serviceEmails };
+    });
+  }
+
+  private preferencesRef(token: string) {
+    const ref = readEmailPreferencesToken(this.config.authSecret, token);
+    if (!ref) throw notFound();
+    return ref;
+  }
+
+  private async preferencesOf(
+    tx: Transaction,
+    ref: { organizationId: string; customerId: string },
+  ): Promise<PublicEmailPreferences> {
+    const [row] = await tx
+      .select({
+        serviceEmails: customers.serviceEmails,
+        organizationName: organizations.displayName,
+      })
+      .from(customers)
+      .innerJoin(organizations, eq(organizations.id, customers.organizationId))
+      .where(
+        and(eq(customers.organizationId, ref.organizationId), eq(customers.id, ref.customerId)),
+      );
+    if (!row) throw notFound();
+    return row;
+  }
 
   private tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
     return withTenant(this.database.db, tenant, fn);
@@ -361,6 +438,15 @@ export class CustomersService {
           tags: input.tags,
           internalNotes: input.internalNotes,
           serviceEmails: input.serviceEmails,
+          // CRM-005: an opt-out given at creation is recorded with where it came from.
+          ...(input.serviceEmails
+            ? {}
+            : {
+                serviceEmailsSource:
+                  auditExtra.source === 'csv_import' ? ('import' as const) : ('staff' as const),
+                serviceEmailsChangedAt: new Date(),
+                serviceEmailsChangedByUserId: tenant.userId,
+              }),
           createdByUserId: tenant.userId,
         })
         .returning({ id: customers.id });
@@ -592,7 +678,17 @@ export class CustomersService {
       if (changed.length === 0) return this.load(tx, customerId);
       await tx
         .update(customers)
-        .set({ ...next, version: sql`${customers.version} + 1` })
+        .set({
+          ...next,
+          ...(next.serviceEmails !== current.serviceEmails
+            ? {
+                serviceEmailsSource: 'staff' as const,
+                serviceEmailsChangedAt: new Date(),
+                serviceEmailsChangedByUserId: tenant.userId,
+              }
+            : {}),
+          version: sql`${customers.version} + 1`,
+        })
         .where(eq(customers.id, customerId));
       await this.audit(
         tx,
@@ -968,6 +1064,12 @@ export class CustomersService {
   private async load(tx: Transaction, customerId: string): Promise<Customer> {
     const [row] = await tx.select().from(customers).where(eq(customers.id, customerId));
     if (!row) throw notFound();
+    const [changedBy] = row.serviceEmailsChangedByUserId
+      ? await tx
+          .select({ id: users.id, name: users.name })
+          .from(users)
+          .where(eq(users.id, row.serviceEmailsChangedByUserId))
+      : [];
     const contacts = await tx
       .select()
       .from(customerContacts)
@@ -990,6 +1092,14 @@ export class CustomersService {
       tags: row.tags,
       internalNotes: row.internalNotes,
       serviceEmails: row.serviceEmails,
+      serviceEmailsChange:
+        row.serviceEmailsSource && row.serviceEmailsChangedAt
+          ? {
+              source: row.serviceEmailsSource,
+              at: row.serviceEmailsChangedAt.toISOString(),
+              by: changedBy ?? null,
+            }
+          : null,
       status: row.status,
       archivedAt: row.archivedAt?.toISOString() ?? null,
       version: row.version,

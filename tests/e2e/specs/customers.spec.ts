@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './a11y';
+import { preferencesLinkFor } from './outbox';
 import { ORIGIN, signUpWithOrganization, uniqueSuffix } from './session';
 
 async function post<T>(page: Page, organizationId: string, path: string, data: object) {
@@ -304,5 +305,57 @@ test.describe('customer CSV import (PRD 19.3)', () => {
     await page.getByRole('link', { name: 'Nia North' }).click();
     await expect(page.getByTestId('location-row')).toContainText('1 Elm St, Unit 2');
     await expect(page.getByTestId('location-row')).toContainText('Chicago');
+  });
+});
+
+test.describe('[CRM-005] service-email preferences', () => {
+  test('a customer turns service emails off from the link; the team sees who and when', async ({
+    page,
+    browser,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Prefs Plumbing');
+    const org = user.organization.id;
+    const form = await post<{ token: string }>(page, org, '/request-forms', {});
+    const email = `prefs-${uniqueSuffix()}@example.test`;
+    const submitted = await page.request.post(
+      `/api/v1/public/request-forms/${form.token}/requests`,
+      {
+        headers: { origin: ORIGIN },
+        data: {
+          name: 'Pat Prefs',
+          email,
+          addressLine1: '4 Lane End',
+          city: 'Springfield',
+          description: 'Dripping tap',
+        },
+      },
+    );
+    expect(submitted.status()).toBe(202);
+
+    const customerContext = await browser.newContext();
+    const customerPage = await customerContext.newPage();
+    await customerPage.goto(await preferencesLinkFor(email));
+    await expect(
+      customerPage.getByRole('heading', { name: 'Emails from Prefs Plumbing' }),
+    ).toBeVisible();
+    await expectNoA11yViolations(customerPage);
+    await customerPage.getByRole('button', { name: 'Stop service emails' }).click();
+    await expect(customerPage.getByTestId('email-preference-state')).toHaveText(
+      'Done. You will no longer get service emails.',
+    );
+    await expect(
+      customerPage.getByRole('button', { name: 'Turn service emails back on' }),
+    ).toBeVisible();
+    await customerPage.goto('/portal/email-preferences#not-a-real-token-at-all-123');
+    await expect(
+      customerPage.getByRole('heading', { name: 'This link is not available' }),
+    ).toBeVisible();
+    await customerContext.close();
+
+    await page.goto('/app/customers');
+    await page.getByRole('link', { name: 'Pat Prefs' }).click();
+    const consent = page.getByTestId('customer-service-emails');
+    await expect(consent).toContainText('No');
+    await expect(consent).toContainText('Turned off by the customer from an email link');
   });
 });

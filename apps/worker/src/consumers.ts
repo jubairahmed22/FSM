@@ -68,6 +68,7 @@ const VisitEmailPayload = z.object({
   recipientName: z.string().optional(),
   jobUrl: z.url().optional(),
   instructions: z.string().optional(),
+  preferencesUrl: z.url().optional(),
 });
 
 const QuoteResponseEmailPayload = z.object({
@@ -96,6 +97,7 @@ const RequestAcknowledgementPayload = z.object({
   title: z.string(),
   preferredDate: z.string().nullable(),
   preferredWindow: z.string().nullable(),
+  preferencesUrl: z.url().optional(),
 });
 
 const MessageRef = z.object({ messageId: z.uuid().optional() });

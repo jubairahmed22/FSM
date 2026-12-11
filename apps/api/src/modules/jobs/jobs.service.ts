@@ -78,6 +78,7 @@ import {
   type Transaction,
 } from '@fsm/database';
 import { ApiError, pgErrorOf, RequestValidationError } from '../../common/api-error.js';
+import { emailPreferencesUrl } from '../../common/email-preferences-token.js';
 import { organizationFormatter } from '../../common/display-format.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
@@ -945,6 +946,12 @@ export class JobsService {
       entity: { type: 'job', id: job.id },
       payload: {
         ...base,
+        preferencesUrl: emailPreferencesUrl(
+          this.config.publicUrl,
+          this.config.authSecret,
+          org,
+          job.customer.id,
+        ),
         ...(job.instructionsShareable && job.instructions
           ? { instructions: job.instructions }
           : {}),

@@ -20,6 +20,16 @@ import {
 } from './profile-client';
 import { displayFormatOf, formatterFor } from '@/lib/format';
 
+/** CRM-005: where the last service-email choice came from. */
+const SERVICE_EMAIL_SOURCE_WORDS: Record<
+  NonNullable<Customer['serviceEmailsChange']>['source'],
+  string
+> = {
+  staff: 'by the team',
+  import: 'in a customer import',
+  customer_link: 'by the customer from an email link',
+};
+
 export const metadata: Metadata = { title: 'Customer' };
 
 const TABS = [
@@ -250,7 +260,20 @@ export default async function CustomerPage({
               <dt className="text-secondary">Customer since</dt>
               <dd>{fmt.dateTime(customer.createdAt)}</dd>
               <dt className="text-secondary">Service emails</dt>
-              <dd>{customer.serviceEmails ? 'Yes' : 'No, customer opted out'}</dd>
+              <dd data-testid="customer-service-emails">
+                {customer.serviceEmails ? 'Yes' : 'No'}
+                {customer.serviceEmailsChange ? (
+                  <span className="block text-label text-secondary">
+                    {customer.serviceEmails ? 'Turned on ' : 'Turned off '}
+                    {customer.serviceEmailsChange.source === 'staff' &&
+                    customer.serviceEmailsChange.by
+                      ? `by ${customer.serviceEmailsChange.by.name}`
+                      : SERVICE_EMAIL_SOURCE_WORDS[customer.serviceEmailsChange.source]}
+                    {', '}
+                    {fmt.dateTime(customer.serviceEmailsChange.at)}
+                  </span>
+                ) : null}
+              </dd>
             </dl>
             {customer.internalNotes ? (
               <div className="mt-4 rounded-md bg-surface-muted p-3">

@@ -154,6 +154,14 @@ const button = (url: string, label: string) =>
 const page = (body: string) =>
   `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;line-height:1.5;color:#111">\n${body}\n</body></html>`;
 
+/** CRM-005: the customer's own switch for service emails, at the foot of each one. */
+const preferencesText = (url?: string) =>
+  url ? ['', `Don't want emails like this? Change your preferences: ${url}`] : [];
+const preferencesHtml = (url?: string) =>
+  url
+    ? `<p style="color:#555;font-size:13px">Don't want emails like this? <a href="${escapeHtml(url)}">Change your email preferences</a>.</p>`
+    : '';
+
 export type VisitNoticeKind =
   'scheduled' | 'rescheduled' | 'unscheduled' | 'cancelled' | 'assigned' | 'unassigned';
 
@@ -171,6 +179,8 @@ export interface VisitEmailInput {
   jobUrl?: string;
   /** Customer only: the job's instructions, sent only when staff made them shareable (JOB-002). */
   instructions?: string;
+  /** Customer only: where they can turn service emails off (CRM-005). */
+  preferencesUrl?: string;
 }
 
 const STAFF_VISIT_LINES: Record<VisitNoticeKind, (job: string) => string> = {
@@ -234,6 +244,7 @@ export function visitCustomerEmail(input: VisitEmailInput): OutgoingEmail {
       ...(notes ? ['', 'Notes for your visit:', notes] : []),
       '',
       `Questions? Reply to this email or contact ${input.organizationDisplayName}.`,
+      ...preferencesText(input.preferencesUrl),
     ].join('\n'),
     html: page(
       [
@@ -243,6 +254,7 @@ export function visitCustomerEmail(input: VisitEmailInput): OutgoingEmail {
           ? `<p><strong>Notes for your visit</strong><br>${escapeHtml(notes).replace(/\n/g, '<br>')}</p>`
           : '',
         `<p style="color:#555">Questions? Reply to this email or contact ${escapeHtml(input.organizationDisplayName)}.</p>`,
+        preferencesHtml(input.preferencesUrl),
       ].join('\n'),
     ),
   };
@@ -325,6 +337,7 @@ export interface RequestAcknowledgementEmailInput {
   /** Formatted in the organization's language and calendar, or null when none was given. */
   preferredDate: string | null;
   preferredWindow: string | null;
+  preferencesUrl?: string;
 }
 
 /** REQ-006: confirms to a customer that the organization received their web request. */
@@ -350,6 +363,7 @@ export function requestAcknowledgementEmail(
       next,
       '',
       `Questions? Reply to this email or contact ${input.organizationDisplayName}.`,
+      ...preferencesText(input.preferencesUrl),
     ].join('\n'),
     html: page(
       [
@@ -358,6 +372,7 @@ export function requestAcknowledgementEmail(
         `<p>${details.map(escapeHtml).join('<br>')}</p>`,
         `<p>${escapeHtml(next)}</p>`,
         `<p style="color:#555">Questions? Reply to this email or contact ${escapeHtml(input.organizationDisplayName)}.</p>`,
+        preferencesHtml(input.preferencesUrl),
       ].join('\n'),
     ),
   };
