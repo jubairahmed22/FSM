@@ -8,6 +8,7 @@ const TABS = [
   { href: '/app/insights/jobs', label: 'Jobs' },
   { href: '/app/insights/quotes', label: 'Quotes' },
   { href: '/app/insights/invoices', label: 'Invoices' },
+  { href: '/app/insights/requests', label: 'Requests' },
 ];
 
 /** Report tabs; the chosen dates carry over from one report to the next. */

@@ -11,6 +11,8 @@ import {
   type MoneyTotal,
   type QuoteReport,
   type QuoteReportQuery,
+  type RequestReport,
+  type RequestReportQuery,
   type VisitReport,
   type VisitReportQuery,
 } from '@fsm/contracts';
@@ -61,13 +63,14 @@ interface Range {
   to?: string;
 }
 
-type Report = 'visits' | 'jobs' | 'quotes' | 'invoices';
+type Report = 'visits' | 'jobs' | 'quotes' | 'invoices' | 'requests';
 
 const READ_PERMISSION: Record<Report, string> = {
   visits: 'job.read',
   jobs: 'job.read',
   quotes: 'quote.read',
   invoices: 'invoice.read',
+  requests: 'request.read',
 };
 
 /** Local midnight at the start of `day`, and at the start of the day after `day`. */
@@ -166,6 +169,25 @@ export class InsightsService {
     else if (q.status !== 'all') c.push(eq(quotes.status, q.status));
     c.push(...inRange(firstSent, q, cal.timezone));
     return and(...c)!;
+  }
+
+  private requestWhere(org: string, cal: Calendar, q: RequestReportQuery): SQL {
+    const c: (SQL | undefined)[] = [eq(requests.organizationId, org)];
+    if (q.status === 'open') c.push(inArray(requests.status, [...OPEN_REQUEST_STATUSES]));
+    else if (q.status === 'converted') c.push(eq(requests.status, 'converted'));
+    else if (q.status === 'lost') c.push(inArray(requests.status, ['declined', 'closed']));
+    if (q.source) c.push(eq(requests.source, q.source));
+    if (q.followUp === 'overdue') c.push(this.requestOverdue(cal));
+    c.push(...inRange(requests.createdAt, q, cal.timezone));
+    return and(...c)!;
+  }
+
+  /** REQ-005: open, with a follow-up date before today. Shared by the report and its export. */
+  private requestOverdue(cal: Calendar): SQL {
+    return and(
+      inArray(requests.status, [...OPEN_REQUEST_STATUSES]),
+      sql`${requests.followUpOn} < ${cal.today}::date`,
+    )!;
   }
 
   private invoiceWhere(org: string, cal: Calendar, q: InvoiceReportQuery): SQL {
@@ -496,6 +518,82 @@ export class InsightsService {
     });
   }
 
+  private requestRows(tx: Transaction, where: SQL, cal: Calendar, limit: number) {
+    return tx
+      .select({
+        id: requests.id,
+        number: requests.number,
+        title: requests.title,
+        customerName: customers.displayName,
+        source: requests.source,
+        status: requests.status,
+        assigneeName: sql<
+          string | null
+        >`(select u.name from users u where u.id = ${requests.assigneeUserId})`,
+        createdAt: requests.createdAt,
+        createdLocal: localTime(requests.createdAt, cal.timezone),
+        followUpOn: requests.followUpOn,
+        followUpOverdue: sql<boolean>`coalesce(${this.requestOverdue(cal)}, false)`,
+      })
+      .from(requests)
+      .innerJoin(
+        customers,
+        and(
+          eq(customers.organizationId, requests.organizationId),
+          eq(customers.id, requests.customerId),
+        ),
+      )
+      .where(where)
+      .orderBy(asc(requests.createdAt), asc(requests.number))
+      .limit(limit);
+  }
+
+  requests(tenant: TenantContext, q: RequestReportQuery): Promise<RequestReport> {
+    this.require(tenant, 'requests');
+    return this.tx(tenant, async (tx) => {
+      const cal = await this.calendar(tx, tenant.organizationId);
+      const where = this.requestWhere(tenant.organizationId, cal, q);
+      const groups = await tx
+        .select({
+          source: requests.source,
+          count,
+          open: sql<number>`count(*) filter (where ${inArray(requests.status, [...OPEN_REQUEST_STATUSES])})::int`,
+          converted: sql<number>`count(*) filter (where ${requests.status} = 'converted')::int`,
+          lost: sql<number>`count(*) filter (where ${requests.status} in ('declined', 'closed'))::int`,
+          followUpsOverdue: sql<number>`count(*) filter (where ${this.requestOverdue(cal)})::int`,
+        })
+        .from(requests)
+        .innerJoin(
+          customers,
+          and(
+            eq(customers.organizationId, requests.organizationId),
+            eq(customers.id, requests.customerId),
+          ),
+        )
+        .where(where)
+        .groupBy(requests.source)
+        .orderBy(sql`count(*) desc`, asc(requests.source));
+      const total = groups.reduce((n, g) => n + g.count, 0);
+      const rows = await this.requestRows(tx, where, cal, REPORT_ROW_LIMIT);
+      return {
+        ...this.frame(cal, q, total),
+        rows: rows.map((r) => ({
+          id: r.id,
+          number: r.number,
+          title: r.title,
+          customerName: r.customerName,
+          source: r.source,
+          status: r.status,
+          assigneeName: r.assigneeName,
+          createdAt: r.createdAt.toISOString(),
+          followUpOn: r.followUpOn,
+          followUpOverdue: r.followUpOverdue,
+        })),
+        bySource: groups,
+      };
+    });
+  }
+
   private invoiceRows(tx: Transaction, where: SQL, limit: number) {
     return tx
       .select({
@@ -576,7 +674,12 @@ export class InsightsService {
   async export(
     tenant: TenantContext,
     report: Report,
-    q: VisitReportQuery | JobReportQuery | QuoteReportQuery | InvoiceReportQuery,
+    q:
+      | VisitReportQuery
+      | JobReportQuery
+      | QuoteReportQuery
+      | InvoiceReportQuery
+      | RequestReportQuery,
   ): Promise<{ filename: string; body: string }> {
     if (!tenant.permissions.has('reports.view')) {
       throw new ApiError(403, 'forbidden', 'You do not have permission to see reports.');
@@ -676,6 +779,39 @@ export class InsightsService {
           r.firstSentLocal,
           cal.timezone,
           r.expiryDate,
+        ]);
+      } else if (report === 'requests') {
+        const found = await this.requestRows(
+          tx,
+          this.requestWhere(org, cal, q as RequestReportQuery),
+          cal,
+          limit,
+        );
+        header = [
+          'id',
+          'number',
+          'title',
+          'customer',
+          'source',
+          'status',
+          'assigned_to',
+          'received',
+          'timezone',
+          'follow_up_on',
+          'follow_up_overdue',
+        ];
+        rows = found.map((r) => [
+          r.id,
+          r.number,
+          r.title,
+          r.customerName,
+          r.source,
+          r.status,
+          r.assigneeName ?? '',
+          r.createdLocal,
+          cal.timezone,
+          r.followUpOn ?? '',
+          r.followUpOverdue ? 'yes' : 'no',
         ]);
       } else {
         const found = await this.invoiceRows(

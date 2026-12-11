@@ -4,7 +4,7 @@ import { REPORT_ROW_LIMIT } from '@fsm/contracts';
 import { EmptyState } from '@fsm/design-system';
 import { filterControl, primaryButton, secondaryButton, textLink } from '@/components/ui';
 
-export type ReportKind = 'visits' | 'jobs' | 'quotes' | 'invoices';
+export type ReportKind = 'visits' | 'jobs' | 'quotes' | 'invoices' | 'requests';
 
 export type Search = Record<string, string | undefined>;
 

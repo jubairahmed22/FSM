@@ -77,6 +77,7 @@ export function RequestForm({
       serviceCategoryId: text('serviceCategoryId') || null,
       preferredDate: text('preferredDate') || null,
       preferredWindow: text('preferredWindow'),
+      followUpOn: text('followUpOn') || null,
       ...(assignees ? { assigneeUserId: text('assigneeUserId') || null } : {}),
       ...(request ? { version: request.version } : { customerId: customer.id }),
     };
@@ -214,6 +215,14 @@ export function RequestForm({
               </option>
             ))}
           </Select>
+        </Field>
+        <Field id="followUpOn" label="Follow up on" error={e('followUpOn')}>
+          <TextInput
+            id="followUpOn"
+            type="date"
+            defaultValue={request?.followUpOn ?? ''}
+            error={e('followUpOn')}
+          />
         </Field>
         {assignees ? (
           <Field id="assigneeUserId" label="Assigned to" error={e('assigneeUserId')}>

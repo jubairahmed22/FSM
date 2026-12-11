@@ -605,6 +605,12 @@ Automated tests after GA preparation part 2: 920 unit/integration (domain 103, A
 
 **Incident response (part 3).** [`docs/runbooks/incident-response.md`](../runbooks/incident-response.md) defines severity levels and update intervals, the roles, the first 15 minutes, and playbooks for outages, stuck background work, data exposure and data loss. Each step uses a control the product already has: turning off share links, member deactivation that takes effect on the next request, session removal, application rollback against the forward-only schema, and restore into a new database. It also covers customer communication and the post-incident review. It needs an on-call rota, a status page and a legal owner for breach notification, which wait on hosting (D-B) and the legal documents.
 
+### 7.17 P1 work after the GA preparation
+
+**REQ-005 lead source and follow-up (migration 0027).** Requests already recorded a source; they now also carry an optional follow-up date, set on the form, in the organization's calendar. A request is "follow-up overdue" when it is open (new, contacted, qualified or quoted) and the date is before today in the organization's timezone. Declining, closing or converting the request ends the chase without clearing the date. The list filters by source and by follow-up (due today or earlier, or overdue), and links the overdue count when there is one. Overdue requests carry a badge on the list and the detail page. Insights → Requests reports the requests received in a date range, grouped by source (received, open, converted, lost, overdue follow-ups), with the same filters on the rows and the audited CSV export.
+
+Automated tests after REQ-005: 928 unit/integration (domain 103, contracts 9, database 38, worker 25, API 753) and 54 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

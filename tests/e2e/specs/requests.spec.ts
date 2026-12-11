@@ -74,6 +74,58 @@ test.describe('[REQ-001][REQ-002] requests', () => {
   });
 });
 
+test.describe('[REQ-005] lead source and follow-up', () => {
+  test('a follow-up date makes a lead overdue on the list and in the source report', async ({
+    page,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Follow Heating');
+    const customer = await createCustomer(page, user.organization.id);
+    // The organization is in America/Chicago (see signUpWithOrganization).
+    const chicagoDay = (offsetDays: number) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(
+        Date.now() + offsetDays * 86_400_000,
+      );
+    const post = (data: object) =>
+      page.request.post('/api/v1/requests', {
+        headers: { origin: ORIGIN, 'x-organization-id': user.organization.id },
+        data: { customerId: customer.id, ...data },
+      });
+    expect((await post({ title: 'Website lead', source: 'website' })).status()).toBe(201);
+
+    await page.goto('/app/requests/new');
+    const picker = page.getByRole('combobox', { name: 'Customer' });
+    await picker.fill('Rita');
+    await page.getByRole('option', { name: /Rita Requester/ }).click();
+    await page.getByLabel('What do they need?').fill('Quote for new boiler');
+    await page.getByLabel('Source').selectOption('referral');
+    await page.getByLabel('Follow up on').fill(chicagoDay(-1));
+    await page.getByRole('button', { name: 'Create request' }).click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Quote for new boiler/ }),
+    ).toBeVisible();
+    await expect(page.getByText('Follow-up overdue')).toBeVisible();
+    await expect(page.getByTestId('request-follow-up')).not.toHaveText('Not set');
+
+    await page.goto('/app/requests');
+    await expect(page.getByTestId('request-counts')).toContainText('1 follow-ups overdue');
+    await page.getByRole('link', { name: '1 follow-ups overdue' }).click();
+    await expect(page.getByTestId('request-row')).toHaveCount(1);
+    await expect(page.getByTestId('request-row')).toContainText('Quote for new boiler');
+    await expect(page.getByTestId('request-row')).toContainText('Follow-up overdue');
+    await expectNoA11yViolations(page);
+
+    await page.goto('/app/insights/requests');
+    const bySource = page.getByTestId('requests-by-source');
+    await expect(bySource.getByRole('row', { name: /Referral/ })).toContainText('1');
+    await expect(bySource.getByRole('row', { name: /Website/ })).toBeVisible();
+    await page.getByLabel('Follow-up').selectOption('overdue');
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await expect(page.getByTestId('report-row')).toHaveCount(1);
+    await expect(page.getByTestId('report-row')).toContainText('Referral');
+    await expectNoA11yViolations(page);
+  });
+});
+
 test.describe('[REQ-004] public request form', () => {
   test('an owner publishes a form; an anonymous visitor submits; the request arrives', async ({
     page,

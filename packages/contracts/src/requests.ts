@@ -26,6 +26,8 @@ const RequestFields = {
   preferredDate: IsoDate.nullable(),
   preferredWindow: z.enum(PREFERRED_WINDOWS),
   assigneeUserId: z.uuid().nullable(),
+  /** When to chase this lead next, in the organization's calendar (REQ-005). */
+  followUpOn: IsoDate.nullable(),
 };
 
 export const CreateRequestSchema = z
@@ -37,6 +39,7 @@ export const CreateRequestSchema = z
     preferredDate: RequestFields.preferredDate.default(null),
     preferredWindow: RequestFields.preferredWindow.default('any'),
     assigneeUserId: RequestFields.assigneeUserId.default(null),
+    followUpOn: RequestFields.followUpOn.default(null),
   })
   .meta({ id: 'CreateRequest' });
 
@@ -71,6 +74,9 @@ export const RequestSummarySchema = z
     assignee: Ref.nullable(),
     preferredDate: IsoDate.nullable(),
     preferredWindow: z.enum(PREFERRED_WINDOWS),
+    followUpOn: IsoDate.nullable(),
+    /** Open, with a follow-up date before today in the organization's timezone. */
+    followUpOverdue: z.boolean(),
     createdAt: z.iso.datetime({ offset: true }),
     statusChangedAt: z.iso.datetime({ offset: true }),
   })
@@ -94,6 +100,13 @@ export const RequestListQuerySchema = z.object({
     .describe('`open` is new, contacted, qualified and quoted'),
   assignee: z.union([z.literal('me'), z.literal('unassigned'), z.uuid()]).optional(),
   customerId: z.uuid().optional(),
+  source: z.enum(REQUEST_SOURCES).optional(),
+  followUp: z
+    .enum(['due', 'overdue'])
+    .optional()
+    .describe(
+      'Open requests whose follow-up is today or earlier (`due`) or before today (`overdue`)',
+    ),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   cursor: z.string().max(100).optional().describe('The `nextCursor` of the previous page'),
 });
@@ -103,6 +116,10 @@ export const RequestCountsSchema = z
     byStatus: z.record(z.enum(REQUEST_STATUSES), z.int()),
     open: z.int(),
     unassignedOpen: z.int(),
+    /** Open requests with a follow-up date today or earlier. */
+    followUpsDue: z.int(),
+    /** Open requests with a follow-up date before today. */
+    followUpsOverdue: z.int(),
   })
   .meta({ id: 'RequestCounts' });
 

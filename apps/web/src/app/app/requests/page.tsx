@@ -5,12 +5,25 @@ import type { RequestCounts, RequestSummary } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { filterControl, primaryButton, secondaryButton, textLink } from '@/components/ui';
-import { REQUEST_STATUS_LABELS, RequestStatusBadge } from './status';
+import {
+  FollowUpOverdueBadge,
+  REQUEST_SOURCE_LABELS,
+  REQUEST_STATUS_LABELS,
+  RequestStatusBadge,
+} from './status';
 import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Requests' };
 
-type Search = { q?: string; status?: string; assignee?: string; cursor?: string };
+type Search = {
+  q?: string;
+  status?: string;
+  assignee?: string;
+  source?: string;
+  followUp?: string;
+  cursor?: string;
+};
+const FILTERS = ['q', 'assignee', 'source', 'followUp'] as const;
 
 const TABS = [
   'open',
@@ -26,7 +39,7 @@ const TABS = [
 
 function href(search: Search, extra: Partial<Search>) {
   const params = new URLSearchParams();
-  for (const key of ['q', 'status', 'assignee', 'cursor'] as const) {
+  for (const key of ['status', ...FILTERS, 'cursor'] as const) {
     const value = key in extra ? extra[key] : search[key];
     if (value) params.set(key, value);
   }
@@ -54,7 +67,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
   const search = await searchParams;
   const status = search.status ?? 'open';
   const query = new URLSearchParams({ limit: '25', status });
-  for (const key of ['q', 'assignee', 'cursor'] as const) {
+  for (const key of [...FILTERS, 'cursor'] as const) {
     if (search[key]) query.set(key, search[key]!);
   }
   const [list, counts] = await Promise.all([
@@ -72,7 +85,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
         : tab === 'all'
           ? Object.values(counts.body.byStatus).reduce((a, b) => a + b, 0)
           : counts.body.byStatus[tab];
-  const filtered = Boolean(search.q || search.assignee);
+  const filtered = FILTERS.some((key) => search[key]);
 
   return (
     <>
@@ -91,6 +104,14 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
       {counts.body ? (
         <p className="mb-3 text-label text-secondary" data-testid="request-counts">
           {counts.body.open} open · {counts.body.unassignedOpen} unassigned
+          {counts.body.followUpsOverdue > 0 ? (
+            <>
+              {' · '}
+              <Link href={href({}, { followUp: 'overdue' })} className={textLink}>
+                {counts.body.followUpsOverdue} follow-ups overdue
+              </Link>
+            </>
+          ) : null}
         </p>
       ) : null}
       <nav aria-label="Request status" className="mb-4 overflow-x-auto">
@@ -134,6 +155,25 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
             <option value="">Anyone</option>
             <option value="me">Me</option>
             <option value="unassigned">Unassigned</option>
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-label font-medium">
+          Source
+          <select name="source" defaultValue={search.source ?? ''} className={filterControl}>
+            <option value="">Any source</option>
+            {Object.entries(REQUEST_SOURCE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-label font-medium">
+          Follow-up
+          <select name="followUp" defaultValue={search.followUp ?? ''} className={filterControl}>
+            <option value="">Any</option>
+            <option value="due">Due today or earlier</option>
+            <option value="overdue">Overdue</option>
           </select>
         </label>
         <button type="submit" className={secondaryButton}>
@@ -211,7 +251,10 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                     </Link>
                   </td>
                   <td className="px-4 py-2">
-                    <RequestStatusBadge status={r.status} />
+                    <span className="flex flex-wrap gap-1">
+                      <RequestStatusBadge status={r.status} />
+                      {r.followUpOverdue ? <FollowUpOverdueBadge /> : null}
+                    </span>
                   </td>
                   <td className="hidden px-4 py-2 text-label lg:table-cell">
                     {r.assignee?.name ?? <span className="text-secondary">Unassigned</span>}

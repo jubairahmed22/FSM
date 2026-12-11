@@ -22,6 +22,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lt,
   memberships,
@@ -55,6 +56,14 @@ const invalid = (path: string, code: string, message: string) =>
 const NEEDS_REASON: readonly RequestStatus[] = ['declined', 'closed'];
 
 /** Requests and lead intake (REQ-001/002). Status rules come from @fsm/domain (PRD 7.1, C-5). */
+/** Today in the request's organization timezone. */
+const orgToday = sql`(now() at time zone (select o.timezone from organizations o
+  where o.id = ${requests.organizationId}))::date`;
+const isOpen = inArray(requests.status, [...OPEN_REQUEST_STATUSES]);
+/** REQ-005: open, with a follow-up date before today. */
+const followUpOverdue = sql<boolean>`coalesce(${isOpen} and ${requests.followUpOn} < ${orgToday}, false)`;
+const followUpDue = sql<boolean>`coalesce(${isOpen} and ${requests.followUpOn} <= ${orgToday}, false)`;
+
 @Injectable()
 export class RequestsService {
   constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
@@ -88,6 +97,7 @@ export class RequestsService {
         request: requests,
         customerName: customers.displayName,
         categoryName: serviceCategories.name,
+        followUpOverdue,
         assigneeName: sql<
           string | null
         >`(select u.name from users u where u.id = "requests"."assignee_user_id")`,
@@ -121,6 +131,9 @@ export class RequestsService {
       else if (query.assignee === 'unassigned') conditions.push(isNull(requests.assigneeUserId));
       else if (query.assignee) conditions.push(eq(requests.assigneeUserId, query.assignee));
       if (query.customerId) conditions.push(eq(requests.customerId, query.customerId));
+      if (query.source) conditions.push(eq(requests.source, query.source));
+      if (query.followUp === 'overdue') conditions.push(followUpOverdue);
+      else if (query.followUp === 'due') conditions.push(followUpDue);
       if (query.q) {
         const pattern = `%${likeEscape(query.q)}%`;
         conditions.push(
@@ -174,7 +187,22 @@ export class RequestsService {
           unassignedOpen += row.unassigned;
         }
       }
-      return { byStatus, open, unassignedOpen };
+      const [followUps] = await tx
+        .select({
+          due: sql<number>`count(*) filter (where ${followUpDue})::int`,
+          overdue: sql<number>`count(*) filter (where ${followUpOverdue})::int`,
+        })
+        .from(requests)
+        .where(
+          and(eq(requests.organizationId, tenant.organizationId), isNotNull(requests.followUpOn)),
+        );
+      return {
+        byStatus,
+        open,
+        unassignedOpen,
+        followUpsDue: followUps!.due,
+        followUpsOverdue: followUps!.overdue,
+      };
     });
   }
 
@@ -289,7 +317,7 @@ export class RequestsService {
         tenant,
         'request.created',
         { id: row!.id, customerId: input.customerId },
-        { number, source: input.source },
+        { number, source: input.source, followUpOn: input.followUpOn },
       );
       return this.load(tx, tenant, row!.id);
     });
@@ -391,6 +419,7 @@ type Row = {
   categoryName: string | null;
   assigneeName: string | null;
   createdByName: string | null;
+  followUpOverdue: boolean;
   location: {
     id: string;
     name: string | null;
@@ -400,7 +429,13 @@ type Row = {
   } | null;
 };
 
-function summary({ request: r, customerName, categoryName, assigneeName }: Row): RequestSummary {
+function summary({
+  request: r,
+  customerName,
+  categoryName,
+  assigneeName,
+  followUpOverdue: overdue,
+}: Row): RequestSummary {
   return {
     id: r.id,
     number: r.number,
@@ -414,6 +449,8 @@ function summary({ request: r, customerName, categoryName, assigneeName }: Row):
       r.assigneeUserId && assigneeName ? { id: r.assigneeUserId, name: assigneeName } : null,
     preferredDate: r.preferredDate,
     preferredWindow: r.preferredWindow,
+    followUpOn: r.followUpOn,
+    followUpOverdue: overdue,
     createdAt: r.createdAt.toISOString(),
     statusChangedAt: r.statusChangedAt.toISOString(),
   };

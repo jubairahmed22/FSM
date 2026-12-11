@@ -5,6 +5,7 @@ import {
   type InvoiceReportQuery,
   type JobReportQuery,
   type QuoteReportQuery,
+  type RequestReportQuery,
   type VisitReportQuery,
 } from '@fsm/contracts';
 import { Contract } from '../../common/contract.js';
@@ -49,6 +50,16 @@ export class InsightsController {
   @Contract(insightRoutes.exportQuotes)
   exportQuotes(@Tenant() t: TenantContext, @Input('query') q: QuoteReportQuery) {
     return this.insights.export(t, 'quotes', q);
+  }
+
+  @Contract(insightRoutes.requests)
+  requests(@Tenant() t: TenantContext, @Input('query') q: RequestReportQuery) {
+    return this.insights.requests(t, q);
+  }
+
+  @Contract(insightRoutes.exportRequests)
+  exportRequests(@Tenant() t: TenantContext, @Input('query') q: RequestReportQuery) {
+    return this.insights.export(t, 'requests', q);
   }
 
   @Contract(insightRoutes.invoices)

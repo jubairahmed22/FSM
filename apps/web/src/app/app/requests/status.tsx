@@ -1,4 +1,5 @@
 import {
+  AlarmClock,
   CheckCircle2,
   CircleDot,
   FileText,
@@ -53,6 +54,15 @@ export function RequestStatusBadge({ status }: { status: Status }) {
   return (
     <StatusBadge tone={STYLE[status].tone} icon={STYLE[status].icon}>
       {REQUEST_STATUS_LABELS[status]}
+    </StatusBadge>
+  );
+}
+
+/** REQ-005: shown on open requests whose follow-up date has passed. */
+export function FollowUpOverdueBadge() {
+  return (
+    <StatusBadge tone="danger" icon={<AlarmClock />}>
+      Follow-up overdue
     </StatusBadge>
   );
 }

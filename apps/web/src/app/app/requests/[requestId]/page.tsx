@@ -8,7 +8,12 @@ import { primaryButton, secondaryButton } from '@/components/ui';
 import { LinkedJobs } from '../../jobs/linked-jobs';
 import { LinkedQuotes } from '../../quotes/linked-quotes';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
-import { REQUEST_SOURCE_LABELS, RequestStatusBadge, WINDOW_LABELS } from '../status';
+import {
+  FollowUpOverdueBadge,
+  REQUEST_SOURCE_LABELS,
+  RequestStatusBadge,
+  WINDOW_LABELS,
+} from '../status';
 import { StatusActions } from './status-actions';
 import { displayFormatOf } from '@/lib/format';
 import { formatterFor } from '@/lib/format';
@@ -77,6 +82,7 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
           <RequestStatusBadge status={r.status} />
         </span>
         <span className="text-label text-secondary">since {fmt(r.statusChangedAt)}</span>
+        {r.followUpOverdue ? <FollowUpOverdueBadge /> : null}
       </div>
       {canUpdate ? (
         <section aria-label="Status actions" className="mb-6">
@@ -125,6 +131,10 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
           <dt className="text-secondary">Preferred</dt>
           <dd>
             {preferred ?? 'No date'} · {WINDOW_LABELS[r.preferredWindow]}
+          </dd>
+          <dt className="text-secondary">Follow up</dt>
+          <dd data-testid="request-follow-up">
+            {r.followUpOn ? dates.day(r.followUpOn, 'full') : 'Not set'}
           </dd>
           <dt className="text-secondary">Source</dt>
           <dd>{REQUEST_SOURCE_LABELS[r.source]}</dd>

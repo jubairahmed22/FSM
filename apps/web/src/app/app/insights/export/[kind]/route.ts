@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import type { Me } from '@fsm/contracts';
 import { ACTIVE_ORG_COOKIE, API_INTERNAL_URL } from '@/lib/api';
 
-const KINDS = new Set(['visits', 'jobs', 'quotes', 'invoices']);
+const KINDS = new Set(['visits', 'jobs', 'quotes', 'invoices', 'requests']);
 
 /**
  * Download target for report CSVs (REP-002). A plain link cannot send X-Organization-Id, so this

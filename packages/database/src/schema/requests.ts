@@ -48,6 +48,8 @@ export const requests = pgTable(
     source: text({ enum: REQUEST_SOURCES }).notNull(),
     preferredDate: date(),
     preferredWindow: text({ enum: PREFERRED_WINDOWS }).notNull().default('any'),
+    /** When someone should next chase this lead, in the organization's calendar (REQ-005). */
+    followUpOn: date(),
     status: text({
       enum: ['new', 'contacted', 'qualified', 'quoted', 'converted', 'declined', 'closed'],
     })
@@ -91,6 +93,9 @@ export const requests = pgTable(
     index('requests_org_status_idx').on(t.organizationId, t.status, t.id),
     index('requests_org_customer_idx').on(t.organizationId, t.customerId),
     index('requests_org_assignee_idx').on(t.organizationId, t.assigneeUserId),
+    index('requests_org_follow_up_idx')
+      .on(t.organizationId, t.followUpOn)
+      .where(sql`${t.followUpOn} is not null`),
     check(
       'requests_status_check',
       sql`${t.status} in ('new', 'contacted', 'qualified', 'quoted', 'converted', 'declined', 'closed')`,

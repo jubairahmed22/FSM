@@ -4,9 +4,11 @@ import {
   JOB_PRIORITIES,
   JOB_STATUSES,
   QUOTE_STATUSES,
+  REQUEST_STATUSES,
   VISIT_STATUSES,
 } from '@fsm/domain';
 import { defineRoute } from './route.js';
+import { REQUEST_SOURCES } from './requests.js';
 
 /**
  * REP-001 / REP-002 (PRD 16.1, 16.3). Every figure is computed from stored records with the same
@@ -252,6 +254,56 @@ export const QuoteReportSchema = z
   })
   .meta({ id: 'QuoteReport' });
 
+export const REQUEST_REPORT_STATUSES = ['all', 'open', 'converted', 'lost'] as const;
+
+export const RequestReportQuerySchema = rangeChecked(
+  z.object({
+    ...RangeFields,
+    status: z
+      .enum(REQUEST_REPORT_STATUSES)
+      .default('all')
+      .describe('`open`: new, contacted, qualified or quoted; `lost`: declined or closed'),
+    source: z.enum(REQUEST_SOURCES).optional(),
+    followUp: z
+      .enum(['overdue'])
+      .optional()
+      .describe('Only open requests whose follow-up date is before today'),
+  }),
+).describe('Dates filter on when the request was received (REQ-005)');
+
+export const RequestReportRowSchema = z
+  .object({
+    id: z.uuid(),
+    number: z.string(),
+    title: z.string(),
+    customerName: z.string(),
+    source: z.enum(REQUEST_SOURCES),
+    status: z.enum(REQUEST_STATUSES),
+    assigneeName: z.string().nullable(),
+    createdAt: z.iso.datetime({ offset: true }),
+    followUpOn: z.iso.date().nullable(),
+    followUpOverdue: z.boolean(),
+  })
+  .meta({ id: 'RequestReportRow' });
+
+export const RequestReportSchema = z
+  .object({
+    ...ReportFrame,
+    rows: z.array(RequestReportRowSchema),
+    /** Over every matching row, one entry per source with at least one request. */
+    bySource: z.array(
+      z.object({
+        source: z.enum(REQUEST_SOURCES),
+        count: z.int(),
+        open: z.int(),
+        converted: z.int(),
+        lost: z.int(),
+        followUpsOverdue: z.int(),
+      }),
+    ),
+  })
+  .meta({ id: 'RequestReport' });
+
 export const INVOICE_REPORT_STATUSES = [
   'all',
   'billed',
@@ -316,6 +368,8 @@ export type JobReport = z.infer<typeof JobReportSchema>;
 export type JobReportQuery = z.output<typeof JobReportQuerySchema>;
 export type QuoteReport = z.infer<typeof QuoteReportSchema>;
 export type QuoteReportQuery = z.output<typeof QuoteReportQuerySchema>;
+export type RequestReport = z.infer<typeof RequestReportSchema>;
+export type RequestReportQuery = z.output<typeof RequestReportQuerySchema>;
 export type InvoiceReport = z.infer<typeof InvoiceReportSchema>;
 export type InvoiceReportQuery = z.output<typeof InvoiceReportQuerySchema>;
 
@@ -324,7 +378,7 @@ const view = { kind: 'organization', permission: 'reports.view' } as const;
 const exportAccess = { kind: 'organization', permission: 'data.export' } as const;
 
 const report = <Q extends z.ZodType, R extends z.ZodType>(
-  name: 'visits' | 'jobs' | 'quotes' | 'invoices',
+  name: 'visits' | 'jobs' | 'quotes' | 'invoices' | 'requests',
   label: string,
   query: Q,
   response: R,
@@ -357,6 +411,7 @@ const report = <Q extends z.ZodType, R extends z.ZodType>(
 const visitReport = report('visits', 'visit', VisitReportQuerySchema, VisitReportSchema);
 const jobReport = report('jobs', 'job', JobReportQuerySchema, JobReportSchema);
 const quoteReport = report('quotes', 'quote', QuoteReportQuerySchema, QuoteReportSchema);
+const requestReport = report('requests', 'request', RequestReportQuerySchema, RequestReportSchema);
 const invoiceReport = report('invoices', 'invoice', InvoiceReportQuerySchema, InvoiceReportSchema);
 
 export const insightRoutes = {
@@ -376,6 +431,8 @@ export const insightRoutes = {
   exportJobs: jobReport.export,
   quotes: quoteReport.list,
   exportQuotes: quoteReport.export,
+  requests: requestReport.list,
+  exportRequests: requestReport.export,
   invoices: invoiceReport.list,
   exportInvoices: invoiceReport.export,
 } as const;

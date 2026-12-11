@@ -1,0 +1,2 @@
+ALTER TABLE "requests" ADD COLUMN "follow_up_on" date;--> statement-breakpoint
+CREATE INDEX "requests_org_follow_up_idx" ON "requests" USING btree ("organization_id","follow_up_on") WHERE "requests"."follow_up_on" is not null;
