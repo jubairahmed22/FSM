@@ -386,6 +386,75 @@ test.describe('[VIS-001][VIS-005][VIS-011] work projects and photos', () => {
     await expect(page.getByTestId('comparison')).toContainText('Approved for customers');
   });
 
+  test('[VIS-009] a blurred area never reaches customers, who get a blurred copy', async ({
+    page,
+    browser,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Blur Fencing');
+    const org = user.organization.id;
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Pia',
+      lastName: 'Private',
+    });
+    const project = await api<{ id: string }>(page, org, '/projects', {
+      name: 'Front fence',
+      customerId: customer.id,
+    });
+    await page.goto(`/app/projects/${project.id}`);
+    await page
+      .getByTestId('media-file-input')
+      .setInputFiles([{ name: 'fence.png', mimeType: 'image/png', buffer: png(160, 120) }]);
+    const tile = page.getByRole('button', { name: /Open fence\.png/ });
+    await expect(tile.locator('img')).toBeVisible({ timeout: 20_000 });
+
+    await tile.click();
+    const viewer = page.getByRole('dialog', { name: 'fence.png' });
+    await viewer.getByRole('button', { name: 'Mark up' }).click();
+    await viewer.getByRole('button', { name: 'Blur' }).click();
+    await expect(viewer.getByTestId('blur-help')).toContainText(
+      'Customers never see a blurred area',
+    );
+    await expect(viewer.getByRole('group', { name: 'Colour' })).toBeHidden();
+    const canvas = viewer.getByTestId('markup-canvas');
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.6, { steps: 5 });
+    await page.mouse.up();
+    await expect(viewer.getByText('1 blurred area')).toBeVisible();
+    await expect(viewer.getByTestId('blur-area')).toHaveCount(1);
+    await expectNoA11yViolations(page);
+    await viewer.getByRole('button', { name: 'Save markup' }).click();
+    await expect(viewer.getByTestId('markup-summary')).toContainText('1 blurred area');
+    // The worker makes the copy in the background; the viewer checks back until it is ready.
+    await expect(viewer.getByTestId('redaction-status')).toHaveText(
+      'Customers see a blurred copy.',
+      { timeout: 20_000 },
+    );
+    const media = await page.request.get(`/api/v1/projects/${project.id}/media`, {
+      headers: { 'x-organization-id': org },
+    });
+    const photoId = ((await media.json()) as { data: { id: string }[] }).data[0]!.id;
+    await page.keyboard.press('Escape');
+
+    // A customer link shows the blurred copy, not the preview of the original.
+    const created = await api<{ url: string }>(page, org, `/projects/${project.id}/share-links`, {
+      kind: 'gallery',
+      title: 'Fence photos',
+      items: [{ mediaId: photoId }],
+    });
+    const visitor = await (await browser.newContext()).newPage();
+    const url = new URL(created.url);
+    await visitor.goto(url.pathname + url.hash);
+    await expect(visitor.getByRole('heading', { level: 1, name: 'Fence photos' })).toBeVisible();
+    const shown = visitor.getByRole('main').locator('img[src*="/media/"]');
+    await expect(shown).toHaveCount(1);
+    await expect(shown).toHaveAttribute('src', /redacted-r1\.webp/);
+    await expect(visitor.getByTestId('blur-area')).toHaveCount(0);
+    await visitor.context().close();
+  });
+
   test('[VIS-013] albums, bulk actions and the company photo feed', async ({ page }) => {
     const user = await signUpWithOrganization(page, 'Album Builders');
     const org = user.organization.id;

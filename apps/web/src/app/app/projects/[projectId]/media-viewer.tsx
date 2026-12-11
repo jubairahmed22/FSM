@@ -72,6 +72,8 @@ export function MediaViewer({
   const [history, setHistory] = useState<AnnotationHistory | null>(null);
   const [showMarkup, setShowMarkup] = useState(true);
   const [editing, setEditing] = useState<AnnotationObject[] | null>(null);
+  // Blur areas someone without media.manage may not take away (VIS-009).
+  const [locked, setLocked] = useState<ReadonlySet<AnnotationObject>>(new Set());
   const [shareable, setShareable] = useState(false);
   const [latestShareable, setLatestShareable] = useState(false);
   const [natural, setNatural] = useState<number | null>(null);
@@ -108,6 +110,15 @@ export function MediaViewer({
     },
     [m.id, organizationId],
   );
+  // The blurred copy is made in the background: check back until it is ready or failed.
+  const redactionPending =
+    history?.selected?.revision === latest && history?.selected?.redaction?.status === 'pending';
+  useEffect(() => {
+    if (!redactionPending) return;
+    const timer = setTimeout(() => void loadMarkup(), 1500);
+    return () => clearTimeout(timer);
+  }, [redactionPending, history, loadMarkup]);
+
   useEffect(() => {
     if (m.annotationRevision === null) return;
     let live = true;
@@ -433,9 +444,12 @@ export function MediaViewer({
               </h3>
               <MarkupToolbar
                 tools={tools}
-                canUndo={editing.length > 0}
-                onUndo={() => setEditing(editing.slice(0, -1))}
-                onClear={() => setEditing([])}
+                canUndo={editing.some((o) => !locked.has(o))}
+                onUndo={() => {
+                  const last = editing.findLastIndex((o) => !locked.has(o));
+                  if (last >= 0) setEditing(editing.filter((_, i) => i !== last));
+                }}
+                onClear={() => setEditing(editing.filter((o) => locked.has(o)))}
               />
               <p className="text-caption text-secondary" aria-live="polite">
                 {editing.length
@@ -480,6 +494,19 @@ export function MediaViewer({
                       Revision {history.selected.revision} by {history.selected.author.name}
                       {history.selected.shareable ? ' · customers may see it' : ' · internal'}
                     </span>
+                    {history.selected.redaction ? (
+                      <span
+                        className="block text-caption text-secondary"
+                        data-testid="redaction-status"
+                        aria-live="polite"
+                      >
+                        {history.selected.redaction.status === 'ready'
+                          ? 'Customers see a blurred copy.'
+                          : history.selected.redaction.status === 'pending'
+                            ? 'Making the blurred copy for customers…'
+                            : 'The blurred copy could not be made. Save the markup again; until then the photo cannot go into reports or links.'}
+                      </span>
+                    ) : null}
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -515,7 +542,11 @@ export function MediaViewer({
                   onClick={() => {
                     setPlacing(false);
                     setShareable(latestShareable);
-                    setEditing(history?.selected?.objects ?? []);
+                    const start = history?.selected?.objects ?? [];
+                    setLocked(
+                      new Set(canManageMedia ? [] : start.filter((o) => o.type === 'blur')),
+                    );
+                    setEditing(start);
                   }}
                   className={`${secondaryButton} justify-self-start`}
                 >
