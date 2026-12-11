@@ -228,6 +228,63 @@ describe('[NOT-001] [NOT-002] notifications', () => {
     });
   });
 
+  it('[SCH-002][PRD 17.2] a rescheduled then cancelled visit agrees across calendar, notices and audit', async () => {
+    const s = await setup();
+    await s.owner.agent
+      .put('/api/v1/settings/notifications')
+      .set(s.h)
+      .send({ customerVisitEmails: true })
+      .expect(200);
+    const tech = await s.owner.addMember('technician', 'Tara Tech');
+    const booked = await s.owner.agent
+      .post(`/api/v1/jobs/${s.job.id}/visits`)
+      .set(s.h)
+      .send({ ...window('2027-06-07', '09:00', 2), assigneeIds: [tech.userId] })
+      .expect(201);
+    const visit = booked.body.visits[0];
+    const moved = await s.owner.agent
+      .patch(`/api/v1/visits/${visit.id}`)
+      .set(s.h)
+      .send({ version: visit.version, ...window('2027-06-08', '14:00', 2) })
+      .expect(200);
+    const calendar = async () =>
+      (
+        await s.owner.agent
+          .get('/api/v1/schedule?from=2027-06-07T00:00:00Z&to=2027-06-09T00:00:00Z')
+          .set(s.h)
+          .expect(200)
+      ).body.visits.map((v: { id: string; startAt: string; status: string }) => [
+        v.id,
+        v.startAt,
+        v.status,
+      ]);
+    expect(await calendar()).toEqual([[visit.id, '2027-06-08T14:00:00.000Z', 'scheduled']]);
+
+    await s.owner.agent
+      .post(`/api/v1/visits/${visit.id}/cancel`)
+      .set(s.h)
+      .send({ version: moved.body.visits[0].version, reason: 'Part on back order' })
+      .expect(200);
+    expect(await calendar()).toEqual([[visit.id, '2027-06-08T14:00:00.000Z', 'cancelled']]);
+
+    // The technician and the customer each hear about every step, in order.
+    const kinds = async (template: string) =>
+      (await messages(s.owner.organizationId, template)).map((m) => m.payload?.kind);
+    expect(await kinds('visit_staff')).toEqual(['scheduled', 'rescheduled', 'cancelled']);
+    expect(await kinds('visit_customer')).toEqual(['scheduled', 'rescheduled', 'cancelled']);
+    const audit = await sql.query(
+      `select action, metadata->>'reason' as reason from audit_events
+        where entity_type = 'job' and metadata->>'visitId' = $1 order by occurred_at, id`,
+      [visit.id],
+    );
+    expect(audit.rows.map((r) => r.action)).toEqual(
+      expect.arrayContaining(['visit.created', 'visit.rescheduled', 'visit.cancelled']),
+    );
+    expect(audit.rows.find((r) => r.action === 'visit.cancelled')?.reason).toBe(
+      'Part on back order',
+    );
+  });
+
   it('[JOB-002] internal job instructions stay out of customer emails and invoices unless shareable', async () => {
     const s = await setup();
     await s.owner.agent
@@ -364,6 +421,64 @@ describe('[NOT-001] [NOT-002] notifications', () => {
       },
     });
     expect(String(response!.payload!.quoteUrl)).toMatch(new RegExp(`/app/quotes/${quote.id}$`));
+  });
+
+  it('[NOT-001][PRD 17.2] a failed quote email leaves the quote issued and shows in the log', async () => {
+    const s = await setup();
+    const quote = (
+      await s.owner.agent
+        .post('/api/v1/quotes')
+        .set(s.h)
+        .send({
+          customerId: s.customer.id,
+          serviceLocationId: s.location.id,
+          title: 'Boiler swap',
+          lines: [
+            {
+              itemType: 'service',
+              name: 'Fit',
+              quantity: '1',
+              unitPrice: '100',
+              taxTreatment: 'taxable',
+            },
+          ],
+        })
+        .expect(201)
+    ).body;
+    const sent = await s.owner.agent
+      .post(`/api/v1/quotes/${quote.id}/send`)
+      .set(s.h)
+      .send({ version: quote.version, email: 'bounce@example.test' })
+      .expect(200);
+    const {
+      rows: [email],
+    } = await sql.query<{ id: string }>(
+      `select id from notification_messages where organization_id = $1 and template = 'quote'`,
+      [s.owner.organizationId],
+    );
+    // The worker reports the provider's failure, as its delivery recorder does.
+    await sql.query(
+      `update notification_messages set status = 'failed', attempts = attempts + 1,
+         last_error = 'mailbox [address] unavailable' where id = $1`,
+      [email!.id],
+    );
+
+    const after = (await s.owner.agent.get(`/api/v1/quotes/${quote.id}`).set(s.h).expect(200)).body;
+    expect(after.status).toBe('sent');
+    await anonymous()
+      .post('/api/v1/public/quotes/view')
+      .send({ token: sent.body.customerUrl.split('#')[1] })
+      .expect(200);
+    const log = await s.owner.agent
+      .get('/api/v1/notifications?template=quote')
+      .set(s.h)
+      .expect(200);
+    expect(log.body.data[0]).toMatchObject({
+      id: email!.id,
+      status: 'failed',
+      attempts: 1,
+      lastError: 'mailbox [address] unavailable',
+    });
   });
 
   it('lists the delivery log for managers and sends a test email', async () => {

@@ -189,7 +189,7 @@ describe('[VIS-016][JOB-004][JOB-005][TEC-005] checklists, signatures and comple
     expect(list.body.data.map((x: { name: string }) => x.name)).toEqual(['Boiler service']);
   });
 
-  it('[JOB-005][TEC-003] a required checklist blocks the visit until evidence or an audited exception', async () => {
+  it('[JOB-005][TEC-003][PRD 17.2] a required checklist blocks the visit until evidence or an audited exception', async () => {
     const s = await setup();
     const tpl = await publishedTemplate(s.owner.agent, s.h);
     const run = (

@@ -113,7 +113,7 @@ describe('[FIN-001][FIN-002][FIN-003][FIN-004][FIN-005][CUS-002][JOB-006] invoic
     expect(past.body.errors[0].path).toBe('body.dueDate');
   });
 
-  it('issues an immutable invoice with a customer link that hides internal data', async () => {
+  it('[FIN-002][PRD 17.2] issues an immutable invoice with a customer link that hides internal data', async () => {
     const s = await setup();
     const draft = (await s.create().expect(201)).body;
     const issued = (
@@ -164,6 +164,27 @@ describe('[FIN-001][FIN-002][FIN-003][FIN-004][FIN-005][CUS-002][JOB-006] invoic
     expect(view.body).toMatchObject({ status: 'issued', balance: '100.00', paid: '0.00' });
     expect(view.body.document).toMatchObject({ issued: true, number: 'INV-0001' });
     expect(JSON.stringify(view.body)).not.toContain('SECRET-INVOICE-NOTE');
+
+    // PRD 17.2: renaming the customer and changing their address leaves the issued invoice as sent.
+    const before = view.body.document.customer;
+    await s.owner.agent
+      .patch(`/api/v1/customers/${s.customer.id}`)
+      .set(s.h)
+      .send({ version: s.customer.version, firstName: 'Renamed' })
+      .expect(200);
+    await s.owner.agent
+      .patch(`/api/v1/locations/${s.location.id}`)
+      .set(s.h)
+      .send({ version: s.location.version, line1: '99 Moved Street' })
+      .expect(200);
+    const again = await anonymous()
+      .post('/api/v1/public/invoices/view')
+      .send({ token })
+      .expect(200);
+    expect(again.body.document.customer).toEqual(before);
+    expect(again.body.document.lines).toEqual(view.body.document.lines);
+    expect(JSON.stringify(again.body)).not.toContain('Renamed');
+    expect(JSON.stringify(again.body)).not.toContain('Moved Street');
     expect(JSON.stringify(view.body)).not.toContain('unitCost');
     const viewed = (await s.owner.agent.get(`/api/v1/invoices/${draft.id}`).set(s.h)).body;
     expect(viewed.firstViewedAt).not.toBeNull();

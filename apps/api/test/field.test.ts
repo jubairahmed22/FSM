@@ -190,6 +190,68 @@ describe('[TEC-001][TEC-002][TEC-003][TEC-004][TEC-006] technician field work', 
     expect(ops.rows[0].n).toBe(3);
   });
 
+  it('[JOB-003][TEC-004][PRD 17.2] two visits and three technicians keep separate assignment and work histories', async () => {
+    const s = await setup();
+    const cara = await s.owner.addMember('technician', 'Cara Tech');
+    await s.owner.agent
+      .post(`/api/v1/visits/${s.visit.id}/assignments`)
+      .set(s.h)
+      .send({ userId: s.ben.userId, override: { reason: 'Two-person lift' } })
+      .expect(200);
+    const second = await s.owner.agent
+      .post(`/api/v1/jobs/${s.job.id}/visits`)
+      .set(s.h)
+      .send({
+        startAt: minutesAgo(30),
+        endAt: new Date(Date.now() + 90 * 60_000).toISOString(),
+        assigneeIds: [s.ben.userId, cara.userId],
+        override: { reason: 'Same-day second crew' },
+      })
+      .expect(201);
+    const visit2 = second.body.visits.find((v: { id: string }) => v.id !== s.visit.id).id;
+
+    // Each technician works only their own visits, each with their own clock.
+    await act(s, s.tara.agent, 'en_route', { occurredAt: minutesAgo(25) }).expect(200);
+    await act(s, s.tara.agent, 'arrive', { occurredAt: minutesAgo(20) }).expect(200);
+    await act(s, s.ben.agent, 'arrive', { occurredAt: minutesAgo(15), visitId: visit2 }).expect(
+      200,
+    );
+    await act(s, cara.agent, 'arrive', { occurredAt: minutesAgo(10), visitId: s.visit.id }).expect(
+      404,
+    );
+
+    const { rows: entries } = await sql.query(
+      `select v.id = $2 as first, u.name, t.kind from time_entries t
+       join job_visits v on v.id = t.visit_id join users u on u.id = t.user_id
+       where v.job_id = $1 order by t.started_at`,
+      [s.job.id, s.visit.id],
+    );
+    expect(entries).toEqual([
+      { first: true, name: 'Tara Tech', kind: 'travel' },
+      { first: true, name: 'Tara Tech', kind: 'on_site' },
+      { first: false, name: 'Ben Tech', kind: 'on_site' },
+    ]);
+    const { rows: crews } = await sql.query(
+      `select v.id = $2 as first, array_agg(u.name || ': ' || a.status order by u.name) as crew
+       from visit_assignments a join job_visits v on v.id = a.visit_id join users u on u.id = a.user_id
+       where v.job_id = $1 and a.status <> 'removed' group by v.id order by 1 desc`,
+      [s.job.id, s.visit.id],
+    );
+    expect(crews).toEqual([
+      { first: true, crew: ['Ben Tech: assigned', 'Tara Tech: started'] },
+      { first: false, crew: ['Ben Tech: started', 'Cara Tech: assigned'] },
+    ]);
+    const job = (await s.owner.agent.get(`/api/v1/jobs/${s.job.id}`).set(s.h).expect(200)).body;
+    expect(
+      job.visits.map((v: { id: string; status: string }) => [v.id === s.visit.id, v.status]),
+    ).toEqual(
+      expect.arrayContaining([
+        [true, 'on_site'],
+        [false, 'on_site'],
+      ]),
+    );
+  });
+
   it('[TEC-003] refuses bad device times and reused operation ids', async () => {
     const s = await setup();
     const future = await act(s, s.tara.agent, 'en_route', {

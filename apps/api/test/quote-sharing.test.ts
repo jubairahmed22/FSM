@@ -151,7 +151,7 @@ describe('[QUO-003][QUO-004][CUS-001] sending quotes and customer responses', ()
     await finance.agent.post(s.at('/send')).set(s.h).send({ version: s.quote.version }).expect(403);
   });
 
-  it('[CUS-001] lets the customer view and approve only the current revision', async () => {
+  it('[CUS-001][QUO-005][PRD 17.2] lets the customer approve only the current revision, which becomes the job once', async () => {
     const s = await draft();
     let quote = s.quote;
     const first = await s.owner.agent
@@ -291,6 +291,23 @@ describe('[QUO-003][QUO-004][CUS-001] sending quotes and customer responses', ()
       [2, '80.00'],
       [1, '100.00'],
     ]);
+
+    // The job is made exactly once, from the approved revision 2.
+    const current = (await s.owner.agent.get(s.at()).set(s.h).expect(200)).body;
+    const convert = () =>
+      s.owner.agent.post(s.at('/convert-to-job')).set(s.h).send({ version: current.version });
+    const [a, b] = await Promise.all([convert(), convert()]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    const job = (a.status === 201 ? a : b).body;
+    expect(job).toMatchObject({
+      quote: { id: s.quote.id, revision: 2 },
+      totals: { total: '80.00' },
+      lines: [{ name: 'Labour', lineTotal: '80.00' }],
+    });
+    const jobs = await sql.query(`select count(*)::int as n from jobs where quote_id = $1`, [
+      s.quote.id,
+    ]);
+    expect(jobs.rows[0].n).toBe(1);
   });
 
   it('[CUS-001] revokes, replaces and expires links', async () => {
