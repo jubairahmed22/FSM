@@ -599,6 +599,10 @@ The GA gate needs a tested backup restore, payment provider approval (D-4), revi
 
 Automated tests after GA preparation part 1: 906 unit/integration (domain 98, contracts 9, database 38, worker 25, API 736) and 52 Playwright E2E.
 
+**Onboarding and customer import (part 2).** PRD §19.3 asks for "a clean CSV template with field mapping and duplicate preview". Customers → Import CSV reads the file in the browser (RFC 4180 parser in `@fsm/domain`), suggests a field for each heading, and refuses two columns matched to one field. `POST /customers/import/preview` validates every row with the same schema as the customer form and flags rows whose email or phone matches an existing customer or an earlier row. It writes nothing. `POST /customers/import` creates each row in its own savepoint and skips duplicates unless the user ticked "Create anyway". It records the override, a per-customer audit event carrying the import id, and one `customer.imported` summary. Both routes need `customer.create`, and a file is limited to 1,000 rows. [`docs/runbooks/onboarding-import.md`](../runbooks/onboarding-import.md) covers the setup order for a new organization, the template columns and the common support questions.
+
+Automated tests after GA preparation part 2: 920 unit/integration (domain 103, API 745) and 53 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

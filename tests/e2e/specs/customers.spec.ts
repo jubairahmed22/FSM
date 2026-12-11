@@ -236,3 +236,73 @@ test.describe('[CRM-001..004] customers', () => {
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Boiler quote');
   });
 });
+
+test.describe('customer CSV import (PRD 19.3)', () => {
+  test('a spreadsheet is mapped, previewed with duplicates and imported', async ({ page }) => {
+    const { organization } = await signUpWithOrganization(page, 'Import Heating');
+    await post(page, organization.id, '/customers', {
+      customerType: 'individual',
+      firstName: 'Existing',
+      lastName: 'Person',
+      email: 'kept@import.test',
+    });
+
+    const csv = [
+      'First Name,Surname,E-mail,Mobile,Street Address,Town,Zip,Favourite colour',
+      'Nia,North,nia@import.test,312 555 0101,"1 Elm St, Unit 2",Chicago,60601,blue',
+      'Kept,Again,KEPT@import.test,,,,,red',
+      ',,broken-email,,,,,green',
+    ].join('\r\n');
+
+    await page.goto('/app/customers');
+    await page.getByRole('link', { name: 'Import CSV' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Import customers' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Download template' })).toHaveAttribute(
+      'download',
+      'customer-import-template.csv',
+    );
+    await page.getByLabel('CSV file', { exact: true }).setInputFiles({
+      name: 'old-system.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv),
+    });
+    await expect(page.getByTestId('import-file')).toHaveText('old-system.csv: 3 rows');
+
+    // Headings were matched automatically; the unknown column is ignored.
+    await expect(page.getByRole('combobox', { name: 'Import First Name as' })).toHaveValue(
+      'firstName',
+    );
+    await expect(page.getByRole('combobox', { name: 'Import Zip as' })).toHaveValue('postalCode');
+    await expect(page.getByRole('combobox', { name: 'Import Favourite colour as' })).toHaveValue(
+      '',
+    );
+    // Mapping two columns to one field is caught before anything is sent.
+    await page.getByRole('combobox', { name: 'Import Favourite colour as' }).selectOption('email');
+    await expect(page.getByText('Two columns are matched to Email. Pick one.')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Check rows' })).toBeDisabled();
+    await page.getByRole('combobox', { name: 'Import Favourite colour as' }).selectOption('');
+    await expectNoA11yViolations(page);
+
+    await page.getByRole('button', { name: 'Check rows' }).click();
+    await expect(page.getByTestId('import-counts')).toHaveText(
+      '1 ready, 1 possible duplicates, 1 with problems.',
+    );
+    const duplicate = page.locator('tr[data-row="2"]');
+    await expect(duplicate).toContainText('Possible duplicate');
+    await expect(duplicate.getByRole('link', { name: 'Existing Person' })).toBeVisible();
+    await expect(page.locator('tr[data-row="3"]')).toContainText('Email:');
+    await expectNoA11yViolations(page);
+
+    await duplicate.getByLabel('Create anyway').check();
+    await page.getByRole('button', { name: 'Import 2 customers' }).click();
+    await expect(page.getByTestId('import-result')).toHaveText(
+      '2 created, 0 skipped as duplicates, 1 not imported.',
+    );
+    await expect(page.getByText('Rows not imported: 3.')).toBeVisible();
+
+    await page.getByRole('link', { name: 'View customers' }).click();
+    await page.getByRole('link', { name: 'Nia North' }).click();
+    await expect(page.getByTestId('location-row')).toContainText('1 Elm St, Unit 2');
+    await expect(page.getByTestId('location-row')).toContainText('Chicago');
+  });
+});

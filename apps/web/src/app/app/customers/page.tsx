@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Building2, Download, Plus, ShieldAlert, User, Users } from 'lucide-react';
+import { Building2, Download, Plus, ShieldAlert, Upload, User, Users } from 'lucide-react';
 import type { CustomerSummary } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
@@ -77,6 +77,12 @@ export default async function CustomersPage({ searchParams }: { searchParams: Pr
                 <Download aria-hidden="true" className="size-4" />
                 Export CSV
               </a>
+            ) : null}
+            {permissions.has('customer.create') ? (
+              <Link href="/app/customers/import" className={secondaryButton}>
+                <Upload aria-hidden="true" className="size-4" />
+                Import CSV
+              </Link>
             ) : null}
             {permissions.has('customer.create') ? (
               <Link href="/app/customers/new" className={primaryButton}>

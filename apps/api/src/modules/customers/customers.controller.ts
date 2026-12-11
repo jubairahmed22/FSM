@@ -4,6 +4,8 @@ import {
   type CreateContactInput,
   type CreateCustomerInput,
   type CreateLocationInput,
+  type CustomerImportInput,
+  type CustomerImportPreviewInput,
   type CustomerListQuery,
   type DuplicateQuery,
   type UpdateContactInput,
@@ -20,7 +22,7 @@ type ContactParams = { customerId: string; contactId: string };
 type LocationParams = { locationId: string };
 
 /**
- * CRM (EPIC-04). Static paths (/customers/export, /customers/duplicates) are declared before
+ * CRM (EPIC-04). Static paths (/customers/export, /customers/duplicates, /customers/import) are declared before
  * /customers/{customerId} so the router matches them first.
  */
 @Controller()
@@ -43,6 +45,16 @@ export class CustomersController {
   @Contract(customerRoutes.duplicates)
   duplicates(@Tenant() t: TenantContext, @Input('query') q: DuplicateQuery) {
     return this.customers.duplicates(t, q);
+  }
+
+  @Contract(customerRoutes.importPreview)
+  importPreview(@Tenant() t: TenantContext, @Input('body') body: CustomerImportPreviewInput) {
+    return this.customers.importPreview(t, body);
+  }
+
+  @Contract(customerRoutes.import)
+  import(@Tenant() t: TenantContext, @Input('body') body: CustomerImportInput) {
+    return this.customers.import(t, body);
   }
 
   @Contract(customerRoutes.create)

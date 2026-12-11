@@ -252,6 +252,87 @@ export const CreateNoteSchema = z
   .object({ body: z.string().trim().min(1, 'Write a note').max(10000) })
   .meta({ id: 'CreateCustomerNote' });
 
+// ---- Import (PRD 19.3) -------------------------------------------------------------------------
+
+/** Column names of the CSV template, in order. Any column may be blank or missing. */
+export const CUSTOMER_IMPORT_FIELDS = [
+  'customerType',
+  'firstName',
+  'lastName',
+  'companyName',
+  'email',
+  'phone',
+  'tags',
+  'internalNotes',
+  'serviceEmails',
+  'locationName',
+  'line1',
+  'line2',
+  'city',
+  'region',
+  'postalCode',
+  'countryCode',
+  'accessInstructions',
+] as const;
+export type CustomerImportField = (typeof CUSTOMER_IMPORT_FIELDS)[number];
+export const CUSTOMER_IMPORT_MAX_ROWS = 1000;
+
+/**
+ * One mapped CSV row: raw text keyed by template field. The server parses and validates each row
+ * on its own, so one bad row never rejects the file.
+ */
+export const CustomerImportRowSchema = z
+  .object(
+    Object.fromEntries(
+      CUSTOMER_IMPORT_FIELDS.map((f) => [f, z.string().max(10000).optional()]),
+    ) as Record<CustomerImportField, z.ZodOptional<z.ZodString>>,
+  )
+  .meta({ id: 'CustomerImportRow' });
+
+export const CustomerImportPreviewSchema = z
+  .object({ rows: z.array(CustomerImportRowSchema).min(1).max(CUSTOMER_IMPORT_MAX_ROWS) })
+  .meta({ id: 'CustomerImportPreviewRequest' });
+
+const ImportFieldError = z.object({ field: z.string(), message: z.string() });
+
+export const CustomerImportPreviewRowSchema = z
+  .object({
+    /** 1-based position of the row in the request (the CSV line minus the header). */
+    row: z.int(),
+    status: z.enum(['ready', 'invalid', 'duplicate']),
+    displayName: z.string().nullable(),
+    errors: z.array(ImportFieldError),
+    /** Existing active customers with the same email or phone. */
+    matches: z.array(CustomerSummarySchema),
+    /** An earlier row in this file with the same email or phone. */
+    duplicateOfRow: z.int().nullable(),
+  })
+  .meta({ id: 'CustomerImportPreviewRow' });
+
+export const CustomerImportPreviewResultSchema = z
+  .object({
+    rows: z.array(CustomerImportPreviewRowSchema),
+    counts: z.object({ ready: z.int(), invalid: z.int(), duplicate: z.int() }),
+  })
+  .meta({ id: 'CustomerImportPreview' });
+
+export const CustomerImportSchema = z
+  .object({
+    rows: z.array(CustomerImportRowSchema).min(1).max(CUSTOMER_IMPORT_MAX_ROWS),
+    /** Row numbers flagged as duplicates that should be created anyway. Others are skipped. */
+    createDuplicates: z.array(z.int().min(1)).max(CUSTOMER_IMPORT_MAX_ROWS).default([]),
+  })
+  .meta({ id: 'CustomerImportRequest' });
+
+export const CustomerImportResultSchema = z
+  .object({
+    importId: z.uuid(),
+    created: z.array(z.object({ row: z.int(), customerId: z.uuid(), displayName: z.string() })),
+    skipped: z.array(z.object({ row: z.int(), matchedCustomerIds: z.array(z.uuid()) })),
+    failed: z.array(z.object({ row: z.int(), errors: z.array(ImportFieldError) })),
+  })
+  .meta({ id: 'CustomerImportResult' });
+
 export type CustomerSummary = z.infer<typeof CustomerSummarySchema>;
 export type Customer = z.infer<typeof CustomerSchema>;
 export type CustomerContact = z.infer<typeof CustomerContactSchema>;
@@ -265,6 +346,12 @@ export type CreateContactInput = z.output<typeof CreateContactSchema>;
 export type UpdateContactInput = z.output<typeof UpdateContactSchema>;
 export type CustomerListQuery = z.output<typeof CustomerListQuerySchema>;
 export type DuplicateQuery = z.output<typeof DuplicateQuerySchema>;
+export type CustomerImportRow = z.output<typeof CustomerImportRowSchema>;
+export type CustomerImportPreviewInput = z.output<typeof CustomerImportPreviewSchema>;
+export type CustomerImportPreviewRow = z.infer<typeof CustomerImportPreviewRowSchema>;
+export type CustomerImportPreviewResult = z.infer<typeof CustomerImportPreviewResultSchema>;
+export type CustomerImportInput = z.output<typeof CustomerImportSchema>;
+export type CustomerImportResult = z.infer<typeof CustomerImportResultSchema>;
 
 const customerParams = z.object({ customerId: Uuid });
 const read = { kind: 'organization', permission: 'customer.read' } as const;
@@ -304,6 +391,26 @@ export const customerRoutes = {
     access: read,
     request: { query: DuplicateQuerySchema },
     responses: { 200: z.object({ data: z.array(CustomerSummarySchema) }) },
+  }),
+  importPreview: defineRoute({
+    operationId: 'previewCustomerImport',
+    method: 'post',
+    path: '/customers/import/preview',
+    summary: 'Validate mapped CSV rows and flag duplicates without writing anything',
+    tags: ['Customers'],
+    access: { kind: 'organization', permission: 'customer.create' },
+    request: { body: CustomerImportPreviewSchema },
+    responses: { 200: CustomerImportPreviewResultSchema },
+  }),
+  import: defineRoute({
+    operationId: 'importCustomers',
+    method: 'post',
+    path: '/customers/import',
+    summary: 'Create customers from mapped CSV rows; each row succeeds or fails on its own',
+    tags: ['Customers'],
+    access: { kind: 'organization', permission: 'customer.create' },
+    request: { body: CustomerImportSchema },
+    responses: { 200: CustomerImportResultSchema },
   }),
   create: defineRoute({
     operationId: 'createCustomer',

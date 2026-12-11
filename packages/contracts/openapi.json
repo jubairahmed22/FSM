@@ -5978,6 +5978,226 @@
         "x-permission": "data.export"
       }
     },
+    "/customers/import": {
+      "post": {
+        "operationId": "importCustomers",
+        "summary": "Create customers from mapped CSV rows; each row succeeds or fails on its own",
+        "tags": [
+          "Customers"
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerImportResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "customer.create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerImportRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/customers/import/preview": {
+      "post": {
+        "operationId": "previewCustomerImport",
+        "summary": "Validate mapped CSV rows and flag duplicates without writing anything",
+        "tags": [
+          "Customers"
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerImportPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "customer.create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerImportPreviewRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/field/visits": {
       "get": {
         "operationId": "listFieldVisits",
@@ -36832,6 +37052,501 @@
               "email",
               "phone",
               "isPrimary"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "CustomerImportPreview": {
+        "$ref": "#/$defs/CustomerImportPreview",
+        "$defs": {
+          "CustomerImportPreview": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/CustomerImportPreviewRow"
+                }
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "ready": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "invalid": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "duplicate": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "ready",
+                  "invalid",
+                  "duplicate"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "rows",
+              "counts"
+            ],
+            "additionalProperties": false
+          },
+          "CustomerImportPreviewRow": {
+            "type": "object",
+            "properties": {
+              "row": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "invalid",
+                  "duplicate"
+                ]
+              },
+              "displayName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "matches": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/CustomerSummary"
+                }
+              },
+              "duplicateOfRow": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "row",
+              "status",
+              "displayName",
+              "errors",
+              "matches",
+              "duplicateOfRow"
+            ],
+            "additionalProperties": false
+          },
+          "CustomerSummary": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "customerType": {
+                "type": "string",
+                "enum": [
+                  "individual",
+                  "business"
+                ]
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "email": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "phone": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "archived"
+                ]
+              },
+              "primaryCity": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "id",
+              "customerType",
+              "displayName",
+              "email",
+              "phone",
+              "tags",
+              "status",
+              "primaryCity",
+              "createdAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "CustomerImportPreviewRequest": {
+        "$ref": "#/$defs/CustomerImportPreviewRequest",
+        "$defs": {
+          "CustomerImportPreviewRequest": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "minItems": 1,
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/CustomerImportRow"
+                }
+              }
+            },
+            "required": [
+              "rows"
+            ]
+          },
+          "CustomerImportRow": {
+            "type": "object",
+            "properties": {
+              "customerType": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "firstName": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "lastName": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "companyName": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "phone": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "tags": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "internalNotes": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "serviceEmails": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "locationName": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "line1": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "line2": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "city": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "region": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "postalCode": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "countryCode": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "accessInstructions": {
+                "type": "string",
+                "maxLength": 10000
+              }
+            }
+          }
+        }
+      },
+      "CustomerImportRequest": {
+        "$ref": "#/$defs/CustomerImportRequest",
+        "$defs": {
+          "CustomerImportRequest": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "minItems": 1,
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/CustomerImportRow"
+                }
+              },
+              "createDuplicates": {
+                "default": [],
+                "maxItems": 1000,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "required": [
+              "rows"
+            ]
+          },
+          "CustomerImportRow": {
+            "type": "object",
+            "properties": {
+              "customerType": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "firstName": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "lastName": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "companyName": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "phone": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "tags": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "internalNotes": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "serviceEmails": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "locationName": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "line1": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "line2": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "city": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "region": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "postalCode": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "countryCode": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "accessInstructions": {
+                "type": "string",
+                "maxLength": 10000
+              }
+            }
+          }
+        }
+      },
+      "CustomerImportResult": {
+        "$ref": "#/$defs/CustomerImportResult",
+        "$defs": {
+          "CustomerImportResult": {
+            "type": "object",
+            "properties": {
+              "importId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "created": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "row": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "customerId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "row",
+                    "customerId",
+                    "displayName"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "skipped": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "row": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "matchedCustomerIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      }
+                    }
+                  },
+                  "required": [
+                    "row",
+                    "matchedCustomerIds"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "row": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "field": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "field",
+                          "message"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "row",
+                    "errors"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "importId",
+              "created",
+              "skipped",
+              "failed"
             ],
             "additionalProperties": false
           }

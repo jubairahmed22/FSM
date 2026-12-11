@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   CreateContactInput,
@@ -5,6 +6,11 @@ import type {
   CreateLocationInput,
   Customer,
   CustomerContact,
+  CustomerImportInput,
+  CustomerImportPreviewInput,
+  CustomerImportPreviewResult,
+  CustomerImportPreviewRow,
+  CustomerImportResult,
   CustomerListQuery,
   CustomerSummary,
   DuplicateQuery,
@@ -52,6 +58,7 @@ import {
   phoneDigitsOf,
   toCsv,
 } from './customer-rules.js';
+import { parseImportRow } from './customer-import.js';
 
 const EXPORT_LIMIT = 10_000;
 
@@ -316,7 +323,17 @@ export class CustomersService {
   // ---- Customers -----------------------------------------------------------------------------
 
   create(tenant: TenantContext, input: CreateCustomerInput): Promise<Customer> {
-    return this.tx(tenant, async (tx) => {
+    return this.tx(tenant, async (tx) => this.load(tx, await this.createIn(tx, tenant, input)));
+  }
+
+  /** Inserts the customer (and optional first location), audits it and queues the event. */
+  private async createIn(
+    tx: Transaction,
+    tenant: TenantContext,
+    input: CreateCustomerInput,
+    auditExtra: Record<string, unknown> = {},
+  ): Promise<string> {
+    {
       const phoneDigits = phoneDigitsOf(input.phone);
       const duplicateOverride = await this.checkDuplicates(
         tx,
@@ -358,6 +375,7 @@ export class CustomersService {
         {
           customerType: input.customerType,
           ...(duplicateOverride ? { duplicateOverride } : {}),
+          ...auditExtra,
         },
       );
       await enqueueOutboxEvent(tx, {
@@ -367,7 +385,151 @@ export class CustomersService {
         aggregateId: customerId,
         payload: {},
       });
-      return this.load(tx, customerId);
+      return customerId;
+    }
+  }
+
+  // ---- Import (PRD 19.3) ---------------------------------------------------------------------
+
+  private async importDefaults(tx: Transaction, tenant: TenantContext) {
+    const [org] = await tx
+      .select({ countryCode: organizations.countryCode })
+      .from(organizations)
+      .where(eq(organizations.id, tenant.organizationId));
+    return { countryCode: org!.countryCode };
+  }
+
+  /** Validates every row and flags duplicates against existing customers and earlier rows. */
+  importPreview(
+    tenant: TenantContext,
+    input: CustomerImportPreviewInput,
+  ): Promise<CustomerImportPreviewResult> {
+    return this.tx(tenant, async (tx) => {
+      const defaults = await this.importDefaults(tx, tenant);
+      const seenEmail = new Map<string, number>();
+      const seenPhone = new Map<string, number>();
+      const rows: CustomerImportPreviewRow[] = [];
+      for (const [i, raw] of input.rows.entries()) {
+        const row = i + 1;
+        const parsed = parseImportRow(raw, defaults);
+        if (!parsed.ok) {
+          rows.push({
+            row,
+            status: 'invalid',
+            displayName: null,
+            errors: parsed.errors,
+            matches: [],
+            duplicateOfRow: null,
+          });
+          continue;
+        }
+        const { input: customer } = parsed;
+        const phoneDigits = phoneDigitsOf(customer.phone);
+        const matches = (await this.findDuplicates(tx, { email: customer.email, phoneDigits })).map(
+          toSummary,
+        );
+        const duplicateOfRow =
+          (customer.email ? seenEmail.get(customer.email) : undefined) ??
+          (phoneDigits ? seenPhone.get(phoneDigits) : undefined) ??
+          null;
+        if (customer.email && !seenEmail.has(customer.email)) seenEmail.set(customer.email, row);
+        if (phoneDigits && !seenPhone.has(phoneDigits)) seenPhone.set(phoneDigits, row);
+        rows.push({
+          row,
+          status: matches.length > 0 || duplicateOfRow !== null ? 'duplicate' : 'ready',
+          displayName: displayNameOf({
+            customerType: customer.customerType,
+            ...namesFor(customer),
+          }),
+          errors: [],
+          matches,
+          duplicateOfRow,
+        });
+      }
+      const count = (status: CustomerImportPreviewRow['status']) =>
+        rows.filter((r) => r.status === status).length;
+      return {
+        rows,
+        counts: { ready: count('ready'), invalid: count('invalid'), duplicate: count('duplicate') },
+      };
+    });
+  }
+
+  /**
+   * Creates each valid row in its own savepoint, so one failure never undoes the others. Rows
+   * that match an existing customer (including one created earlier in this import) are skipped
+   * unless listed in `createDuplicates`, which records the override like the form does.
+   */
+  import(tenant: TenantContext, input: CustomerImportInput): Promise<CustomerImportResult> {
+    return this.tx(tenant, async (tx) => {
+      const defaults = await this.importDefaults(tx, tenant);
+      const importId = randomUUID();
+      const allowDuplicates = new Set(input.createDuplicates);
+      const result: CustomerImportResult = { importId, created: [], skipped: [], failed: [] };
+      for (const [i, raw] of input.rows.entries()) {
+        const row = i + 1;
+        const parsed = parseImportRow(raw, defaults);
+        if (!parsed.ok) {
+          result.failed.push({ row, errors: parsed.errors });
+          continue;
+        }
+        const customer = parsed.input;
+        const matches = await this.findDuplicates(tx, {
+          email: customer.email,
+          phoneDigits: phoneDigitsOf(customer.phone),
+        });
+        if (matches.length > 0 && !allowDuplicates.has(row)) {
+          result.skipped.push({ row, matchedCustomerIds: matches.map((m) => m.id) });
+          continue;
+        }
+        try {
+          const customerId = await tx.transaction((sp) =>
+            this.createIn(
+              sp,
+              tenant,
+              {
+                ...customer,
+                ...(matches.length > 0
+                  ? {
+                      duplicateOverride: {
+                        reason: 'Confirmed as a different customer in the import preview',
+                      },
+                    }
+                  : {}),
+              },
+              { source: 'csv_import', importId, importRow: row },
+            ),
+          );
+          result.created.push({
+            row,
+            customerId,
+            displayName: displayNameOf({
+              customerType: customer.customerType,
+              ...namesFor(customer),
+            }),
+          });
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error;
+          result.failed.push({
+            row,
+            errors: [{ field: 'row', message: error.detail ?? error.code }],
+          });
+        }
+      }
+      await this.audit(
+        tx,
+        tenant,
+        'customer.imported',
+        { type: 'organization', id: tenant.organizationId },
+        {
+          importId,
+          rows: input.rows.length,
+          created: result.created.length,
+          skipped: result.skipped.length,
+          failed: result.failed.length,
+        },
+      );
+      return result;
     });
   }
 
