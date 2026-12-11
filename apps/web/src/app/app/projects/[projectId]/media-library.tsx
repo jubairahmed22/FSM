@@ -94,6 +94,8 @@ export function MediaLibrary({
   canArchive,
   canComment,
   canManageMedia,
+  canShare,
+  canReport,
   initialOpen,
 }: {
   organizationId: string;
@@ -104,6 +106,8 @@ export function MediaLibrary({
   canArchive: boolean;
   canComment: boolean;
   canManageMedia: boolean;
+  canShare: boolean;
+  canReport: boolean;
   /** A media id to open on arrival, e.g. from the company feed. */
   initialOpen?: string;
 }) {
@@ -129,6 +133,7 @@ export function MediaLibrary({
   const filesInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const base = `/api/v1/projects/${project.id}/media`;
+  const photoKinds = new Set(items.filter((m) => m.kind === 'photo').map((m) => m.id));
 
   const load = useCallback(
     async (next: Filters, after?: string) => {
@@ -508,11 +513,15 @@ export function MediaLibrary({
         <BulkBar
           organizationId={organizationId}
           projectId={project.id}
+          projectName={project.name}
           selected={selected}
+          photoIds={selected.filter((id) => photoKinds.has(id))}
           albums={albums}
           currentAlbum={currentAlbum}
           canMove={canMove}
           canArchive={canArchive}
+          canShare={canShare}
+          canReport={canReport}
           onSelectAll={() =>
             setSelected(items.filter((m) => m.status !== 'failed').map((m) => m.id))
           }

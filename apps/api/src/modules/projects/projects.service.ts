@@ -1198,27 +1198,38 @@ export class ProjectsService {
    * The link is short-lived and asks the browser to save the file under its original name.
    */
   downloadMedia(tenant: TenantContext, id: string): Promise<MediaDownload> {
-    return this.tx(tenant, async (tx) => {
-      const asset = await this.asset(tx, tenant, id);
-      if (asset.status !== 'processing' && asset.status !== 'ready') {
-        throw new ApiError(409, 'not_available', 'This file cannot be downloaded.');
-      }
-      const url = await this.storage.presignDownload(asset.objectKey, DOWNLOAD_URL_SECONDS, {
-        downloadName: asset.originalFilename,
-      });
-      await this.audit(
-        tx,
-        tenant,
-        'media.downloaded',
-        { type: 'media', id },
-        { projectId: asset.projectId, fileName: asset.originalFilename },
-      );
-      return {
-        url,
-        fileName: asset.originalFilename,
-        expiresAt: new Date(Date.now() + DOWNLOAD_URL_SECONDS * 1000).toISOString(),
-      };
+    return this.tx(tenant, async (tx) => ({
+      ...(await this.downloadIn(tx, tenant, id)),
+      expiresAt: this.downloadExpiry(),
+    }));
+  }
+
+  downloadExpiry() {
+    return new Date(Date.now() + DOWNLOAD_URL_SECONDS * 1000).toISOString();
+  }
+
+  /** Signs and audits one original's download inside the caller's transaction. */
+  async downloadIn(
+    tx: Transaction,
+    tenant: TenantContext,
+    id: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    const asset = await this.asset(tx, tenant, id);
+    if (asset.status !== 'processing' && asset.status !== 'ready') {
+      throw new ApiError(409, 'not_available', 'This file cannot be downloaded.');
+    }
+    const url = await this.storage.presignDownload(asset.objectKey, DOWNLOAD_URL_SECONDS, {
+      downloadName: asset.originalFilename,
     });
+    await this.audit(
+      tx,
+      tenant,
+      'media.downloaded',
+      { type: 'media', id },
+      { projectId: asset.projectId, fileName: asset.originalFilename, ...extra },
+    );
+    return { url, fileName: asset.originalFilename };
   }
 
   /** VIS-034: the asset's own audit trail, including comments made on it. */

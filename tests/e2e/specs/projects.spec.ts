@@ -515,4 +515,83 @@ test.describe('[VIS-001][VIS-005][VIS-011] work projects and photos', () => {
     await page.getByTestId('feed-item').getByRole('link').click();
     await expect(page.getByRole('dialog', { name: 'window.png' })).toBeVisible();
   });
+
+  test('[VIS-013] a selection is downloaded, shared and put in a report in one go', async ({
+    page,
+    browser,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Selection Roofing');
+    const org = user.organization.id;
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'business',
+      companyName: 'Orchard Lofts',
+    });
+    const project = await api<{ id: string }>(page, org, '/projects', {
+      name: 'Dormer rebuild',
+      customerId: customer.id,
+    });
+    await page.goto(`/app/projects/${project.id}`);
+    await page.getByTestId('media-file-input').setInputFiles([
+      { name: 'ridge.png', mimeType: 'image/png', buffer: png(64, 48) },
+      { name: 'flashing.png', mimeType: 'image/png', buffer: png(48, 64) },
+      { name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF') },
+    ]);
+    await expect(page.getByTestId('media-tile')).toHaveCount(3);
+    await expect(page.getByTestId('media-tile').getByText('Processing')).toHaveCount(0, {
+      timeout: 20_000,
+    });
+
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    const bar = page.getByRole('region', { name: 'Selected items' });
+    await bar.getByRole('button', { name: 'Select all shown' }).click();
+    await expect(bar).toContainText('3 selected');
+    await expect(bar.getByTestId('bulk-photo-note')).toContainText('1 other item is left out');
+
+    // Every original is signed for download and audited. (Local storage serves files inline,
+    // so the browser's save prompt itself is not checked here.)
+    const signing = page.waitForResponse((r) => r.url().endsWith('/api/v1/media/bulk-download'));
+    await bar.getByRole('button', { name: 'Download' }).click();
+    const signed = (await (await signing).json()) as { files: { fileName: string }[] };
+    expect(signed.files.map((f) => f.fileName).sort()).toEqual([
+      'flashing.png',
+      'notes.pdf',
+      'ridge.png',
+    ]);
+    await expect(page.getByText('Downloading 3 files.')).toBeVisible();
+
+    // The photos, and only the photos, go into one share link.
+    await bar.getByRole('button', { name: 'Share…' }).click();
+    await page
+      .getByRole('dialog', { name: 'Share 2 photos' })
+      .getByRole('button', { name: 'Create link' })
+      .click();
+    const url = new URL(await page.getByTestId('share-url').inputValue());
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    const visitor = await (await browser.newContext()).newPage();
+    await visitor.goto(url.pathname + url.hash);
+    await expect(visitor.getByTestId('shared-photo')).toHaveCount(2);
+
+    // A new report starts with the photos; adding them again skips both.
+    await bar.getByRole('button', { name: 'Add to report…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add 2 photos to a report' });
+    await expect(dialog.getByRole('combobox', { name: 'Report' })).toBeEnabled();
+    await expect(dialog.getByRole('combobox', { name: 'Report' })).toHaveValue('new');
+    await dialog.getByLabel('Report title').fill('Dormer progress');
+    await expectNoA11yViolations(page);
+    await dialog.getByRole('button', { name: 'Create report' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Dormer progress' })).toBeVisible();
+    await expect(page.getByTestId('report-item')).toHaveCount(2);
+
+    await page.goto(`/app/projects/${project.id}`);
+    await page.getByRole('button', { name: 'Select', exact: true }).click();
+    await page.getByLabel('Select ridge.png').check();
+    await bar.getByRole('button', { name: 'Add to report…' }).click();
+    const again = page.getByRole('dialog', { name: 'Add 1 photo to a report' });
+    await expect(again.getByRole('combobox', { name: 'Report' })).toBeEnabled();
+    await expect(again.getByRole('combobox', { name: 'Report' })).toHaveValue(/[0-9a-f-]{36}/);
+    await again.getByRole('button', { name: 'Add photos' }).click();
+    await expect(
+      page.getByText('Added 0 photos to Dormer progress. 1 skipped: Already in the report'),
+    ).toBeVisible();
+  });
 });

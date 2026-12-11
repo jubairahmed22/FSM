@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type {
   Album,
   BulkActionInput,
+  BulkDownloadInput,
+  BulkDownloadResult,
   BulkResult,
   CreateAlbumInput,
   FeedItem,
@@ -335,6 +337,26 @@ export class LibraryService {
   }
 
   // ---- Bulk actions ----------------------------------------------------------------------------
+
+  /** VIS-013: links to the originals of a selection, each authorized and audited on its own. */
+  bulkDownload(tenant: TenantContext, input: BulkDownloadInput): Promise<BulkDownloadResult> {
+    return this.projects.tx(tenant, async (tx) => {
+      const files: BulkDownloadResult['files'] = [];
+      const failed: BulkDownloadResult['failed'] = [];
+      for (const id of [...new Set(input.mediaIds)]) {
+        try {
+          const file = await tx.transaction((sp) =>
+            this.projects.downloadIn(sp, tenant, id, { bulk: true }),
+          );
+          files.push({ id, ...file });
+        } catch (error) {
+          if (!(error instanceof ApiError)) throw error;
+          failed.push({ id, code: error.code, message: error.detail ?? error.code });
+        }
+      }
+      return { files, failed, expiresAt: this.projects.downloadExpiry() };
+    });
+  }
 
   bulk(tenant: TenantContext, input: BulkActionInput): Promise<BulkResult> {
     return this.projects.tx(tenant, async (tx) => {

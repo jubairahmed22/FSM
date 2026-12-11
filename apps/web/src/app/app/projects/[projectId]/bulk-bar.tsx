@@ -1,11 +1,21 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Album, BulkResult, ProjectSummary } from '@fsm/contracts';
+import { useRouter } from 'next/navigation';
+import type {
+  AddReportPhotosResult,
+  Album,
+  BulkDownloadResult,
+  BulkResult,
+  ProjectSummary,
+  Report,
+  ReportSummary,
+} from '@fsm/contracts';
 import { MEDIA_CATEGORIES } from '@fsm/domain';
 import { useFeedback } from '@/components/feedback';
 import { ReasonDialog } from '@/components/reason-dialog';
-import { secondaryButton } from '@/components/ui';
+import { ShareDialog } from '@/components/share-dialog';
+import { primaryButton, secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
 import { CATEGORY_LABELS } from '../labels';
 
@@ -19,33 +29,72 @@ const small = `${secondaryButton} h-9`;
 export function BulkBar({
   organizationId,
   projectId,
+  projectName,
   selected,
+  photoIds,
   albums,
   currentAlbum,
   canMove,
   canArchive,
+  canShare,
+  canReport,
   onSelectAll,
   onClear,
   onDone,
 }: {
   organizationId: string;
   projectId: string;
+  projectName: string;
   selected: string[];
+  /** The selected items that are photos: only photos can be shared or put in a report. */
+  photoIds: string[];
   albums: Album[];
   currentAlbum: Album | null;
   canMove: boolean;
   canArchive: boolean;
+  canShare: boolean;
+  canReport: boolean;
   onSelectAll: () => void;
   onClear: () => void;
   onDone: () => void;
 }) {
   const { toast } = useFeedback();
+  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [tags, setTags] = useState('');
   const [category, setCategory] = useState('');
   const [album, setAlbum] = useState('');
-  const [asking, setAsking] = useState<'archive' | 'move' | null>(null);
+  const [asking, setAsking] = useState<'archive' | 'move' | 'share' | 'report' | null>(null);
   const n = selected.length;
+  const photos = photoIds.length;
+  const notPhotos = n - photos;
+
+  /** Signs each original, then starts the downloads one after another. */
+  async function download() {
+    setBusy(true);
+    const result = await sendJson<BulkDownloadResult>(
+      '/api/v1/media/bulk-download',
+      { mediaIds: selected },
+      { organizationId },
+    );
+    setBusy(false);
+    if (!result.ok) return toast(result.problem.detail ?? 'Nothing could be downloaded.', 'error');
+    const { files, failed } = result.data;
+    const done = `Downloading ${files.length} ${files.length === 1 ? 'file' : 'files'}.`;
+    if (failed.length === 0) toast(done);
+    else toast(`${done} ${failed.length} skipped: ${failed[0]!.message}`, 'error');
+    // The links are on another origin, so a link click would leave the page; a hidden frame
+    // per file lets the browser save each attachment and keeps this page open.
+    for (const file of files) {
+      const frame = document.createElement('iframe');
+      frame.hidden = true;
+      frame.title = file.fileName;
+      frame.src = file.url;
+      document.body.append(frame);
+      setTimeout(() => frame.remove(), 60_000);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
 
   async function run(body: Record<string, unknown>, verb: string) {
     setBusy(true);
@@ -172,6 +221,29 @@ export function BulkBar({
               Remove from {currentAlbum.name}
             </button>
           ) : null}
+          <button type="button" disabled={busy} className={small} onClick={() => void download()}>
+            Download
+          </button>
+          {canShare ? (
+            <button
+              type="button"
+              disabled={busy || photos === 0}
+              className={small}
+              onClick={() => setAsking('share')}
+            >
+              Share…
+            </button>
+          ) : null}
+          {canReport ? (
+            <button
+              type="button"
+              disabled={busy || photos === 0}
+              className={small}
+              onClick={() => setAsking('report')}
+            >
+              Add to report…
+            </button>
+          ) : null}
           {canMove ? (
             <button
               type="button"
@@ -196,6 +268,31 @@ export function BulkBar({
       ) : (
         <p className="text-label text-secondary">Choose photos, videos or files below.</p>
       )}
+      {n > 0 && notPhotos > 0 && (canShare || canReport) ? (
+        <p className="text-caption text-secondary" data-testid="bulk-photo-note">
+          Only photos can be shared or put in a report; {notPhotos} other{' '}
+          {notPhotos === 1 ? 'item is' : 'items are'} left out.
+        </p>
+      ) : null}
+      {asking === 'share' ? (
+        <ShareDialog
+          organizationId={organizationId}
+          projectId={projectId}
+          target={{ kind: 'gallery', items: photoIds.map((mediaId) => ({ mediaId })) }}
+          defaultTitle={`Photos: ${projectName}`}
+          onCancel={() => setAsking(null)}
+          onCreated={() => router.refresh()}
+        />
+      ) : null}
+      {asking === 'report' ? (
+        <AddToReportDialog
+          organizationId={organizationId}
+          projectId={projectId}
+          projectName={projectName}
+          photoIds={photoIds}
+          onCancel={() => setAsking(null)}
+        />
+      ) : null}
       {asking === 'archive' ? (
         <ReasonDialog
           title={`Archive ${n} ${n === 1 ? 'item' : 'items'}?`}
@@ -300,6 +397,146 @@ function BulkMoveDialog({
             className="inline-flex h-10 items-center rounded-md bg-brand px-4 font-medium text-brand-contrast hover:bg-brand-hover disabled:opacity-60"
           >
             Move
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+const NEW_REPORT = 'new';
+
+/**
+ * VIS-013: puts the chosen photos at the end of an existing report, or starts a new one with
+ * them. Photos already in the report are left where they are.
+ */
+function AddToReportDialog({
+  organizationId,
+  projectId,
+  projectName,
+  photoIds,
+  onCancel,
+}: {
+  organizationId: string;
+  projectId: string;
+  projectName: string;
+  photoIds: string[];
+  onCancel: () => void;
+}) {
+  const { toast } = useFeedback();
+  const router = useRouter();
+  const ref = useRef<HTMLDialogElement>(null);
+  const [reports, setReports] = useState<ReportSummary[] | null>(null);
+  const [choice, setChoice] = useState(NEW_REPORT);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    ref.current?.showModal();
+    void getJson<{ data: ReportSummary[] }>(
+      `/api/v1/projects/${projectId}/reports`,
+      organizationId,
+    ).then((r) => {
+      const list = r.ok ? r.data.data : [];
+      setReports(list);
+      if (list[0]) setChoice(list[0].id);
+    });
+  }, [organizationId, projectId]);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setBusy(true);
+    setFailure(null);
+    if (choice === NEW_REPORT) {
+      const created = await sendJson<Report>(
+        `/api/v1/projects/${projectId}/reports`,
+        {
+          template: 'progress',
+          title: String(form.get('title') ?? ''),
+          items: photoIds.slice(0, 60).map((mediaId) => ({ kind: 'photo', mediaId })),
+        },
+        { organizationId },
+      );
+      setBusy(false);
+      if (!created.ok) return setFailure(created.problem.detail ?? 'The report was not created.');
+      return router.push(`/app/reports/${created.data.id}`);
+    }
+    const current = await getJson<Report>(`/api/v1/reports/${choice}`, organizationId);
+    if (!current.ok) {
+      setBusy(false);
+      return setFailure('That report could not be opened.');
+    }
+    const result = await sendJson<AddReportPhotosResult>(
+      `/api/v1/reports/${choice}/photos`,
+      { mediaIds: photoIds, version: current.data.version },
+      { organizationId },
+    );
+    setBusy(false);
+    if (!result.ok) return setFailure(result.problem.detail ?? 'No photos were added.');
+    const { added, skipped } = result.data;
+    const done = `Added ${added.length} ${added.length === 1 ? 'photo' : 'photos'} to ${result.data.report.title}.`;
+    if (skipped.length === 0) toast(done);
+    else toast(`${done} ${skipped.length} skipped: ${skipped[0]!.message}`, 'error');
+    onCancel();
+  }
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="add-to-report-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onCancel();
+      }}
+      className="m-auto w-full max-w-md rounded-lg border border-border bg-surface p-5 text-primary shadow-[var(--fsm-shadow-overlay)] backdrop:bg-black/40"
+    >
+      <form className="grid gap-3" onSubmit={submit}>
+        <h2 id="add-to-report-title" className="text-title-sm font-semibold">
+          Add {photoIds.length} {photoIds.length === 1 ? 'photo' : 'photos'} to a report
+        </h2>
+        <label className="grid gap-1 text-label font-medium">
+          Report
+          <select
+            value={choice}
+            onChange={(e) => setChoice(e.target.value)}
+            disabled={reports === null}
+            className="h-10 rounded-md border border-border-strong bg-surface px-2 text-body font-normal"
+          >
+            {reports?.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.title} ({r.itemCount} {r.itemCount === 1 ? 'item' : 'items'})
+              </option>
+            ))}
+            <option value={NEW_REPORT}>New report…</option>
+          </select>
+        </label>
+        {choice === NEW_REPORT ? (
+          <label className="grid gap-1 text-label font-medium">
+            Report title
+            <input
+              name="title"
+              required
+              maxLength={200}
+              defaultValue={`Photos: ${projectName}`}
+              className="h-10 rounded-md border border-border-strong bg-surface px-3 text-body font-normal"
+            />
+          </label>
+        ) : (
+          <p className="text-caption text-secondary">
+            Photos go at the end. Ones already in the report stay where they are.
+          </p>
+        )}
+        {failure ? (
+          <p role="alert" className="text-label text-danger">
+            {failure}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onCancel} className={secondaryButton}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy || reports === null} className={primaryButton}>
+            {choice === NEW_REPORT ? 'Create report' : 'Add photos'}
           </button>
         </div>
       </form>

@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  AddReportPhotosInput,
+  AddReportPhotosResult,
   AnnotationObject,
   CreateReportInput,
   Report,
@@ -10,7 +12,12 @@ import type {
   ReportSummary,
   UpdateReportInput,
 } from '@fsm/contracts';
-import { reportRevisionActions, type ReportPdfStatus, type ReportRevisionState } from '@fsm/domain';
+import {
+  REPORT_MAX_ITEMS,
+  reportRevisionActions,
+  type ReportPdfStatus,
+  type ReportRevisionState,
+} from '@fsm/domain';
 import {
   and,
   asc,
@@ -292,6 +299,84 @@ export class ReportsService {
         fields: Object.keys(input).filter((k) => k !== 'version'),
       });
       return this.load(tx, tenant, id);
+    });
+  }
+
+  /**
+   * VIS-013: photos chosen in the library go to the end of the draft. Photos already in it, not
+   * photos of its project, or past the item limit are skipped and reported, not refused.
+   */
+  addPhotos(
+    tenant: TenantContext,
+    id: string,
+    input: AddReportPhotosInput,
+  ): Promise<AddReportPhotosResult> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const report = await this.report(tx, tenant, id, true);
+      if (report.version !== input.version) throw conflict();
+      const current = await tx
+        .select()
+        .from(reportItems)
+        .where(and(eq(reportItems.organizationId, org), eq(reportItems.reportId, id)))
+        .orderBy(asc(reportItems.position));
+      const ids = [...new Set(input.mediaIds)];
+      const photos = await tx
+        .select({ id: mediaAssets.id, archivedAt: mediaAssets.archivedAt })
+        .from(mediaAssets)
+        .where(
+          and(
+            eq(mediaAssets.organizationId, org),
+            eq(mediaAssets.projectId, report.projectId),
+            eq(mediaAssets.kind, 'photo'),
+            inArray(mediaAssets.id, ids),
+          ),
+        );
+      const present = new Set(current.flatMap((i) => (i.assetId ? [i.assetId] : [])));
+      const added: string[] = [];
+      const skipped: AddReportPhotosResult['skipped'] = [];
+      for (const mediaId of ids) {
+        const photo = photos.find((p) => p.id === mediaId);
+        if (present.has(mediaId)) {
+          skipped.push({ id: mediaId, code: 'duplicate_item', message: 'Already in the report' });
+        } else if (!photo || photo.archivedAt) {
+          skipped.push({
+            id: mediaId,
+            code: 'invalid_item',
+            message: 'Only photos of this project can go in the report',
+          });
+        } else if (current.length + added.length >= REPORT_MAX_ITEMS) {
+          skipped.push({
+            id: mediaId,
+            code: 'report_full',
+            message: `A report can have up to ${REPORT_MAX_ITEMS} items`,
+          });
+        } else {
+          added.push(mediaId);
+        }
+      }
+      if (added.length > 0) {
+        await tx.insert(reportItems).values(
+          added.map((assetId, i) => ({
+            organizationId: org,
+            reportId: id,
+            position: current.length + i,
+            kind: 'photo' as const,
+            assetId,
+            comparisonId: null,
+            caption: '',
+          })),
+        );
+        await tx
+          .update(projectReports)
+          .set({ version: sql`${projectReports.version} + 1` })
+          .where(and(eq(projectReports.organizationId, org), eq(projectReports.id, id)));
+        await this.audit(tx, tenant, 'report.updated', report, {
+          fields: ['items'],
+          added: added.length,
+        });
+      }
+      return { report: await this.load(tx, tenant, id), added, skipped };
     });
   }
 

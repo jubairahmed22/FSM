@@ -59,6 +59,11 @@ export const UpdateReportSchema = z
   .extend({ version: Version })
   .meta({ id: 'UpdateReport' });
 
+/** Photos chosen elsewhere (a selection) added to the end of a draft (VIS-013). */
+export const AddReportPhotosSchema = z
+  .object({ mediaIds: z.array(z.uuid()).min(1).max(100), version: Version })
+  .meta({ id: 'AddReportPhotos' });
+
 export const GenerateReportSchema = z.object({ version: Version }).meta({ id: 'GenerateReport' });
 
 export const RevokeReportRevisionSchema = z
@@ -142,6 +147,15 @@ export const ReportSchema = z
   })
   .meta({ id: 'Report' });
 
+export const AddReportPhotosResultSchema = z
+  .object({
+    report: ReportSchema,
+    added: z.array(z.uuid()),
+    /** Photos left out, each with the reason. */
+    skipped: z.array(z.object({ id: z.uuid(), code: z.string(), message: z.string() })),
+  })
+  .meta({ id: 'AddReportPhotosResult' });
+
 // ---- Generated content (customer-facing) -------------------------------------------------------
 
 export const ReportPhotoSchema = z.object({
@@ -202,6 +216,8 @@ export const ReportRevisionSchema = ReportRevisionSummarySchema.extend({
 
 export type CreateReportInput = z.output<typeof CreateReportSchema>;
 export type UpdateReportInput = z.output<typeof UpdateReportSchema>;
+export type AddReportPhotosInput = z.output<typeof AddReportPhotosSchema>;
+export type AddReportPhotosResult = z.infer<typeof AddReportPhotosResultSchema>;
 export type ReportItemInput = z.output<typeof ReportItemInputSchema>;
 export type ReportItem = z.infer<typeof ReportItemSchema>;
 export type Report = z.infer<typeof ReportSchema>;
@@ -263,6 +279,17 @@ export const reportRoutes = {
     access: create,
     request: { params: reportParams, body: UpdateReportSchema },
     responses: { 200: ReportSchema },
+    errors: [404, 409],
+  }),
+  addPhotos: defineRoute({
+    operationId: 'addReportPhotos',
+    method: 'post',
+    path: '/reports/{reportId}/photos',
+    summary: 'Add photos to the end of the draft, skipping any that cannot go in',
+    tags: ['Reports'],
+    access: create,
+    request: { params: reportParams, body: AddReportPhotosSchema },
+    responses: { 200: AddReportPhotosResultSchema },
     errors: [404, 409],
   }),
   generate: defineRoute({

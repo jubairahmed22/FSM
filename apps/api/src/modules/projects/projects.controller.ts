@@ -3,6 +3,7 @@ import {
   projectRoutes,
   type AnnotationQuery,
   type BulkActionInput,
+  type BulkDownloadInput,
   type CreateAlbumInput,
   type MediaFeedQuery,
   type UpdateAlbumInput,
@@ -254,6 +255,11 @@ export class ProjectsController {
   @Contract(projectRoutes.feed)
   feed(@Tenant() t: TenantContext, @Input('query') q: MediaFeedQuery) {
     return this.library.feed(t, q);
+  }
+
+  @Contract(projectRoutes.bulkDownload)
+  bulkDownload(@Tenant() t: TenantContext, @Input('body') body: BulkDownloadInput) {
+    return this.library.bulkDownload(t, body);
   }
 
   @Contract(projectRoutes.bulk)

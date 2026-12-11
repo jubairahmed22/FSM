@@ -1,5 +1,10 @@
 import { Controller, Inject } from '@nestjs/common';
-import { reportRoutes, type CreateReportInput, type UpdateReportInput } from '@fsm/contracts';
+import {
+  reportRoutes,
+  type AddReportPhotosInput,
+  type CreateReportInput,
+  type UpdateReportInput,
+} from '@fsm/contracts';
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
 import { Tenant, type TenantContext } from '../../common/request-auth.js';
@@ -29,6 +34,15 @@ export class ReportsController {
   @Contract(reportRoutes.get)
   get(@Tenant() t: TenantContext, @Input('params') p: ReportParams) {
     return this.reports.get(t, p.reportId);
+  }
+
+  @Contract(reportRoutes.addPhotos)
+  addPhotos(
+    @Tenant() t: TenantContext,
+    @Input('params') p: ReportParams,
+    @Input('body') body: AddReportPhotosInput,
+  ) {
+    return this.reports.addPhotos(t, p.reportId, body);
   }
 
   @Contract(reportRoutes.update)

@@ -530,6 +530,20 @@ export const BulkResultSchema = z
   })
   .meta({ id: 'BulkResult' });
 
+/** Originals of a selection to save (VIS-013); each item is authorized and audited on its own. */
+export const BulkDownloadSchema = z
+  .object({ mediaIds: z.array(z.uuid()).min(1).max(100) })
+  .meta({ id: 'BulkDownload' });
+
+export const BulkDownloadResultSchema = z
+  .object({
+    /** One short-lived link per original, in the order asked. */
+    files: z.array(z.object({ id: z.uuid(), fileName: z.string(), url: z.string() })),
+    failed: z.array(z.object({ id: z.uuid(), code: z.string(), message: z.string() })),
+    expiresAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: 'BulkDownloadResult' });
+
 export const FeedItemSchema = MediaSchema.extend({
   project: z.object({ id: z.uuid(), name: z.string(), customer: Ref }),
 }).meta({ id: 'FeedItem' });
@@ -542,6 +556,8 @@ export type Album = z.infer<typeof AlbumSchema>;
 export type BulkActionInput = z.output<typeof BulkActionSchema>;
 export type BulkAction = (typeof BULK_ACTIONS)[number];
 export type BulkResult = z.infer<typeof BulkResultSchema>;
+export type BulkDownloadInput = z.output<typeof BulkDownloadSchema>;
+export type BulkDownloadResult = z.infer<typeof BulkDownloadResultSchema>;
 
 export type CreateProjectInput = z.output<typeof CreateProjectSchema>;
 export type UpdateProjectInput = z.output<typeof UpdateProjectSchema>;
@@ -912,6 +928,16 @@ export const projectRoutes = {
     request: { body: BulkActionSchema },
     responses: { 200: BulkResultSchema },
     errors: [404, 409],
+  }),
+  bulkDownload: defineRoute({
+    operationId: 'bulkDownloadMedia',
+    method: 'post',
+    path: '/media/bulk-download',
+    summary: 'Short-lived links to save the originals of a selection; each is audited (VIS-013)',
+    tags: ['Media'],
+    access: read,
+    request: { body: BulkDownloadSchema },
+    responses: { 200: BulkDownloadResultSchema },
   }),
   albums: defineRoute({
     operationId: 'listAlbums',
