@@ -92,6 +92,7 @@ import {
   type DatabaseHandle,
   type SQL,
   type Transaction,
+  customerBranchId,
 } from '@fsm/database';
 import { ApiError, pgErrorOf, RequestValidationError } from '../../common/api-error.js';
 import { emailPreferencesUrl } from '../../common/email-preferences-token.js';
@@ -517,7 +518,7 @@ export class JobsService {
         .values({
           ...header,
           organizationId: tenant.organizationId,
-          branchId: org.branchId,
+          branchId: await customerBranchId(tx, tenant.organizationId, input.customerId),
           number,
           status: draft ? 'draft' : 'ready',
           currency: org.currency,

@@ -122,6 +122,10 @@ export default async function CustomerPage({
     organization.id,
   );
   if (!customer) notFound();
+  // ORG-005: the branch is shown once the organization has more than one.
+  const branchCount =
+    (await apiGet<{ data: { id: string }[] }>('/branches?status=all', organization.id)).body?.data
+      .length ?? 1;
   const timeline =
     tab.key === 'activity'
       ? (
@@ -146,6 +150,7 @@ export default async function CustomerPage({
         description={[
           customer.customerType === 'business' ? 'Business' : 'Person',
           customer.status === 'archived' ? 'Archived' : null,
+          branchCount > 1 ? `Branch: ${customer.branch.name}` : null,
           customer.tags.length ? customer.tags.join(', ') : null,
         ]
           .filter(Boolean)

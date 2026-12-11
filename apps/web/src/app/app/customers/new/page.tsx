@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { ShieldAlert } from 'lucide-react';
 import { EmptyState, PageHeader } from '@fsm/design-system';
-import { requireActiveOrganization, requireMe } from '@/lib/api';
+import type { Branch } from '@fsm/contracts';
+import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { CustomerForm } from '../customer-form';
 
 export const metadata: Metadata = { title: 'New customer' };
@@ -16,12 +17,17 @@ export default async function NewCustomerPage() {
       </EmptyState>
     );
   }
+  const branches = await apiGet<{ data: Branch[] }>('/branches', organization.id);
   return (
     <>
       <PageHeader title="New customer" />
       <CustomerForm
         organizationId={organization.id}
-        mode={{ kind: 'create', defaultCountry: organization.countryCode }}
+        mode={{
+          kind: 'create',
+          defaultCountry: organization.countryCode,
+          branches: (branches.body?.data ?? []).map(({ id, name }) => ({ id, name })),
+        }}
       />
     </>
   );

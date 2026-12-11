@@ -18,7 +18,7 @@ describe('[PRD 17.3] restore check', () => {
   it('reads migrations, every table with its security, and the runtime grants', () => {
     expect(snapshot.migrations).toBeGreaterThanOrEqual(26);
     expect(snapshot.latestMigration).toEqual(expect.any(String));
-    expect(snapshot.tables.quotes).toMatchObject({ rowSecurity: true, policies: 1 });
+    expect(snapshot.tables.quotes).toMatchObject({ rowSecurity: true, policies: 2 });
     expect(snapshot.tables.audit_events!.triggers).toBeGreaterThan(0);
     expect(snapshot.grants).toContain('fsm_app SELECT quotes');
     expect(snapshot.grants).not.toContain('fsm_app DELETE audit_events');
@@ -44,7 +44,7 @@ describe('[PRD 17.3] restore check', () => {
       'audit_events: missing from the restore',
       `quotes.rows: ${quotes!.rows} → ${quotes!.rows + 1}`,
       'quotes.rowSecurity: true → false',
-      'quotes.policies: 1 → 0',
+      'quotes.policies: 2 → 0',
       'grant lost: fsm_app SELECT quotes',
     ]);
   });

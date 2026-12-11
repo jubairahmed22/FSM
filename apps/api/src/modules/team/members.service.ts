@@ -3,7 +3,10 @@ import type { Member, UpdateMemberInput, UpdateMemberProfileInput } from '@fsm/c
 import {
   and,
   asc,
+  branches,
+  currentBranchScope,
   eq,
+  inArray,
   memberships,
   ne,
   recordAuditEvent,
@@ -169,6 +172,22 @@ export class MembersService {
         from.workingHours = before.workingHours;
         to.workingHours = input.workingHours;
       }
+      if (input.branchScope !== undefined) {
+        if (before.user.id === tenant.userId && input.branchScope !== null) {
+          throw new ApiError(
+            403,
+            'branch_scope_not_editable',
+            'You cannot limit your own branch access. Ask another owner or admin.',
+          );
+        }
+        const scope = await this.validBranchScope(tx, tenant, input.branchScope);
+        const beforeIds = before.branchScope?.map((b) => b.id).sort() ?? null;
+        if (JSON.stringify(scope && [...scope].sort()) !== JSON.stringify(beforeIds)) {
+          changes.branchScope = scope;
+          from.branchScope = beforeIds;
+          to.branchScope = scope;
+        }
+      }
       if (Object.keys(changes).length === 0) return before;
       await tx
         .update(memberships)
@@ -186,6 +205,39 @@ export class MembersService {
       const [updated] = await select(tx).where(eq(memberships.id, membershipId));
       return toMember(updated!);
     });
+  }
+
+  /**
+   * ORG-005: only members who see every branch may set branch scopes, so nobody can widen their
+   * own reach. Every branch named must belong to the organization and be active.
+   */
+  private async validBranchScope(
+    tx: Transaction,
+    tenant: TenantContext,
+    scope: string[] | null,
+  ): Promise<string[] | null> {
+    if ((await currentBranchScope(tx)) !== null) {
+      throw new ApiError(
+        403,
+        'branch_scope_not_editable',
+        'Only someone who works across every branch can change branch access.',
+      );
+    }
+    if (scope === null) return null;
+    const found = await tx
+      .select({ id: branches.id })
+      .from(branches)
+      .where(
+        and(
+          eq(branches.organizationId, tenant.organizationId),
+          eq(branches.status, 'active'),
+          inArray(branches.id, scope),
+        ),
+      );
+    if (found.length !== new Set(scope).size) {
+      throw new ApiError(422, 'branch_unavailable', 'Choose active branches only.');
+    }
+    return [...new Set(scope)];
   }
 }
 
@@ -229,6 +281,10 @@ function select(tx: Transaction) {
       jobTitle: memberships.jobTitle,
       skills: memberships.skills,
       workingHours: memberships.workingHours,
+      branchScope: sql<{ id: string; name: string }[] | null>`(
+        select jsonb_agg(jsonb_build_object('id', b.id, 'name', b.name) order by b.name)
+        from ${branches} b where b.id = any(${memberships.branchScope})
+      )`,
       version: memberships.version,
     })
     .from(memberships)
@@ -250,6 +306,7 @@ function toMember(r: {
   jobTitle: string;
   skills: string[];
   workingHours: { day: number; open: boolean; start: string; end: string }[] | null;
+  branchScope: { id: string; name: string }[] | null;
   version: number;
 }): Member {
   return {
@@ -261,6 +318,7 @@ function toMember(r: {
     jobTitle: r.jobTitle,
     skills: r.skills,
     workingHours: r.workingHours,
+    branchScope: r.branchScope,
     version: r.version,
   };
 }

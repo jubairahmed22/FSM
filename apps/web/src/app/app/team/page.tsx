@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { CircleCheck, CircleMinus, Clock, ShieldAlert } from 'lucide-react';
-import type { BusinessSettings, Invitation, Member, RoleSummary } from '@fsm/contracts';
+import type { Branch, BusinessSettings, Invitation, Member, RoleSummary } from '@fsm/contracts';
 import { DEFAULT_BUSINESS_HOURS, type BusinessDay } from '@fsm/domain';
 import { EmptyState, PageHeader, StatusBadge } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
@@ -30,12 +30,15 @@ export default async function TeamPage() {
   }
 
   const orgId = organization.id;
-  const [members, invitations, roles, settings] = await Promise.all([
+  const [members, invitations, roles, settings, branchList] = await Promise.all([
     apiGet<{ data: Member[] }>('/members', orgId),
     apiGet<{ data: Invitation[] }>('/invitations', orgId),
     apiGet<{ data: RoleSummary[] }>('/roles', orgId),
     apiGet<BusinessSettings>('/settings/business', orgId),
+    apiGet<{ data: Branch[] }>('/branches', orgId),
   ]);
+  // ORG-005: branch access is offered once there is more than one branch.
+  const branches = (branchList.body?.data ?? []).map(({ id, name }) => ({ id, name }));
   const businessHours = (settings.body?.businessHours ?? DEFAULT_BUSINESS_HOURS) as BusinessDay[];
   const canInvite = permissions.has('users.invite');
   const canManage = permissions.has('users.manage');
@@ -132,6 +135,11 @@ export default async function TeamPage() {
                         Personal working hours
                       </span>
                     ) : null}
+                    {m.branchScope ? (
+                      <span className="block text-caption text-secondary">
+                        Branches: {m.branchScope.map((b) => b.name).join(', ')}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="px-4 py-2">{m.role.name}</td>
                   <td className="hidden px-4 py-2 sm:table-cell">{fmt.date(m.joinedAt)}</td>
@@ -163,6 +171,7 @@ export default async function TeamPage() {
                           organizationId={orgId}
                           member={m}
                           businessHours={businessHours}
+                          branches={branches}
                         />
                       </div>
                     </td>

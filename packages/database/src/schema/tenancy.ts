@@ -61,10 +61,30 @@ export const branches = pgTable(
     name: text().notNull(),
     timezone: text().notNull(),
     isDefault: boolean().notNull().default(false),
+    /** ORG-005 address; optional, single-line parts. */
+    line1: text(),
+    line2: text(),
+    city: text(),
+    region: text(),
+    postalCode: text(),
+    countryCode: text(),
+    /** The branch's working week; null means the organization's business hours. */
+    workingHours: jsonb().$type<{ day: number; open: boolean; start: string; end: string }[]>(),
+    status: text({ enum: ['active', 'archived'] })
+      .notNull()
+      .default('active'),
+    version: integer().notNull().default(1),
     ...timestamps(),
   },
   (t) => [
     unique('branches_org_id_unique').on(t.organizationId, t.id),
+    check('branches_status_check', sql`${t.status} in ('active', 'archived')`),
+    check('branches_default_active_check', sql`not (${t.isDefault} and ${t.status} = 'archived')`),
+    check('branches_name_check', sql`length(${t.name}) between 1 and 120`),
+    check(
+      'branches_working_hours_check',
+      sql`${t.workingHours} is null or jsonb_array_length(${t.workingHours}) = 7`,
+    ),
     unique('branches_org_name_unique').on(t.organizationId, t.name),
     uniqueIndex('branches_one_default_per_org')
       .on(t.organizationId)
@@ -138,11 +158,20 @@ export const memberships = pgTable(
      * the organization's time zone. Null means the organization's business hours apply.
      */
     workingHours: jsonb().$type<{ day: number; open: boolean; start: string; end: string }[]>(),
+    /**
+     * ORG-005 branch scope: the branches whose customers, requests, quotes, jobs and invoices
+     * this member can see and change (row-level security). Null means every branch.
+     */
+    branchScope: uuid().array(),
     /** Optimistic concurrency for profile edits. */
     version: integer().notNull().default(1),
     ...timestamps(),
   },
   (t) => [
+    check(
+      'memberships_branch_scope_check',
+      sql`${t.branchScope} is null or cardinality(${t.branchScope}) between 1 and 50`,
+    ),
     unique('memberships_org_user_unique').on(t.organizationId, t.userId),
     unique('memberships_org_id_unique').on(t.organizationId, t.id),
     // The tenant guard resolves memberships by user on every authenticated request.

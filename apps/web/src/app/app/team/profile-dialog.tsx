@@ -19,10 +19,12 @@ export function ProfileButton({
   organizationId,
   member,
   businessHours,
+  branches,
 }: {
   organizationId: string;
   member: Member;
   businessHours: BusinessDay[];
+  branches: { id: string; name: string }[];
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -35,6 +37,7 @@ export function ProfileButton({
           organizationId={organizationId}
           member={member}
           businessHours={businessHours}
+          branches={branches}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -46,11 +49,13 @@ function ProfileDialog({
   organizationId,
   member,
   businessHours,
+  branches,
   onClose,
 }: {
   organizationId: string;
   member: Member;
   businessHours: BusinessDay[];
+  branches: { id: string; name: string }[];
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -63,6 +68,9 @@ function ProfileDialog({
   const [week, setWeek] = useState<BusinessDay[]>(
     (member.workingHours as BusinessDay[] | null) ?? businessHours,
   );
+  // ORG-005: null means every branch.
+  const initialScope = member.branchScope?.map((b) => b.id) ?? null;
+  const [scope, setScope] = useState<string[] | null>(initialScope);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -73,6 +81,13 @@ function ProfileDialog({
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    if (scope !== null && scope.length === 0) {
+      setError('Choose at least one branch, or every branch.');
+      return;
+    }
+    const scopeChanged =
+      JSON.stringify(scope && [...scope].sort()) !==
+      JSON.stringify(initialScope && [...initialScope].sort());
     setPending(true);
     const result = await sendJson<Member>(
       `/api/v1/members/${member.id}/profile`,
@@ -81,6 +96,7 @@ function ProfileDialog({
         jobTitle: String(data.get('jobTitle') ?? '').trim(),
         skills,
         workingHours: custom ? week : null,
+        ...(scopeChanged ? { branchScope: scope } : {}),
       },
       { method: 'PATCH', organizationId },
     );
@@ -214,6 +230,56 @@ function ProfileDialog({
             </table>
           ) : null}
         </fieldset>
+        {branches.length > 1 ? (
+          <fieldset className="grid gap-2">
+            <legend className="mb-1 text-label font-medium">Branches</legend>
+            <label className="flex items-center gap-2 text-body">
+              <input
+                type="radio"
+                name="branchMode"
+                checked={scope === null}
+                onChange={() => setScope(null)}
+                className="size-4"
+              />
+              Every branch
+            </label>
+            <label className="flex items-center gap-2 text-body">
+              <input
+                type="radio"
+                name="branchMode"
+                checked={scope !== null}
+                onChange={() => setScope(initialScope ?? [])}
+                className="size-4"
+              />
+              Only some branches
+            </label>
+            {scope !== null ? (
+              <div className="ml-6 grid gap-1">
+                {branches.map((b) => (
+                  <label key={b.id} className="flex items-center gap-2 text-body">
+                    <input
+                      type="checkbox"
+                      checked={scope.includes(b.id)}
+                      onChange={(e) =>
+                        setScope((s) =>
+                          e.target.checked
+                            ? [...(s ?? []), b.id]
+                            : (s ?? []).filter((id) => id !== b.id),
+                        )
+                      }
+                      className="size-4"
+                    />
+                    {b.name}
+                  </label>
+                ))}
+                <span className="text-caption text-secondary">
+                  They will see only the customers, requests, quotes, jobs and invoices of these
+                  branches.
+                </span>
+              </div>
+            ) : null}
+          </fieldset>
+        ) : null}
         {error ? (
           <p role="alert" className="text-label font-medium text-danger">
             {error}

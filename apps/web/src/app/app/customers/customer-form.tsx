@@ -4,10 +4,17 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import type { Customer, CustomerSummary } from '@fsm/contracts';
-import { Field, FormAlert, PrimaryButton, TextInput } from '@/components/form';
+import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
 import { fieldErrors, getJson, sendJson } from '@/lib/client-api';
 
-type Mode = { kind: 'create'; defaultCountry: string } | { kind: 'edit'; customer: Customer };
+type Mode =
+  | {
+      kind: 'create';
+      defaultCountry: string;
+      /** ORG-005: offered when the caller can add customers to more than one branch. */
+      branches?: { id: string; name: string }[];
+    }
+  | { kind: 'edit'; customer: Customer };
 
 function DuplicateWarning({ matches }: { matches: CustomerSummary[] }) {
   return (
@@ -88,6 +95,7 @@ export function CustomerForm({ organizationId, mode }: { organizationId: string;
       ...(reason ? { duplicateOverride: { reason } } : {}),
     };
     if (existing) body.version = existing.version;
+    if (data.get('branchId')) body.branchId = String(data.get('branchId'));
     if (!existing && addLocation) {
       body.location = {
         name: text('locationName'),
@@ -224,6 +232,17 @@ export function CustomerForm({ organizationId, mode }: { organizationId: string;
             error={e('duplicateReason')}
           >
             <TextInput id="duplicateReason" error={e('duplicateReason')} maxLength={500} />
+          </Field>
+        ) : null}
+        {mode.kind === 'create' && (mode.branches?.length ?? 0) > 1 ? (
+          <Field id="branchId" label="Branch" error={e('branchId')}>
+            <Select id="branchId" defaultValue={mode.branches![0]!.id} error={e('branchId')}>
+              {mode.branches!.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
           </Field>
         ) : null}
         <Field

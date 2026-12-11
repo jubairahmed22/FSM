@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ShieldAlert } from 'lucide-react';
-import type { CatalogItem, PriceBook } from '@fsm/contracts';
+import type { Branch, CatalogItem, PriceBook } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { PriceBookManager } from './price-book-manager';
@@ -20,9 +20,10 @@ export default async function PriceBooksPage() {
       </EmptyState>
     );
   }
-  const [books, items] = await Promise.all([
+  const [books, items, branches] = await Promise.all([
     apiGet<{ data: PriceBook[] }>('/catalog/price-books', organization.id),
     apiGet<{ data: CatalogItem[] }>('/catalog/items', organization.id),
+    apiGet<{ data: Branch[] }>('/branches', organization.id),
   ]);
   return (
     <>
@@ -33,7 +34,7 @@ export default async function PriceBooksPage() {
       </nav>
       <PageHeader
         title="Price books"
-        description="Different prices for a customer segment (a customer tag) or a period. The most specific book that lists an item sets its price; otherwise the catalog price applies. Quotes keep the price they were saved with."
+        description="Different prices for a customer segment (a customer tag), a branch or a period. The most specific book that lists an item sets its price; otherwise the catalog price applies. Quotes keep the price they were saved with."
       />
       <PriceBookManager
         organizationId={organization.id}
@@ -41,6 +42,7 @@ export default async function PriceBooksPage() {
         locale={organization.locale}
         books={books.body?.data ?? []}
         items={items.body?.data ?? []}
+        branches={(branches.body?.data ?? []).map(({ id, name }) => ({ id, name }))}
         canManage={permissions.has('service.manage')}
       />
     </>

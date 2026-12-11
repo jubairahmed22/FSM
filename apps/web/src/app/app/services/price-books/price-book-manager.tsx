@@ -16,6 +16,7 @@ export function PriceBookManager({
   locale,
   books,
   items,
+  branches,
   canManage,
 }: {
   organizationId: string;
@@ -23,6 +24,7 @@ export function PriceBookManager({
   locale: string;
   books: PriceBook[];
   items: CatalogItem[];
+  branches: { id: string; name: string }[];
   canManage: boolean;
 }) {
   const router = useRouter();
@@ -123,6 +125,7 @@ export function PriceBookManager({
               (editing !== 'new' && editing.entries.some((e) => e.catalogItemId === i.id)),
           )}
           money={money}
+          branches={branches}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -154,6 +157,7 @@ function PriceBookDialog({
   book,
   items,
   money,
+  branches,
   onClose,
   onSaved,
 }: {
@@ -161,6 +165,7 @@ function PriceBookDialog({
   book: PriceBook | null;
   items: CatalogItem[];
   money: (v: string) => string;
+  branches: { id: string; name: string }[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -183,6 +188,8 @@ function PriceBookDialog({
     const body = {
       name: text('name'),
       customerTag: text('customerTag') || null,
+      // ORG-005: the branch picker shows once there is more than one branch.
+      ...(branches.length > 1 ? { branchId: text('branchId') || null } : {}),
       effectiveFrom: text('effectiveFrom') || null,
       effectiveTo: text('effectiveTo') || null,
       entries,
@@ -241,6 +248,19 @@ function PriceBookDialog({
             className={inputClass}
           />
         </label>
+        {branches.length > 1 ? (
+          <label className="grid gap-1 text-label font-medium">
+            Branch
+            <select name="branchId" defaultValue={book?.branch?.id ?? ''} className={inputClass}>
+              <option value="">All branches</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid gap-1 text-label font-medium">
             Effective from

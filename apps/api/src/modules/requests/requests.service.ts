@@ -17,7 +17,6 @@ import {
 import {
   allocateDocumentNumber,
   and,
-  branches,
   customers,
   desc,
   eq,
@@ -37,6 +36,7 @@ import {
   type DatabaseHandle,
   type SQL,
   type Transaction,
+  customerBranchId,
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
@@ -324,19 +324,14 @@ export class RequestsService {
   create(tenant: TenantContext, input: CreateRequestInput): Promise<Request> {
     return this.tx(tenant, async (tx) => {
       await this.validateReferences(tx, tenant, input.customerId, input, true);
-      const [branch] = await tx
-        .select({ id: branches.id })
-        .from(branches)
-        .where(
-          and(eq(branches.organizationId, tenant.organizationId), eq(branches.isDefault, true)),
-        );
+      const branchId = await customerBranchId(tx, tenant.organizationId, input.customerId);
       const number = await allocateDocumentNumber(tx, tenant.organizationId, 'request');
       const [row] = await tx
         .insert(requests)
         .values({
           ...input,
           organizationId: tenant.organizationId,
-          branchId: branch!.id,
+          branchId,
           number,
           createdByUserId: tenant.userId,
         })

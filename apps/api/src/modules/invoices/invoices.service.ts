@@ -37,7 +37,6 @@ import {
   allocateDocumentNumber,
   and,
   asc,
-  branches,
   creditNotes,
   customers,
   desc,
@@ -65,6 +64,7 @@ import {
   type DatabaseHandle,
   type SQL,
   type Transaction,
+  customerBranchId,
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
@@ -439,11 +439,7 @@ export class InvoicesService {
       .from(organizations)
       .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
       .where(eq(organizations.id, tenant.organizationId));
-    const [branch] = await tx
-      .select({ id: branches.id })
-      .from(branches)
-      .where(and(eq(branches.organizationId, tenant.organizationId), eq(branches.isDefault, true)));
-    return { ...org!, branchId: branch!.id };
+    return org!;
   }
 
   private async insert(
@@ -477,7 +473,7 @@ export class InvoicesService {
       .insert(invoices)
       .values({
         organizationId: tenant.organizationId,
-        branchId: d.branchId,
+        branchId: await customerBranchId(tx, tenant.organizationId, values.customerId),
         number,
         customerId: values.customerId,
         serviceLocationId: values.serviceLocationId,

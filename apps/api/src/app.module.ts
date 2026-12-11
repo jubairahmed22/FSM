@@ -28,6 +28,7 @@ import { RequestFormsModule } from './modules/request-forms/request-forms.module
 import { RateLimitModule } from './rate-limit/rate-limiter.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { TeamModule } from './modules/team/team.module.js';
+import { BranchesModule } from './modules/branches/branches.module.js';
 
 @Module({})
 export class AppModule {
@@ -44,6 +45,7 @@ export class AppModule {
         IdentityModule,
         OrganizationsModule,
         TeamModule,
+        BranchesModule,
         SettingsModule,
         AuditModule,
         CustomersModule,

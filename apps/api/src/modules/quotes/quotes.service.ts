@@ -32,7 +32,6 @@ import {
   allocateDocumentNumber,
   and,
   asc,
-  branches,
   catalogItems,
   customers,
   desc,
@@ -58,6 +57,7 @@ import {
   type DatabaseHandle,
   type SQL,
   type Transaction,
+  customerBranchId,
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
@@ -504,12 +504,7 @@ export class QuotesService {
       const digits = currencyMinorDigits(org!.currency);
       const totals = totalsOrThrow(input.lines, taxRate, digits);
 
-      const [branch] = await tx
-        .select({ id: branches.id })
-        .from(branches)
-        .where(
-          and(eq(branches.organizationId, tenant.organizationId), eq(branches.isDefault, true)),
-        );
+      const branchId = await customerBranchId(tx, tenant.organizationId, input.customerId);
       const number = await allocateDocumentNumber(tx, tenant.organizationId, 'quote');
       const { lines, deposit, ...header } = input;
       const [row] = await tx
@@ -518,7 +513,7 @@ export class QuotesService {
           ...header,
           ...depositColumns(deposit, digits),
           organizationId: tenant.organizationId,
-          branchId: branch!.id,
+          branchId,
           number,
           currency: org!.currency,
           issueDate,

@@ -251,7 +251,11 @@ export class RequestFormsService {
       // REQ-003 spirit: reuse a matching active customer rather than duplicating records.
       const phoneDigits = phoneDigitsOf(input.phone);
       const [match] = await tx
-        .select({ id: customers.id, serviceEmails: customers.serviceEmails })
+        .select({
+          id: customers.id,
+          serviceEmails: customers.serviceEmails,
+          branchId: customers.branchId,
+        })
         .from(customers)
         .where(
           and(
@@ -340,7 +344,8 @@ export class RequestFormsService {
         .insert(requests)
         .values({
           organizationId,
-          branchId: branch!.id,
+          // ORG-005: a returning customer's request joins their own branch.
+          branchId: match?.branchId ?? branch!.id,
           number,
           customerId,
           serviceLocationId: locationId,

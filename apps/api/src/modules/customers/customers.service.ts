@@ -46,6 +46,7 @@ import {
   type SQL,
   type Transaction,
 } from '@fsm/database';
+import { branchForNewCustomer } from '../branches/branch-scope.js';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import { readEmailPreferencesToken } from '../../common/email-preferences-token.js';
 import type { TenantContext } from '../../common/request-auth.js';
@@ -417,18 +418,13 @@ export class CustomersService {
         { email: input.email, phoneDigits },
         input.duplicateOverride,
       );
-      const [branch] = await tx
-        .select({ id: branches.id })
-        .from(branches)
-        .where(
-          and(eq(branches.organizationId, tenant.organizationId), eq(branches.isDefault, true)),
-        );
+      const branchId = await branchForNewCustomer(tx, tenant.organizationId, input.branchId);
       const names = namesFor(input);
       const [created] = await tx
         .insert(customers)
         .values({
           organizationId: tenant.organizationId,
-          branchId: branch!.id,
+          branchId,
           customerType: input.customerType,
           ...names,
           displayName: displayNameOf({ customerType: input.customerType, ...names }),
@@ -1064,6 +1060,10 @@ export class CustomersService {
   private async load(tx: Transaction, customerId: string): Promise<Customer> {
     const [row] = await tx.select().from(customers).where(eq(customers.id, customerId));
     if (!row) throw notFound();
+    const [branch] = await tx
+      .select({ id: branches.id, name: branches.name })
+      .from(branches)
+      .where(eq(branches.id, row.branchId));
     const [changedBy] = row.serviceEmailsChangedByUserId
       ? await tx
           .select({ id: users.id, name: users.name })
@@ -1084,6 +1084,7 @@ export class CustomersService {
       id: row.id,
       customerType: row.customerType,
       displayName: row.displayName,
+      branch: branch!,
       firstName: row.firstName,
       lastName: row.lastName,
       companyName: row.companyName,

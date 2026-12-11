@@ -23,6 +23,8 @@ export const MemberSchema = z
     skills: z.array(z.string()),
     /** Personal working week; null when the organization's business hours apply (TEAM-002). */
     workingHours: BusinessHoursSchema.nullable(),
+    /** ORG-005: the branches the member works in; null means every branch. */
+    branchScope: z.array(z.object({ id: z.uuid(), name: z.string() })).nullable(),
     version: z.int(),
   })
   .meta({ id: 'Member' });
@@ -35,6 +37,13 @@ export const UpdateMemberProfileSchema = z
     jobTitle: z.string().trim().max(80),
     skills: z.array(Skill).max(30, 'Up to 30 skills'),
     workingHours: BusinessHoursSchema.nullable(),
+    /** Branch ids the member is limited to; null for every branch (ORG-005). */
+    branchScope: z
+      .array(z.uuid())
+      .min(1, 'Choose at least one branch, or allow every branch')
+      .max(50)
+      .transform((ids) => [...new Set(ids)])
+      .nullable(),
   })
   .partial()
   .extend({ version: z.int().min(1) })

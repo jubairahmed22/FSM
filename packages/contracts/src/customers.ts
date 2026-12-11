@@ -161,6 +161,11 @@ export const CreateCustomerSchema = z
     tags: Tags.default([]),
     internalNotes: CustomerFields.internalNotes.default(''),
     serviceEmails: CustomerFields.serviceEmails.default(true),
+    /**
+     * ORG-005: the branch that serves the customer; their requests, quotes, jobs and invoices
+     * stay in it. Defaults to the caller's first branch (the default branch when unscoped).
+     */
+    branchId: z.uuid().optional(),
     /** Optional first service location, created in the same transaction. */
     location: CreateLocationSchema.optional(),
     /** Required to create a record that matches an existing customer's email or phone. */
@@ -225,6 +230,7 @@ export const CustomerSchema = z
     tags: z.array(z.string()),
     internalNotes: z.string(),
     serviceEmails: z.boolean(),
+    branch: z.object({ id: z.uuid(), name: z.string() }),
     /** CRM-005: who last set service emails and when; null while it is the creation default. */
     serviceEmailsChange: z
       .object({
