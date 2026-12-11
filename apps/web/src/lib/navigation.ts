@@ -125,7 +125,15 @@ export const OFFICE_NAV: NavGroup[] = [
   },
   {
     label: 'Reports',
-    items: [{ label: 'Reports', href: '/app/reports', icon: BarChart3, epic: 'EPIC-12' }],
+    items: [
+      {
+        label: 'Reports',
+        href: '/app/insights/visits',
+        icon: BarChart3,
+        epic: 'EPIC-12',
+        available: true,
+      },
+    ],
   },
   {
     label: 'Settings',

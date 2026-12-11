@@ -18,19 +18,20 @@ test.describe('[PLAT-003] office app shell', () => {
     await expect(page.getByTestId('api-status')).toHaveText('Connected');
   });
 
-  test('groups navigation by workflow and explains unavailable items', async ({ page }) => {
+  test('groups navigation by workflow and marks the current section', async ({ page }) => {
     await page.goto('/app/overview');
     const nav = page.getByRole('navigation', { name: 'Main' });
     await expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute(
       'aria-current',
       'page',
     );
-    const reports = nav.getByRole('link', { name: /Reports/ });
-    await expect(reports).toHaveAttribute('aria-disabled', 'true');
-    await expect(reports).toContainText('not available yet');
-    await expect(nav.getByRole('link', { name: 'Invoices' })).not.toHaveAttribute(
-      'aria-disabled',
-      'true',
+    // Every planned screen is now delivered, so nothing in the menu is disabled.
+    await expect(nav.locator('[aria-disabled="true"]')).toHaveCount(0);
+    await nav.getByRole('link', { name: 'Reports' }).click();
+    await expect(page).toHaveURL(/\/app\/insights\/visits$/);
+    await expect(nav.getByRole('link', { name: 'Reports' })).toHaveAttribute(
+      'aria-current',
+      'page',
     );
   });
 
