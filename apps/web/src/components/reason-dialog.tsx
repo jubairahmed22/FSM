@@ -7,12 +7,14 @@ import { secondaryButton } from './ui';
 export function ReasonDialog({
   title,
   hint = 'Saved in the history.',
+  label = 'Reason',
   confirmLabel = 'Confirm',
   onCancel,
   onSubmit,
 }: {
   title: string;
   hint?: string;
+  label?: string;
   confirmLabel?: string;
   onCancel: () => void;
   onSubmit: (reason: string) => void;
@@ -41,7 +43,7 @@ export function ReasonDialog({
           {title}
         </h2>
         <label htmlFor="reason" className="text-label font-medium">
-          Reason
+          {label}
         </label>
         <textarea
           id="reason"

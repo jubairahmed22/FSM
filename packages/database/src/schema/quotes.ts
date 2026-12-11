@@ -74,6 +74,15 @@ export const quotes = pgTable(
     totalMinor: bigint({ mode: 'bigint' })
       .notNull()
       .default(sql`0`),
+    /**
+     * QUO-007: deposit asked for on approval, frozen into each issued revision. `percent` is a
+     * share of the accepted total; `fixed` is an amount in minor units, capped at that total.
+     */
+    depositType: text({ enum: ['none', 'percent', 'fixed'] })
+      .notNull()
+      .default('none'),
+    depositPercent: numeric({ precision: 5, scale: 2 }),
+    depositAmountMinor: bigint({ mode: 'bigint' }),
     /** The last issued revision number; 0 until first sent. */
     issuedRevision: integer().notNull().default(0),
     firstViewedAt: timestamp({ withTimezone: true }),
@@ -117,6 +126,10 @@ export const quotes = pgTable(
     check('quotes_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check('quotes_dates_check', sql`${t.expiryDate} >= ${t.issueDate}`),
     check('quotes_tax_rate_check', sql`${t.taxRate} between 0 and 100`),
+    check(
+      'quotes_deposit_check',
+      sql`(${t.depositType} = 'none' and ${t.depositPercent} is null and ${t.depositAmountMinor} is null) or (${t.depositType} = 'percent' and ${t.depositPercent} > 0 and ${t.depositPercent} <= 100 and ${t.depositAmountMinor} is null) or (${t.depositType} = 'fixed' and ${t.depositPercent} is null and ${t.depositAmountMinor} > 0)`,
+    ),
     check(
       'quotes_totals_check',
       sql`${t.subtotalMinor} >= 0 and ${t.discountMinor} >= 0 and ${t.taxMinor} >= 0 and ${t.totalMinor} = ${t.subtotalMinor} - ${t.discountMinor} + ${t.taxMinor}`,
@@ -264,6 +277,8 @@ export const quoteResponses = pgTable(
       .default(sql`'{}'::integer[]`),
     /** Approvals: the revision total with the chosen options, in minor units. */
     acceptedTotalMinor: bigint({ mode: 'bigint' }),
+    /** QUO-007: the deposit due for this approval, from the revision's rule; null if none. */
+    depositMinor: bigint({ mode: 'bigint' }),
     ipAddress: text(),
     userAgent: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

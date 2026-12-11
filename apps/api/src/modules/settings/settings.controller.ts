@@ -294,6 +294,7 @@ async function load(tx: Transaction, organizationId: string, forUpdate = false):
     defaultTaxRate: normalizeDecimal(s.defaultTaxRate),
     quoteValidityDays: s.quoteValidityDays,
     invoiceDueDays: s.invoiceDueDays,
+    depositPolicy: s.depositPolicy,
     nextDocumentNumbers: next,
     logoKey: s.logoKey ?? null,
     version: s.version,

@@ -14,6 +14,7 @@ import type {
 import {
   checkQuoteAction,
   computeTotals,
+  depositMinor,
   currencyMinorDigits,
   fromMinor,
   type QuoteAction,
@@ -562,9 +563,16 @@ export class QuoteSharingService {
       currencyMinorDigits(quote.currency),
     );
     if (!result.ok) throw new ApiError(409, 'quote_not_open', 'This quote cannot be approved.');
+    const digits = currencyMinorDigits(quote.currency);
     return {
       selectedOptions: [...selected].sort((a, b) => a - b),
       totalMinor: result.totals.totalMinor,
+      // QUO-007: the revision's own rule on what the customer accepted.
+      depositMinor: depositMinor(
+        snapshot.deposit ?? { type: 'none' },
+        result.totals.totalMinor,
+        digits,
+      ),
     };
   }
 
@@ -621,6 +629,7 @@ export class QuoteSharingService {
         comment: input.comment,
         selectedOptions: accepted?.selectedOptions ?? [],
         acceptedTotalMinor: accepted?.totalMinor ?? null,
+        depositMinor: accepted?.depositMinor ?? null,
         ipAddress: context?.ipAddress ?? null,
         userAgent: context?.userAgent ?? null,
       });
@@ -641,6 +650,14 @@ export class QuoteSharingService {
             ? {
                 selectedOptions: accepted.selectedOptions,
                 acceptedTotal: fromMinor(accepted.totalMinor, currencyMinorDigits(quote.currency)),
+                ...(accepted.depositMinor !== null
+                  ? {
+                      depositDue: fromMinor(
+                        accepted.depositMinor,
+                        currencyMinorDigits(quote.currency),
+                      ),
+                    }
+                  : {}),
               }
             : {}),
         },

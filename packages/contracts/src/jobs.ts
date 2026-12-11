@@ -74,7 +74,14 @@ export const JobActionSchema = z
   .meta({ id: 'JobAction' });
 
 export const ConvertQuoteSchema = z
-  .object({ version: z.int().min(1) })
+  .object({
+    version: z.int().min(1),
+    /**
+     * QUO-007: required when the organization asks for deposits before work and this quote's
+     * deposit is not recorded yet; kept in the audit log.
+     */
+    depositOverrideReason: z.string().trim().min(1).max(1000).optional(),
+  })
   .meta({ id: 'ConvertQuote' });
 
 const VisitWindow = {

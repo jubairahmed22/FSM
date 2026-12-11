@@ -59,6 +59,7 @@ import {
   organizations,
   organizationSettings,
   quoteLineItems,
+  quoteDeposits,
   quoteResponses,
   quotes,
   recordAuditEvent,
@@ -540,7 +541,10 @@ export class JobsService {
         .orderBy(asc(quoteLineItems.position));
       // QUO-006: optional items become job lines only if the customer chose them on approval.
       const [approval] = await tx
-        .select({ selectedOptions: quoteResponses.selectedOptions })
+        .select({
+          selectedOptions: quoteResponses.selectedOptions,
+          depositMinor: quoteResponses.depositMinor,
+        })
         .from(quoteResponses)
         .where(
           and(
@@ -552,6 +556,29 @@ export class JobsService {
         )
         .orderBy(desc(quoteResponses.id))
         .limit(1);
+      // QUO-007: with deposits before work, an unpaid deposit needs a recorded reason.
+      let depositOverride: string | undefined;
+      if (approval?.depositMinor != null) {
+        const [policy] = await tx
+          .select({ depositPolicy: organizationSettings.depositPolicy })
+          .from(organizationSettings)
+          .where(eq(organizationSettings.organizationId, org));
+        const [deposit] = await tx
+          .select({ id: quoteDeposits.id })
+          .from(quoteDeposits)
+          .where(and(eq(quoteDeposits.organizationId, org), eq(quoteDeposits.quoteId, quoteId)));
+        if (policy?.depositPolicy === 'before_job' && !deposit) {
+          if (!input.depositOverrideReason) {
+            throw new ApiError(
+              409,
+              'deposit_unpaid',
+              'The deposit for this quote is not recorded yet. Record it, or give a reason to start the job without it.',
+              { depositDue: fromMinor(approval.depositMinor, currencyMinorDigits(quote.currency)) },
+            );
+          }
+          depositOverride = input.depositOverrideReason;
+        }
+      }
       const chosen = new Set(approval?.selectedOptions ?? []);
       const lines = sourceLines
         .filter((l, index) => !l.optional || chosen.has(index))
@@ -635,7 +662,12 @@ export class JobsService {
         tenant,
         'quote.converted',
         { type: 'quote', id: quoteId, customerId: quote.customerId },
-        { number: quote.number, jobId, jobNumber: number },
+        {
+          number: quote.number,
+          jobId,
+          jobNumber: number,
+          ...(depositOverride ? { depositOverrideReason: depositOverride } : {}),
+        },
       );
       if (quote.requestId) {
         const [request] = await tx

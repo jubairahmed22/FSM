@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DATE_FORMATS, QUOTE_STATUSES } from '@fsm/domain';
+import { DATE_FORMATS, PAYMENT_METHODS, QUOTE_STATUSES } from '@fsm/domain';
 import {
   CATALOG_ITEM_TYPES,
   DecimalAmountSchema,
@@ -42,6 +42,61 @@ export const QuoteLineInputSchema = DocumentLineInputSchema.extend({
 
 const Lines = z.array(QuoteLineInputSchema).max(100, 'A quote can have up to 100 lines');
 
+/** QUO-007: the deposit asked for on approval. */
+export const DepositRuleSchema = z
+  .discriminatedUnion('type', [
+    z.object({ type: z.literal('none') }),
+    z.object({
+      type: z.literal('percent'),
+      /** Share of the accepted total, above 0 and at most 100, up to two decimals. */
+      percent: z
+        .string()
+        .trim()
+        .regex(/^\d{1,3}(\.\d{1,2})?$/, 'Enter a percentage such as 25 or 12.5'),
+    }),
+    z.object({ type: z.literal('fixed'), amount: DecimalAmountSchema }),
+  ])
+  .meta({ id: 'DepositRule' });
+
+export const DEPOSIT_STATES = [
+  'not_required',
+  'on_approval',
+  'due',
+  'received',
+  'applied',
+] as const;
+
+export const QuoteDepositStatusSchema = z
+  .object({
+    /**
+     * `on_approval`: asked for, quote not approved yet; `due`: approved, nothing recorded;
+     * `received`: recorded; `applied`: taken off the job's invoice as a payment.
+     */
+    state: z.enum(DEPOSIT_STATES),
+    /** On the accepted total once approved, otherwise on the quote total; null if none. */
+    amount: z.string().nullable(),
+    received: z
+      .object({
+        amount: z.string(),
+        method: z.enum(PAYMENT_METHODS),
+        receivedOn: IsoDate,
+        reference: z.string(),
+        recordedBy: Ref.nullable(),
+      })
+      .nullable(),
+    appliedTo: z.object({ id: z.uuid(), number: z.string() }).nullable(),
+  })
+  .meta({ id: 'QuoteDepositStatus' });
+
+export const RecordQuoteDepositSchema = z
+  .object({
+    amount: DecimalAmountSchema.refine((v) => Number(v) > 0, 'Enter an amount above zero'),
+    method: z.enum(PAYMENT_METHODS),
+    receivedOn: IsoDate,
+    reference: z.string().trim().max(200).default(''),
+  })
+  .meta({ id: 'RecordQuoteDeposit' });
+
 const EditableFields = {
   serviceLocationId: z.uuid(),
   title: z.string().trim().min(1, 'Give the quote a title').max(200),
@@ -52,6 +107,7 @@ const EditableFields = {
   expiryDate: IsoDate,
   /** The complete, ordered list of lines; it replaces the current lines. */
   lines: Lines,
+  deposit: DepositRuleSchema,
 };
 
 export const CreateQuoteSchema = z
@@ -68,6 +124,7 @@ export const CreateQuoteSchema = z
     /** Defaults to today plus the organization's quote validity. */
     expiryDate: EditableFields.expiryDate.optional(),
     lines: Lines.default([]),
+    deposit: DepositRuleSchema.default({ type: 'none' }),
   })
   .meta({ id: 'CreateQuote' });
 
@@ -141,6 +198,8 @@ export const QuoteResponseSchema = z
     selectedOptions: z.array(z.int()),
     /** Approvals: the total with the chosen options; null for other answers. */
     acceptedTotal: z.string().nullable(),
+    /** Approvals: the deposit due on the accepted total (QUO-007); null if none. */
+    depositDue: z.string().nullable(),
   })
   .meta({ id: 'QuoteResponse' });
 
@@ -152,6 +211,8 @@ export const QuoteSchema = QuoteSummarySchema.extend({
   internalNotes: z.string(),
   totals: QuoteTotalsSchema,
   lines: z.array(QuoteLineSchema),
+  deposit: DepositRuleSchema,
+  depositStatus: QuoteDepositStatusSchema,
   /** The last issued revision; 0 until first sent (C-1). */
   issuedRevision: z.int(),
   /** Engagement, not status (C-4). */
@@ -228,6 +289,8 @@ export const QuoteDocumentSchema = z
         lineTotal: z.string(),
       }),
     ),
+    /** QUO-007: revisions issued before deposits have none. */
+    deposit: DepositRuleSchema.default({ type: 'none' }),
     /** Without any optional lines. */
     totals: QuoteTotalsSchema,
   })
@@ -318,6 +381,9 @@ export const PublicQuoteResponseInputSchema = z
   })
   .meta({ id: 'PublicQuoteResponseInput' });
 
+export type DepositRule = z.infer<typeof DepositRuleSchema>;
+export type QuoteDepositStatus = z.infer<typeof QuoteDepositStatusSchema>;
+export type RecordQuoteDepositInput = z.infer<typeof RecordQuoteDepositSchema>;
 export type Quote = z.infer<typeof QuoteSchema>;
 export type QuoteDocument = z.infer<typeof QuoteDocumentSchema>;
 export type QuoteRevisionSummary = z.infer<typeof QuoteRevisionSummarySchema>;
@@ -399,6 +465,29 @@ export const quoteRoutes = {
     tags: ['Quotes'],
     access: { kind: 'organization', permission: 'quote.void' },
     request: { params, body: VoidQuoteSchema },
+    responses: { 200: QuoteSchema },
+    errors: [404, 409],
+  }),
+  recordDeposit: defineRoute({
+    operationId: 'recordQuoteDeposit',
+    method: 'post',
+    path: '/quotes/{quoteId}/deposit',
+    summary:
+      'Record the deposit received for an approved quote (QUO-007); applied to the job invoice when it is issued',
+    tags: ['Quotes'],
+    access: { kind: 'organization', permission: 'payment.record' },
+    request: { params, body: RecordQuoteDepositSchema },
+    responses: { 200: QuoteSchema },
+    errors: [404, 409],
+  }),
+  removeDeposit: defineRoute({
+    operationId: 'removeQuoteDeposit',
+    method: 'delete',
+    path: '/quotes/{quoteId}/deposit',
+    summary: 'Remove a deposit recorded by mistake, before it is applied to an invoice (QUO-007)',
+    tags: ['Quotes'],
+    access: { kind: 'organization', permission: 'payment.record' },
+    request: { params },
     responses: { 200: QuoteSchema },
     errors: [404, 409],
   }),

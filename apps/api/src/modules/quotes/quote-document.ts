@@ -78,6 +78,7 @@ export async function buildQuoteSnapshot(
       optional: l.optional,
       lineTotal: l.lineTotal,
     })),
+    deposit: quote.deposit,
     totals: quote.totals,
   };
 }

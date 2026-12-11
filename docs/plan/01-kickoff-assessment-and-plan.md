@@ -627,6 +627,10 @@ Automated tests after CRM-005: 940 unit/integration (domain 106, contracts 9, da
 
 Automated tests after CUS-004: 941 unit/integration (domain 106, contracts 9, database 38, worker 26, API 762) and 56 Playwright E2E.
 
+**QUO-007 deposits (migrations 0032–0033).** A quote can ask for a deposit on approval: none, a percentage (above 0, up to 100, two decimals) or a fixed amount. The rule is frozen into each issued revision. The amount is worked out on the total the customer approves, options included: a percentage rounds half-even like tax, and a fixed amount is capped at that total. The customer page shows "Deposit due on approval" and updates as options are ticked, and the approval stores the deposit due, so the office, the audit entry and later steps all use the same figure. No payment provider is assumed (D-4 is open): the office records the deposit by hand on the quote (amount up to the accepted total, method, date not in the future, reference), and can remove it if it was recorded by mistake. Business settings choose the policy. "Track only" is the default. "Required before the job is created" blocks converting the quote to a job until a deposit is recorded, unless the user gives a reason, which goes into the quote.converted audit entry. When the job's whole-job invoice is issued, the deposit becomes a payment on it ("Deposit for quote Q-…", capped at the invoice total) and is marked applied; after that it cannot be removed or changed, which a database trigger enforces. Per-visit invoices do not take the deposit, and progress invoices (FIN-008) remain open.
+
+Automated tests after QUO-007: 957 unit/integration (domain 109, contracts 9, database 38, worker 26, API 775) and 57 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   Invoice,
@@ -13,6 +13,7 @@ import {
   currencyMinorDigits,
   fromMinor,
   invoiceDisplayStatus,
+  toMinor,
   type InvoiceLifecycle,
 } from '@fsm/domain';
 import {
@@ -22,9 +23,13 @@ import {
   eq,
   invoiceLinks,
   invoices,
+  isNull,
+  jobs,
   organizations,
   organizationSettings,
   payments,
+  quoteDeposits,
+  quotes,
   recordAuditEvent,
   sql,
   withTenant,
@@ -261,15 +266,70 @@ export class InvoiceSharingService {
           version: sql`${invoices.version} + 1`,
         })
         .where(and(eq(invoices.organizationId, tenant.organizationId), eq(invoices.id, id)));
+      const deposit = await this.applyDeposit(tx, tenant, invoice, today);
       const issued = await this.invoices.load(tx, tenant, id);
       const shared = await this.createLink(tx, tenant, issued, input.email);
       await this.invoices.audit(tx, tenant, 'invoice.issued', ids(invoice), {
         total: invoice.total,
         dueDate: invoice.dueDate,
         emailed: shared.emailed,
+        ...(deposit ? { depositApplied: deposit } : {}),
       });
       return { ...shared, invoice: await this.invoices.load(tx, tenant, id) };
     });
+  }
+
+  /**
+   * QUO-007 / FIN-008: the deposit recorded on the job's quote becomes a payment on the job's
+   * whole-job invoice when it is issued, so the agreed value is billed once. Visit invoices leave
+   * it alone. Never more than the invoice total.
+   */
+  private async applyDeposit(
+    tx: Transaction,
+    tenant: TenantContext,
+    invoice: Invoice,
+    today: string,
+  ): Promise<string | null> {
+    if (!invoice.job || invoice.visitId) return null;
+    const org = tenant.organizationId;
+    const [row] = await tx
+      .select({ deposit: quoteDeposits, quoteNumber: quotes.number })
+      .from(quoteDeposits)
+      .innerJoin(jobs, and(eq(jobs.organizationId, org), eq(jobs.quoteId, quoteDeposits.quoteId)))
+      .innerJoin(quotes, and(eq(quotes.organizationId, org), eq(quotes.id, quoteDeposits.quoteId)))
+      .where(
+        and(
+          eq(quoteDeposits.organizationId, org),
+          eq(jobs.id, invoice.job.id),
+          isNull(quoteDeposits.appliedInvoiceId),
+        ),
+      )
+      .for('update', { of: quoteDeposits });
+    if (!row) return null;
+    const digits = currencyMinorDigits(invoice.currency);
+    const totalMinor = toMinor(invoice.total, digits);
+    const amountMinor = row.deposit.amountMinor < totalMinor ? row.deposit.amountMinor : totalMinor;
+    if (amountMinor <= 0n) return null;
+    const [payment] = await tx
+      .insert(payments)
+      .values({
+        organizationId: org,
+        invoiceId: invoice.id,
+        amountMinor,
+        currency: invoice.currency,
+        method: row.deposit.method,
+        receivedOn: row.deposit.receivedOn <= today ? row.deposit.receivedOn : today,
+        reference: row.deposit.reference,
+        notes: `Deposit for quote ${row.quoteNumber}`,
+        idempotencyKey: randomUUID(),
+        recordedByUserId: tenant.userId,
+      })
+      .returning({ id: payments.id });
+    await tx
+      .update(quoteDeposits)
+      .set({ appliedInvoiceId: invoice.id, appliedPaymentId: payment!.id, appliedAt: sql`now()` })
+      .where(eq(quoteDeposits.id, row.deposit.id));
+    return fromMinor(amountMinor, digits);
   }
 
   share(tenant: TenantContext, id: string, input: ShareInvoiceInput): Promise<InvoiceShared> {

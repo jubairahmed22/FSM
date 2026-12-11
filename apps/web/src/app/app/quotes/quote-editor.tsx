@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { CatalogItem, Customer, Quote } from '@fsm/contracts';
+import type { CatalogItem, Customer, DepositRule, Quote } from '@fsm/contracts';
 import { CustomerPicker, type PickedCustomer } from '@/components/customer-picker';
 import { useFeedback } from '@/components/feedback';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
@@ -53,6 +53,9 @@ export function QuoteEditor({
   const locations = loaded && loaded.customerId === customer?.id ? loaded.locations : [];
   const [lines, setLines] = useState<DraftLine[]>(() => toDraftLines(quote?.lines));
   const [taxRate, setTaxRate] = useState(quote?.taxRate ?? defaultTaxRate);
+  const [depositType, setDepositType] = useState<DepositRule['type']>(
+    quote?.deposit.type ?? 'none',
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [alert, setAlert] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -96,6 +99,12 @@ export function QuoteEditor({
       taxRate: taxRate.trim(),
       ...(expiryDate ? { expiryDate } : {}),
       lines: toLineInputs(lines, true),
+      deposit:
+        depositType === 'percent'
+          ? { type: 'percent', percent: text('depositPercent') }
+          : depositType === 'fixed'
+            ? { type: 'fixed', amount: text('depositAmount') }
+            : { type: 'none' },
       ...(quote
         ? { version: quote.version }
         : { customerId: customer.id, requestId: request?.id ?? null }),
@@ -232,6 +241,48 @@ export function QuoteEditor({
           noun="quote"
           testId="quote"
         />
+      </section>
+
+      <section aria-labelledby="deposit-heading" className="grid max-w-2xl gap-4">
+        <h2 id="deposit-heading" className="text-title-sm font-semibold">
+          Deposit
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            id="depositType"
+            label="Deposit on approval"
+            hint="Worked out on the total the customer approves, including chosen options"
+          >
+            <Select
+              id="depositType"
+              value={depositType}
+              onChange={(ev) => setDepositType(ev.target.value as DepositRule['type'])}
+            >
+              <option value="none">No deposit</option>
+              <option value="percent">Percentage of the total</option>
+              <option value="fixed">Fixed amount</option>
+            </Select>
+          </Field>
+          {depositType === 'percent' ? (
+            <Field id="depositPercent" label="Deposit (%)" error={e('deposit.percent')}>
+              <TextInput
+                id="depositPercent"
+                inputMode="decimal"
+                defaultValue={quote?.deposit.type === 'percent' ? quote.deposit.percent : ''}
+                error={e('deposit.percent')}
+              />
+            </Field>
+          ) : depositType === 'fixed' ? (
+            <Field id="depositAmount" label={`Deposit (${currency})`} error={e('deposit.amount')}>
+              <TextInput
+                id="depositAmount"
+                inputMode="decimal"
+                defaultValue={quote?.deposit.type === 'fixed' ? quote.deposit.amount : ''}
+                error={e('deposit.amount')}
+              />
+            </Field>
+          ) : null}
+        </div>
       </section>
 
       <section aria-labelledby="notes-heading" className="grid max-w-2xl gap-5">

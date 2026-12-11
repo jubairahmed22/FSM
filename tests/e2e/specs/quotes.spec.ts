@@ -288,3 +288,108 @@ test.describe('[QUO-006] optional items', () => {
     );
   });
 });
+
+test.describe('[QUO-007] deposits', () => {
+  test('office asks for a deposit, the customer sees it on their total, office records it and the job invoice takes it', async ({
+    page,
+    browser,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Deposit Roofing');
+    const org = user.organization.id;
+    const email = `deposit-${Date.now()}@example.test`;
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Dana',
+      lastName: 'Deposit',
+      email,
+    });
+    const location = await api<{ id: string }>(page, org, `/customers/${customer.id}/locations`, {
+      line1: '4 Oak St',
+      city: 'Springfield',
+      countryCode: 'US',
+    });
+    const quote = await api<{ id: string }>(page, org, '/quotes', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Roof replacement',
+      lines: [
+        {
+          itemType: 'service',
+          name: 'New roof',
+          quantity: '1',
+          unitPrice: '1000',
+          taxTreatment: 'exempt',
+        },
+        {
+          itemType: 'service',
+          name: 'Gutter guards',
+          quantity: '1',
+          unitPrice: '200',
+          taxTreatment: 'exempt',
+          optional: true,
+        },
+      ],
+    });
+
+    await page.goto(`/app/quotes/${quote.id}/edit`);
+    await page.getByLabel('Deposit on approval').selectOption('percent');
+    await page.getByLabel('Deposit (%)').fill('25');
+    await page.getByRole('button', { name: 'Save quote' }).click();
+    await expect(page.getByTestId('deposit-state')).toHaveText('Due when the customer approves');
+    await expect(page.getByTestId('deposit-amount')).toHaveText('$250.00');
+
+    await page.getByRole('button', { name: 'Send quote' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Send quote' }).click();
+    await page
+      .getByRole('dialog', { name: 'Quote emailed' })
+      .getByRole('button', { name: 'Done' })
+      .click();
+
+    const customerContext = await browser.newContext();
+    const customerPage = await customerContext.newPage();
+    await customerPage.goto(await quoteLinkFor(email));
+    await expect(customerPage.getByTestId('document-deposit')).toHaveText('$250.00');
+    await customerPage.getByLabel('Add Gutter guards').check();
+    await expect(customerPage.getByTestId('document-deposit')).toHaveText('$300.00');
+    await expectNoA11yViolations(customerPage);
+    await customerPage.getByLabel('Your full name').fill('Dana Deposit');
+    await customerPage.getByRole('button', { name: 'Approve quote' }).click();
+    await expect(customerPage.getByTestId('public-quote-status')).toContainText('Quote approved');
+    await customerContext.close();
+
+    await page.reload();
+    await expect(page.getByTestId('deposit-state')).toHaveText('Due — not received yet');
+    await expect(page.getByTestId('deposit-amount')).toHaveText('$300.00');
+    await page.getByRole('button', { name: 'Record deposit' }).click();
+    const dialog = page.getByRole('dialog', { name: /Record the deposit/ });
+    await expect(dialog.getByLabel(/Amount/)).toHaveValue('300.00');
+    await dialog.getByLabel('Reference (optional)').fill('CHK-1001');
+    await expectNoA11yViolations(page);
+    await dialog.getByRole('button', { name: 'Record deposit' }).click();
+    await expect(page.getByTestId('deposit-state')).toHaveText('Received');
+    await expect(page.getByTestId('deposit-received')).toContainText('$300.00');
+    await expect(page.getByTestId('deposit-received')).toContainText('CHK-1001');
+
+    await page.getByRole('button', { name: 'Convert to job' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Create job' }).click();
+    await page.waitForURL(/\/app\/jobs\/[0-9a-f-]{36}$/);
+    const jobId = page.url().split('/').pop()!;
+    const draft = await api<{ id: string; version: number }>(
+      page,
+      org,
+      `/jobs/${jobId}/invoices`,
+      {},
+    );
+    const issued = await page.request.post(`/api/v1/invoices/${draft.id}/issue`, {
+      headers: { origin: ORIGIN, 'x-organization-id': org },
+      data: { version: draft.version },
+    });
+    expect(issued.status(), await issued.text()).toBe(200);
+    await page.goto(`/app/invoices/${draft.id}`);
+    await expect(page.getByText('Deposit for quote')).toBeVisible();
+
+    await page.goto(`/app/quotes/${quote.id}`);
+    await expect(page.getByTestId('deposit-state')).toHaveText('Applied to the invoice');
+    await expect(page.getByRole('button', { name: 'Remove deposit' })).toHaveCount(0);
+  });
+});

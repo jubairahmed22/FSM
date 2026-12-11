@@ -1,0 +1,1 @@
+ALTER TABLE "organization_settings" ADD CONSTRAINT "organization_settings_deposit_policy_check" CHECK ("organization_settings"."deposit_policy" in ('advisory', 'before_job'));

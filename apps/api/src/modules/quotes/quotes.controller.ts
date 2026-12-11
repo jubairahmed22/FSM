@@ -3,6 +3,7 @@ import {
   quoteRoutes,
   type CreateQuoteInput,
   type PublicQuoteResponseInput,
+  type RecordQuoteDepositInput,
   type ReviseQuoteInput,
   type SendQuoteInput,
   type ShareQuoteInput,
@@ -47,6 +48,20 @@ export class QuotesController {
     @Input('body') body: UpdateQuoteInput,
   ) {
     return this.quotes.update(t, p.quoteId, body);
+  }
+
+  @Contract(quoteRoutes.recordDeposit)
+  recordDeposit(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: RecordQuoteDepositInput,
+  ) {
+    return this.quotes.recordDeposit(t, p.quoteId, body);
+  }
+
+  @Contract(quoteRoutes.removeDeposit)
+  removeDeposit(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.quotes.removeDeposit(t, p.quoteId);
   }
 
   @Contract(quoteRoutes.void)

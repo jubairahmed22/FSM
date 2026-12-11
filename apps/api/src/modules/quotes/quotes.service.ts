@@ -5,13 +5,19 @@ import type {
   DocumentLineInput,
   QuoteLineInput,
   QuoteListQuery,
+  QuoteDepositStatus,
+  RecordQuoteDepositInput,
   QuoteSummary,
+  DepositRule,
   UpdateQuoteInput,
   VoidQuoteInput,
 } from '@fsm/contracts';
 import {
   checkQuoteAction,
   computeTotals,
+  depositMinor,
+  depositRuleProblem,
+  toMinor,
   currencyMinorDigits,
   formatTotals,
   fromMinor,
@@ -37,6 +43,8 @@ import {
   or,
   organizations,
   organizationSettings,
+  invoices,
+  quoteDeposits,
   quoteLineItems,
   quoteLinks,
   quoteResponses,
@@ -45,6 +53,7 @@ import {
   requests,
   serviceLocations,
   sql,
+  users,
   withTenant,
   type DatabaseHandle,
   type SQL,
@@ -55,6 +64,10 @@ import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { likeEscape } from '../customers/customer-rules.js';
+
+/** The organization's calendar date. */
+const orgToday = (organizationId: string) =>
+  sql<string>`(now() at time zone (select timezone from organizations where id = ${organizationId}))::date`;
 
 const notFound = () => new ApiError(404, 'quote_not_found', 'Quote not found.');
 const conflict = () =>
@@ -283,6 +296,7 @@ export class QuotesService {
       .orderBy(desc(quoteResponses.id));
     return {
       ...detail(row, lines, tenant.permissions.has('service.manage')),
+      depositStatus: await this.depositStatus(tx, tenant, row.quote, responses),
       link: link
         ? {
             createdAt: link.createdAt.toISOString(),
@@ -295,6 +309,75 @@ export class QuotesService {
 
   get(tenant: TenantContext, id: string) {
     return this.tx(tenant, (tx) => this.load(tx, tenant, id));
+  }
+
+  /**
+   * QUO-007: where the deposit stands. Once approved, the amount is the one frozen on the
+   * approval; before that it is worked out on the quote's current total.
+   */
+  private async depositStatus(
+    tx: Transaction,
+    tenant: TenantContext,
+    q: typeof quotes.$inferSelect,
+    responses: (typeof quoteResponses.$inferSelect)[],
+  ): Promise<QuoteDepositStatus> {
+    const digits = currencyMinorDigits(q.currency);
+    const rule = depositRuleOf(q);
+    const [record] = await tx
+      .select({
+        deposit: quoteDeposits,
+        recordedByName: users.name,
+        invoiceNumber: invoices.number,
+      })
+      .from(quoteDeposits)
+      .leftJoin(users, eq(users.id, quoteDeposits.recordedByUserId))
+      .leftJoin(
+        invoices,
+        and(
+          eq(invoices.organizationId, quoteDeposits.organizationId),
+          eq(invoices.id, quoteDeposits.appliedInvoiceId),
+        ),
+      )
+      .where(
+        and(
+          eq(quoteDeposits.organizationId, tenant.organizationId),
+          eq(quoteDeposits.quoteId, q.id),
+        ),
+      );
+    const approval =
+      q.status === 'approved' || q.status === 'converted'
+        ? responses.find((r) => r.action === 'approved' && r.revision === q.issuedRevision)
+        : undefined;
+    const amountMinor = approval ? approval.depositMinor : depositMinor(rule, q.totalMinor, digits);
+    const d = record?.deposit;
+    return {
+      state: d?.appliedInvoiceId
+        ? 'applied'
+        : d
+          ? 'received'
+          : amountMinor === null
+            ? 'not_required'
+            : approval
+              ? 'due'
+              : 'on_approval',
+      amount: amountMinor === null ? null : fromMinor(amountMinor, digits),
+      received: d
+        ? {
+            amount: fromMinor(d.amountMinor, digits),
+            method: d.method,
+            receivedOn: d.receivedOn,
+            reference: d.reference,
+            recordedBy:
+              d.recordedByUserId && record?.recordedByName
+                ? { id: d.recordedByUserId, name: record.recordedByName }
+                : null,
+          }
+        : null,
+      appliedTo:
+        d?.appliedInvoiceId && record?.invoiceNumber
+          ? { id: d.appliedInvoiceId, number: record.invoiceNumber }
+          : null,
+    };
   }
 
   // ---- Writing -------------------------------------------------------------------------------
@@ -411,11 +494,12 @@ export class QuotesService {
           and(eq(branches.organizationId, tenant.organizationId), eq(branches.isDefault, true)),
         );
       const number = await allocateDocumentNumber(tx, tenant.organizationId, 'quote');
-      const { lines, ...header } = input;
+      const { lines, deposit, ...header } = input;
       const [row] = await tx
         .insert(quotes)
         .values({
           ...header,
+          ...depositColumns(deposit, digits),
           organizationId: tenant.organizationId,
           branchId: branch!.id,
           number,
@@ -475,7 +559,7 @@ export class QuotesService {
         );
       }
       if (before.version !== input.version) throw conflict();
-      const { version, lines, ...changes } = input;
+      const { version, lines, deposit, ...changes } = input;
       if (changes.serviceLocationId && changes.serviceLocationId !== before.serviceLocation.id) {
         await validateServiceLocation(tx, tenant, before.customer.id, changes.serviceLocationId);
       }
@@ -508,6 +592,7 @@ export class QuotesService {
         .update(quotes)
         .set({
           ...changes,
+          ...(deposit ? depositColumns(deposit, currencyMinorDigits(before.currency)) : {}),
           subtotalMinor: totals.subtotalMinor,
           discountMinor: totals.discountMinor,
           taxMinor: totals.taxMinor,
@@ -531,9 +616,127 @@ export class QuotesService {
         { type: 'quote', id, customerId: before.customer.id },
         {
           number: before.number,
-          changed: [...Object.keys(changes), ...(lines ? ['lines'] : [])],
+          changed: [
+            ...Object.keys(changes),
+            ...(lines ? ['lines'] : []),
+            ...(deposit ? ['deposit'] : []),
+          ],
           total: formatTotals(totals, currencyMinorDigits(before.currency)).total,
         },
+      );
+      return this.load(tx, tenant, id);
+    });
+  }
+
+  /**
+   * QUO-007: the deposit for an approved quote arrived. Recorded by hand: nothing here assumes the
+   * money was captured online. At most one per quote; it is applied to the job's invoice when that
+   * invoice is issued.
+   */
+  recordDeposit(tenant: TenantContext, id: string, input: RecordQuoteDepositInput): Promise<Quote> {
+    return this.tx(tenant, async (tx) => {
+      await tx
+        .select({ id: quotes.id })
+        .from(quotes)
+        .where(and(eq(quotes.organizationId, tenant.organizationId), eq(quotes.id, id)))
+        .for('update');
+      const quote = await this.load(tx, tenant, id);
+      if (quote.depositStatus.state === 'received' || quote.depositStatus.state === 'applied') {
+        throw new ApiError(409, 'deposit_already_recorded', 'A deposit is already recorded.');
+      }
+      if (quote.depositStatus.state !== 'due') {
+        throw new ApiError(
+          409,
+          quote.depositStatus.state === 'not_required'
+            ? 'deposit_not_required'
+            : 'quote_not_approved',
+          quote.depositStatus.state === 'not_required'
+            ? 'This quote does not ask for a deposit.'
+            : 'Record the deposit once the customer has approved the quote.',
+        );
+      }
+      const digits = currencyMinorDigits(quote.currency);
+      if ((input.amount.split('.')[1]?.length ?? 0) > digits) {
+        throw invalid(
+          'body.amount',
+          'invalid_amount',
+          digits === 0 ? 'Enter a whole amount' : `Use at most ${digits} decimal places`,
+        );
+      }
+      const amountMinor = toMinor(input.amount, digits);
+      const acceptedTotal = quote.responses.find(
+        (r) => r.action === 'approved' && r.revision === quote.issuedRevision,
+      )?.acceptedTotal;
+      if (acceptedTotal && amountMinor > toMinor(acceptedTotal, digits)) {
+        throw invalid(
+          'body.amount',
+          'exceeds_total',
+          `The deposit cannot be more than the accepted total of ${acceptedTotal}`,
+        );
+      }
+      const [{ today }] = (
+        await tx.execute<{ today: string }>(
+          sql`select ${orgToday(tenant.organizationId)}::text as today`,
+        )
+      ).rows as [{ today: string }];
+      if (input.receivedOn > today) {
+        throw invalid('body.receivedOn', 'date_in_future', 'The date cannot be in the future');
+      }
+      await tx.insert(quoteDeposits).values({
+        organizationId: tenant.organizationId,
+        quoteId: id,
+        amountMinor,
+        currency: quote.currency,
+        method: input.method,
+        receivedOn: input.receivedOn,
+        reference: input.reference,
+        recordedByUserId: tenant.userId,
+      });
+      await this.audit(
+        tx,
+        tenant,
+        'quote.deposit_recorded',
+        { type: 'quote', id, customerId: quote.customer.id },
+        {
+          number: quote.number,
+          amount: fromMinor(amountMinor, digits),
+          method: input.method,
+          receivedOn: input.receivedOn,
+        },
+      );
+      return this.load(tx, tenant, id);
+    });
+  }
+
+  /** QUO-007: undo a deposit recorded by mistake; once applied to an invoice it stays. */
+  removeDeposit(tenant: TenantContext, id: string): Promise<Quote> {
+    return this.tx(tenant, async (tx) => {
+      const quote = await this.load(tx, tenant, id);
+      if (quote.depositStatus.state === 'applied') {
+        throw new ApiError(
+          409,
+          'deposit_applied',
+          `This deposit is a payment on invoice ${quote.depositStatus.appliedTo?.number}; correct it there.`,
+        );
+      }
+      if (quote.depositStatus.state !== 'received') {
+        throw new ApiError(409, 'no_deposit', 'No deposit is recorded for this quote.');
+      }
+      await tx
+        .delete(quoteDeposits)
+        .where(
+          and(
+            eq(quoteDeposits.organizationId, tenant.organizationId),
+            eq(quoteDeposits.quoteId, id),
+            isNull(quoteDeposits.appliedInvoiceId),
+          ),
+        );
+      await this.audit(
+        tx,
+        tenant,
+        'quote.deposit_removed',
+        { type: 'quote', id, customerId: quote.customer.id },
+        { number: quote.number, amount: quote.depositStatus.received?.amount },
       );
       return this.load(tx, tenant, id);
     });
@@ -620,14 +823,59 @@ export function presentResponse(r: typeof quoteResponses.$inferSelect, currency:
       r.acceptedTotalMinor === null
         ? null
         : fromMinor(r.acceptedTotalMinor, currencyMinorDigits(currency)),
+    depositDue:
+      r.depositMinor === null ? null : fromMinor(r.depositMinor, currencyMinorDigits(currency)),
   };
+}
+
+/** QUO-007: validates a deposit rule and maps it to the quote's columns. */
+function depositColumns(rule: DepositRule, digits: number) {
+  const problem = depositRuleProblem(rule, digits);
+  if (problem === 'invalid_percent') {
+    throw invalid(
+      'body.deposit.percent',
+      problem,
+      'Enter a percentage above 0 and up to 100, with at most two decimals',
+    );
+  }
+  if (problem === 'invalid_amount') {
+    throw invalid(
+      'body.deposit.amount',
+      problem,
+      digits === 0 ? 'Enter a whole amount above zero' : 'Enter an amount above zero',
+    );
+  }
+  return {
+    depositType: rule.type,
+    depositPercent: rule.type === 'percent' ? rule.percent : null,
+    depositAmountMinor: rule.type === 'fixed' ? toMinor(rule.amount, digits) : null,
+  };
+}
+
+/** QUO-007: the stored deposit rule in contract form. */
+export function depositRuleOf(q: {
+  depositType: 'none' | 'percent' | 'fixed';
+  depositPercent: string | null;
+  depositAmountMinor: bigint | null;
+  currency: string;
+}): DepositRule {
+  if (q.depositType === 'percent') {
+    return { type: 'percent', percent: normalizeDecimal(q.depositPercent!) };
+  }
+  if (q.depositType === 'fixed') {
+    return {
+      type: 'fixed',
+      amount: fromMinor(q.depositAmountMinor!, currencyMinorDigits(q.currency)),
+    };
+  }
+  return { type: 'none' };
 }
 
 function detail(
   row: Row,
   lines: (typeof quoteLineItems.$inferSelect)[],
   showCost: boolean,
-): Omit<Quote, 'link' | 'responses'> {
+): Omit<Quote, 'link' | 'responses' | 'depositStatus'> {
   const q = row.quote;
   const digits = currencyMinorDigits(q.currency);
   return {
@@ -667,6 +915,7 @@ function detail(
       optional: l.optional,
       lineTotal: fromMinor(l.lineTotalMinor, digits),
     })),
+    deposit: depositRuleOf(q),
     issuedRevision: q.issuedRevision,
     firstViewedAt: q.firstViewedAt?.toISOString() ?? null,
     lastViewedAt: q.lastViewedAt?.toISOString() ?? null,

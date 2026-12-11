@@ -506,6 +506,23 @@ export function BusinessSettingsForm({
                 error={e('invoiceDueDays')}
               />
             </Field>
+            <Field
+              id="depositPolicy"
+              label="Quote deposits"
+              hint="For quotes that ask for a deposit on approval"
+              error={e('depositPolicy')}
+            >
+              <Select
+                id="depositPolicy"
+                value={draft.depositPolicy}
+                onChange={(ev) =>
+                  set('depositPolicy', ev.target.value as BusinessSettings['depositPolicy'])
+                }
+              >
+                <option value="advisory">Track only — jobs can start before it is paid</option>
+                <option value="before_job">Required before the job is created</option>
+              </Select>
+            </Field>
           </div>
           <p className="text-label">
             <span className="text-secondary">Preview: </span>

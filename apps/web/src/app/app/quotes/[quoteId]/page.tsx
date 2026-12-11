@@ -10,12 +10,19 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS, QuoteStatusBadge } from '../status';
 import { LinkedJobs } from '../../jobs/linked-jobs';
 import { ConvertToJobAction } from './convert-action';
+import { DepositPanel } from './deposit-panel';
 import { SharingActions } from './sharing-actions';
 import { VoidQuoteAction } from './void-action';
 import { displayFormatOf } from '@/lib/format';
 import { formatterFor } from '@/lib/format';
+import { instantToWallTime } from '@fsm/domain';
 
 export const metadata: Metadata = { title: 'Quote' };
+
+/** The current date in a time zone; evaluated per request. */
+function todayIn(timeZone: string) {
+  return instantToWallTime(Date.now(), timeZone).date;
+}
 
 export default async function QuotePage({ params }: { params: Promise<{ quoteId: string }> }) {
   const { quoteId } = await params;
@@ -288,6 +295,16 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
               </>
             ) : null}
           </dl>
+          <DepositPanel
+            organizationId={organization.id}
+            locale={organization.locale}
+            today={todayIn(organization.timezone)}
+            quote={q}
+            canRecord={permissions.includes('payment.record')}
+            receivedOnText={
+              q.depositStatus.received ? date(q.depositStatus.received.receivedOn) : null
+            }
+          />
           {q.responses.length > 0 ? (
             <section
               aria-labelledby="responses-heading"
@@ -317,6 +334,7 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
                             : `, with ${r.selectedOptions.length} options`}
                       </p>
                     ) : null}
+                    {r.depositDue !== null ? <p>Deposit due {money(r.depositDue)}</p> : null}
                   </li>
                 ))}
               </ol>

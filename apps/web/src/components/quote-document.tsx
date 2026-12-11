@@ -1,5 +1,12 @@
 import type { QuoteDocument } from '@fsm/contracts';
-import { computeTotals, currencyMinorDigits, formatTotals } from '@fsm/domain';
+import {
+  computeTotals,
+  currencyMinorDigits,
+  depositMinor,
+  formatTotals,
+  fromMinor,
+  toMinor,
+} from '@fsm/domain';
 import { formatMoney } from './ui';
 import { documentDates } from '@/lib/format';
 
@@ -36,6 +43,9 @@ export function QuoteDocumentView({
     recomputed?.ok === true
       ? formatTotals(recomputed.totals, currencyMinorDigits(d.currency))
       : d.totals;
+  // QUO-007: the deposit is worked out on the total shown, as the server does at approval.
+  const digits = currencyMinorDigits(d.currency);
+  const deposit = depositMinor(d.deposit, toMinor(totals.total, digits), digits);
   const totalLabel = !hasOptions
     ? 'Total'
     : chosen && chosen.size > 0
@@ -189,6 +199,17 @@ export function QuoteDocumentView({
         >
           {money(totals.total)}
         </dd>
+        {deposit !== null ? (
+          <>
+            <dt className="text-secondary">
+              Deposit due on approval
+              {d.deposit.type === 'percent' ? ` (${d.deposit.percent}%)` : ''}
+            </dt>
+            <dd className="text-right" data-testid="document-deposit" aria-live="polite">
+              {money(fromMinor(deposit, digits))}
+            </dd>
+          </>
+        ) : null}
       </dl>
       {d.terms ? (
         <section aria-label="Terms" className="mt-6 border-t border-border pt-4">

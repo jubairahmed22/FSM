@@ -247,6 +247,13 @@ export const organizationSettings = pgTable(
     customerVisitEmails: boolean().notNull().default(false),
     /** REQ-006: email the customer a receipt after a web request form submission (on until turned off). */
     customerRequestEmails: boolean().notNull().default(true),
+    /**
+     * QUO-007: `advisory` shows the deposit as due; `before_job` also stops a quote with an
+     * unpaid deposit becoming a job unless someone records why.
+     */
+    depositPolicy: text({ enum: ['advisory', 'before_job'] })
+      .notNull()
+      .default('advisory'),
     /** Printed at the bottom of quotes and invoices (ORG-004); snapshotted when a document is issued. */
     documentFooter: text(),
     /** Object-storage key of the current logo (ORG-004), under organizations/<id>/. */
@@ -262,6 +269,10 @@ export const organizationSettings = pgTable(
     check(
       'organization_settings_date_format_check',
       sql`${t.dateFormat} in ('locale', 'dmy', 'mdy', 'ymd')`,
+    ),
+    check(
+      'organization_settings_deposit_policy_check',
+      sql`${t.depositPolicy} in ('advisory', 'before_job')`,
     ),
     check(
       'organization_settings_time_format_check',

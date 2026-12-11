@@ -19,6 +19,7 @@ import { users } from './identity.js';
 import { CATALOG_ITEM_TYPES, catalogItems, TAX_TREATMENTS } from './catalog.js';
 import { customers, serviceLocations } from './crm.js';
 import { jobs, jobVisits } from './jobs.js';
+import { quotes } from './quotes.js';
 import { branches, organizations } from './tenancy.js';
 
 export const INVOICE_LIFECYCLE = ['draft', 'issued', 'void'] as const;
@@ -241,5 +242,59 @@ export const payments = pgTable(
     ),
     check('payments_reference_check', sql`length(${t.reference}) <= 200`),
     check('payments_notes_check', sql`length(${t.notes}) <= 2000`),
+  ],
+);
+
+/**
+ * QUO-007: the deposit received against an approved quote, recorded by hand (no payment capture
+ * is assumed). At most one per quote. When the job's whole-job invoice is issued the deposit is
+ * applied to it as a payment, so the agreed value is billed once (FIN-008 for deposits).
+ */
+export const quoteDeposits = pgTable(
+  'quote_deposits',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    quoteId: uuid().notNull(),
+    amountMinor: bigint({ mode: 'bigint' }).notNull(),
+    currency: text().notNull(),
+    method: text({ enum: PAYMENT_METHODS }).notNull(),
+    receivedOn: date().notNull(),
+    reference: text().notNull().default(''),
+    recordedByUserId: uuid().references(() => users.id),
+    /** Set when the deposit is applied to an issued invoice as a payment. */
+    appliedInvoiceId: uuid(),
+    appliedPaymentId: uuid(),
+    appliedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('quote_deposits_quote_unique').on(t.organizationId, t.quoteId),
+    foreignKey({
+      name: 'quote_deposits_quote_fk',
+      columns: [t.organizationId, t.quoteId],
+      foreignColumns: [quotes.organizationId, quotes.id],
+    }),
+    foreignKey({
+      name: 'quote_deposits_invoice_fk',
+      columns: [t.organizationId, t.appliedInvoiceId],
+      foreignColumns: [invoices.organizationId, invoices.id],
+    }),
+    foreignKey({
+      name: 'quote_deposits_payment_fk',
+      columns: [t.appliedPaymentId],
+      foreignColumns: [payments.id],
+    }),
+    check('quote_deposits_amount_check', sql`${t.amountMinor} > 0`),
+    check('quote_deposits_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      'quote_deposits_method_check',
+      sql`${t.method} in ('cash', 'check', 'bank_transfer', 'card', 'other')`,
+    ),
+    check('quote_deposits_reference_check', sql`length(${t.reference}) <= 200`),
+    check(
+      'quote_deposits_applied_check',
+      sql`(${t.appliedInvoiceId} is null) = (${t.appliedPaymentId} is null) and (${t.appliedInvoiceId} is null) = (${t.appliedAt} is null)`,
+    ),
   ],
 );

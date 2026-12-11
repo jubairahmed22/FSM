@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Briefcase } from 'lucide-react';
 import type { Job, Quote } from '@fsm/contracts';
 import { useFeedback } from '@/components/feedback';
+import { ReasonDialog } from '@/components/reason-dialog';
 import { primaryButton } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
 
@@ -19,6 +20,7 @@ export function ConvertToJobAction({
   const router = useRouter();
   const { toast, confirm } = useFeedback();
   const [busy, setBusy] = useState(false);
+  const [depositBlock, setDepositBlock] = useState<string | null>(null);
 
   async function convert() {
     const ok = await confirm({
@@ -27,13 +29,23 @@ export function ConvertToJobAction({
       confirmLabel: 'Create job',
     });
     if (!ok) return;
+    await send();
+  }
+
+  async function send(depositOverrideReason?: string) {
     setBusy(true);
     const result = await sendJson<Job>(
       `/api/v1/quotes/${quote.id}/convert-to-job`,
-      { version: quote.version },
+      { version: quote.version, ...(depositOverrideReason ? { depositOverrideReason } : {}) },
       { organizationId },
     );
     setBusy(false);
+    setDepositBlock(null);
+    if (!result.ok && result.problem.code === 'deposit_unpaid') {
+      // QUO-007: the organization asks for the deposit before work starts.
+      setDepositBlock(result.problem.detail ?? 'The deposit is not recorded yet.');
+      return;
+    }
     if (result.ok) {
       toast(`Created ${result.data.number}.`);
       router.push(`/app/jobs/${result.data.id}`);
@@ -45,9 +57,26 @@ export function ConvertToJobAction({
   }
 
   return (
-    <button type="button" disabled={busy} onClick={() => void convert()} className={primaryButton}>
-      <Briefcase aria-hidden="true" className="size-4" />
-      Convert to job
-    </button>
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void convert()}
+        className={primaryButton}
+      >
+        <Briefcase aria-hidden="true" className="size-4" />
+        Convert to job
+      </button>
+      {depositBlock ? (
+        <ReasonDialog
+          title="Deposit not recorded"
+          hint={depositBlock}
+          label="Reason to start without the deposit"
+          confirmLabel="Create job anyway"
+          onCancel={() => setDepositBlock(null)}
+          onSubmit={(reason) => void send(reason)}
+        />
+      ) : null}
+    </>
   );
 }
