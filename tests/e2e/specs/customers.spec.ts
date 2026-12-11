@@ -1,6 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './a11y';
-import { signUpWithOrganization, uniqueSuffix } from './session';
+import { ORIGIN, signUpWithOrganization, uniqueSuffix } from './session';
+
+async function post<T>(page: Page, organizationId: string, path: string, data: object) {
+  const res = await page.request.post(`/api/v1${path}`, {
+    headers: { origin: ORIGIN, 'x-organization-id': organizationId },
+    data,
+  });
+  expect(res.status(), await res.text()).toBeLessThan(300);
+  return (await res.json()) as T;
+}
 
 test.describe('[CRM-001..004] customers', () => {
   test('create a customer with a location, then manage contacts and notes', async ({ page }) => {
@@ -121,5 +131,108 @@ test.describe('[CRM-001..004] customers', () => {
     const text = Buffer.concat(csv).toString('utf8');
     expect(text).toContain('Gamma Foods');
     expect(text).not.toContain('Beta Homes');
+  });
+
+  test('[CRM-003] the profile gathers related requests, quotes, jobs, invoices, payments and emails', async ({
+    page,
+  }) => {
+    const user = await signUpWithOrganization(page, 'History Heating');
+    const org = user.organization.id;
+    const email = `history-${uniqueSuffix()}@e2e.fsm.test`;
+    const customer = await post<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Hana',
+      lastName: 'History',
+      email,
+    });
+    const location = await post<{ id: string }>(page, org, `/customers/${customer.id}/locations`, {
+      line1: '9 Record Row',
+      city: 'Chicago',
+      countryCode: 'US',
+    });
+    const request = await post<{ id: string; number: string }>(page, org, '/requests', {
+      customerId: customer.id,
+      title: 'Noisy boiler',
+      source: 'phone',
+    });
+    const line = {
+      itemType: 'service',
+      name: 'Service visit',
+      quantity: '1',
+      unitPrice: '90',
+      taxTreatment: 'taxable',
+    };
+    const quote = await post<{ id: string; number: string; version: number }>(
+      page,
+      org,
+      '/quotes',
+      {
+        customerId: customer.id,
+        serviceLocationId: location.id,
+        title: 'Boiler quote',
+        lines: [line],
+      },
+    );
+    await post(page, org, `/quotes/${quote.id}/send`, { version: quote.version, email });
+    const job = await post<{ id: string; number: string }>(page, org, '/jobs', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Boiler service',
+      lines: [line],
+    });
+    const invoice = await post<{ id: string; number: string; version: number }>(
+      page,
+      org,
+      `/jobs/${job.id}/invoices`,
+      {},
+    );
+    await post(page, org, `/invoices/${invoice.id}/issue`, { version: invoice.version, email });
+    await post(page, org, `/invoices/${invoice.id}/payments`, {
+      amount: '25.00',
+      method: 'bank_transfer',
+      // Today where the organization is (America/Chicago), not in UTC.
+      receivedOn: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(
+        new Date(),
+      ),
+      idempotencyKey: randomUUID(),
+    });
+
+    const sections = page.getByRole('navigation', { name: 'Customer sections' });
+    await page.goto(`/app/customers/${customer.id}`);
+    await sections.getByRole('link', { name: 'Requests' }).click();
+    await expect(page.getByTestId('linked-request')).toHaveCount(1);
+    await expect(
+      page.getByRole('link', { name: `${request.number} · Noisy boiler` }),
+    ).toHaveAttribute('href', `/app/requests/${request.id}`);
+
+    await sections.getByRole('link', { name: 'Quotes' }).click();
+    await expect(
+      page.getByRole('link', { name: `${quote.number} · Boiler quote` }),
+    ).toHaveAttribute('href', `/app/quotes/${quote.id}`);
+    await sections.getByRole('link', { name: 'Jobs' }).click();
+    await expect(page.getByTestId('linked-job')).toContainText('Boiler service');
+    await sections.getByRole('link', { name: 'Invoices and payments' }).click();
+    await expect(page.getByTestId('linked-invoice')).toContainText(invoice.number);
+    await expect(page.getByTestId('customer-balance')).toContainText('Outstanding balance');
+    await expectNoA11yViolations(page);
+
+    // The activity shows what happened, what the customer was sent, and links to each record.
+    await sections.getByRole('link', { name: 'Activity' }).click();
+    const entries = page.getByTestId('timeline-entry');
+    await expect(entries.filter({ hasText: 'Logged a request' })).toBeVisible();
+    await expect(entries.filter({ hasText: 'Recorded a payment' })).toContainText(
+      `Open invoice ${invoice.number}`,
+    );
+    const invoiceEmail = entries.filter({ hasText: 'Emailed an invoice' });
+    await expect(invoiceEmail).toContainText(`to ${email}`);
+    await expect(invoiceEmail).toContainText(/Queued|Sent/);
+    await expect(entries.filter({ hasText: 'Emailed a quote' })).toContainText('Email');
+    await expectNoA11yViolations(page);
+    await entries
+      .filter({ hasText: 'Sent a quote' })
+      .getByRole('link', { name: `Open quote ${quote.number}` })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/app/quotes/${quote.id}$`));
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Boiler quote');
   });
 });

@@ -269,7 +269,7 @@ describe('[VIS-001][VIS-005][VIS-011][VIS-034] work projects and media (PRD v1.1
     expect(clash.body.code).toBe('media_id_conflict');
   });
 
-  it('edits, moves and archives with permissions and a project feed (VIS-001/011/034)', async () => {
+  it('[VIS-006] edits, moves and archives with permissions and a project feed (VIS-001/011/034)', async () => {
     const s = await setup();
     const dispatcher = await s.owner.addMember('dispatcher', 'Dee Dispatch');
     const finance = await s.owner.addMember('finance', 'Fin Ance');
@@ -573,7 +573,7 @@ describe('[VIS-001][VIS-005][VIS-011][VIS-034] work projects and media (PRD v1.1
     }
   });
 
-  it('[VIS-012][VIS-033] tags media, labels projects and searches captions, names and tags', async () => {
+  it('[VIS-006][VIS-012][VIS-033] tags media, labels projects and searches captions, names and tags', async () => {
     const s = await setup();
     const finance = await s.owner.addMember('finance', 'Fin Ance');
     const a = await upload(s.owner.agent, s.h, s.projectId, png, {
@@ -624,6 +624,14 @@ describe('[VIS-001][VIS-005][VIS-011][VIS-034] work projects and media (PRD v1.1
           .expect(200)
       ).body.data.map((m: { originalFilename: string }) => m.originalFilename);
     expect(await search('q=crack')).toEqual(['north-slope.png']);
+    // [VIS-006] Captions are editable, and search follows the edit.
+    const current = (await s.owner.agent.get(`/api/v1/media/${b.id}`).set(s.h).expect(200)).body;
+    await s.owner.agent
+      .patch(`/api/v1/media/${b.id}`)
+      .set(s.h)
+      .send({ caption: 'Blocked downpipe', version: current.version })
+      .expect(200);
+    expect(await search('q=downpipe')).toEqual(['gutter.png']);
     expect(await search('q=gutt')).toEqual(['gutter.png']);
     expect(await search('q=insur')).toEqual(['north-slope.png']);
     expect(await search('q=roof%20ridge')).toEqual(['north-slope.png']);

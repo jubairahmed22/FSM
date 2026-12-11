@@ -176,6 +176,13 @@
       "when": 1796938227715,
       "tag": "0024_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796954004131,
+      "tag": "0025_customer_timeline",
+      "breakpoints": true
     }
   ]
 }

@@ -228,6 +228,91 @@ describe('[NOT-001] [NOT-002] notifications', () => {
     });
   });
 
+  it('[JOB-002] internal job instructions stay out of customer emails and invoices unless shareable', async () => {
+    const s = await setup();
+    await s.owner.agent
+      .put('/api/v1/settings/notifications')
+      .set(s.h)
+      .send({ customerVisitEmails: true })
+      .expect(200);
+    const secret = 'Gate code 4321; spare key under the mat';
+    const job = (
+      await s.owner.agent
+        .post('/api/v1/jobs')
+        .set(s.h)
+        .send({
+          customerId: s.customer.id,
+          serviceLocationId: s.location.id,
+          title: 'Radiator repair',
+          instructions: secret,
+          lines: [
+            {
+              itemType: 'service',
+              name: 'Labour',
+              quantity: '1',
+              unitPrice: '80',
+              taxTreatment: 'taxable',
+            },
+          ],
+        })
+        .expect(201)
+    ).body;
+    expect(job).toMatchObject({ instructions: secret, instructionsShareable: false });
+
+    // The booking email leaves internal instructions out.
+    const booked = await s.owner.agent
+      .post(`/api/v1/jobs/${job.id}/visits`)
+      .set(s.h)
+      .send(window('2027-05-05', '10:00', 1))
+      .expect(201);
+    let customer = await messages(s.owner.organizationId, 'visit_customer');
+    expect(customer).toHaveLength(1);
+    expect(customer[0]!.payload).not.toHaveProperty('instructions');
+    expect(JSON.stringify(customer[0]!.payload)).not.toContain('Gate code');
+
+    // So do the job's invoice, its document and the customer's invoice page.
+    const invoice = (
+      await s.owner.agent.post(`/api/v1/jobs/${job.id}/invoices`).set(s.h).send({}).expect(201)
+    ).body;
+    const document = await s.owner.agent
+      .get(`/api/v1/invoices/${invoice.id}/document`)
+      .set(s.h)
+      .expect(200);
+    expect(JSON.stringify(document.body)).not.toContain('Gate code');
+    const issued = await s.owner.agent
+      .post(`/api/v1/invoices/${invoice.id}/issue`)
+      .set(s.h)
+      .send({ version: invoice.version, email: 'nina@example.test' })
+      .expect(200);
+    const view = await anonymous()
+      .post('/api/v1/public/invoices/view')
+      .send({ token: issued.body.customerUrl.split('#')[1] })
+      .expect(200);
+    expect(JSON.stringify(view.body)).not.toContain('Gate code');
+    const invoiceEmail = await sql.query(
+      `select payload from outbox_events where aggregate_id = $1 and event_type = 'invoice.email_requested'`,
+      [invoice.id],
+    );
+    expect(JSON.stringify(invoiceEmail.rows[0].payload)).not.toContain('Gate code');
+
+    // Once staff make them shareable, the next booking email includes them.
+    const current = (await s.owner.agent.get(`/api/v1/jobs/${job.id}`).set(s.h).expect(200)).body;
+    await s.owner.agent
+      .patch(`/api/v1/jobs/${job.id}`)
+      .set(s.h)
+      .send({ version: current.version, instructionsShareable: true })
+      .expect(200);
+    const visit = booked.body.visits[0];
+    await s.owner.agent
+      .patch(`/api/v1/visits/${visit.id}`)
+      .set(s.h)
+      .send({ version: visit.version, ...window('2027-05-06', '10:00', 1) })
+      .expect(200);
+    customer = await messages(s.owner.organizationId, 'visit_customer');
+    expect(customer).toHaveLength(2);
+    expect(customer[1]!.payload).toMatchObject({ kind: 'rescheduled', instructions: secret });
+  });
+
   it('tells the quote author how the customer answered', async () => {
     const s = await setup();
     const quote = (

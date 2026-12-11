@@ -52,7 +52,12 @@ describe('[VIS-021] photo reports (C.5.7)', () => {
       await owner.agent
         .post('/api/v1/jobs')
         .set(h)
-        .send({ customerId: customer.id, serviceLocationId: location.id, title: 'Loft insulation' })
+        .send({
+          customerId: customer.id,
+          serviceLocationId: location.id,
+          title: 'Loft insulation',
+          instructions: 'Alarm code 2468; ladder in the garage',
+        })
         .expect(201)
     ).body;
     return { owner, h, customer, location, job, projectId: job.project.id as string };
@@ -119,7 +124,7 @@ describe('[VIS-021] photo reports (C.5.7)', () => {
     stroke: 'medium',
   };
 
-  it('builds a draft, freezes customer-safe revisions and approves them', async () => {
+  it('[VIS-005][JOB-002] builds a draft, freezes customer-safe revisions and approves them', async () => {
     const s = await setup();
     const { owner, h } = s;
     const [a, b, c, d, e] = [
@@ -266,9 +271,12 @@ describe('[VIS-021] photo reports (C.5.7)', () => {
         after: { mediaId: e },
       },
     ]);
+    // [VIS-005] Customers get the preview derivative, never the original.
     expect(r1.content.items[0].photo.imageUrl).toContain('/preview');
     // No GPS, internal notes or employee data.
     expect(JSON.stringify(r1.content)).not.toMatch(/latitude|longitude|email.*@example|internal/i);
+    // [JOB-002] Internal job instructions never reach a customer report.
+    expect(JSON.stringify(r1.content)).not.toContain('Alarm code');
 
     // Not approvable or downloadable until the PDF is made.
     await owner.agent.post(`/api/v1/reports/${report.id}/revisions/1/approve`).set(h).expect(409);

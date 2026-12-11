@@ -39,6 +39,11 @@ export const auditEvents = pgTable(
   (t) => [
     index('audit_events_org_occurred_idx').on(t.organizationId, t.occurredAt.desc()),
     index('audit_events_org_entity_idx').on(t.organizationId, t.entityType, t.entityId),
+    // CRM-003: everything recorded about one customer, for their timeline.
+    index('audit_events_org_customer_idx').on(
+      t.organizationId,
+      sql`(${t.metadata} ->> 'customerId')`,
+    ),
     check('audit_events_actor_type_check', sql`${t.actorType} in ('user', 'system', 'customer')`),
     check(
       'audit_events_actor_user_check',

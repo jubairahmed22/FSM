@@ -11,10 +11,13 @@ import {
   documentSequences,
   eq,
   formatDocumentNumber,
+  invoices,
   newId,
   organizationSettings,
   organizations,
+  quoteRevisions,
   recordAuditEvent,
+  reportRevisions,
   sql,
   withTenant,
   type DatabaseHandle,
@@ -31,6 +34,46 @@ import { ObjectStorage, STORAGE } from '../../storage/storage.js';
 import { isOwnUploadKey, sniffImageType, uploadPrefix } from './branding-rules.js';
 
 type Settings = Omit<BusinessSettings, 'logoUrl'> & { logoKey: string | null };
+
+/**
+ * ORG-004: issued quotes and invoices and generated reports keep the logo they were made with, so
+ * a replaced or removed logo stays in storage while any of them points at it.
+ */
+async function logoInUse(tx: Transaction, organizationId: string, key: string) {
+  const checks = [
+    tx
+      .select({ id: quoteRevisions.id })
+      .from(quoteRevisions)
+      .where(
+        and(
+          eq(quoteRevisions.organizationId, organizationId),
+          sql`${quoteRevisions.snapshot}->'business'->>'logoKey' = ${key}`,
+        ),
+      ),
+    tx
+      .select({ id: invoices.id })
+      .from(invoices)
+      .where(
+        and(
+          eq(invoices.organizationId, organizationId),
+          sql`${invoices.document}->'business'->>'logoKey' = ${key}`,
+        ),
+      ),
+    tx
+      .select({ id: reportRevisions.id })
+      .from(reportRevisions)
+      .where(
+        and(
+          eq(reportRevisions.organizationId, organizationId),
+          sql`${reportRevisions.content}->'business'->>'logoKey' = ${key}`,
+        ),
+      ),
+  ];
+  for (const check of checks) {
+    if ((await check.limit(1)).length > 0) return true;
+  }
+  return false;
+}
 
 @Controller()
 export class SettingsController {
@@ -168,9 +211,10 @@ export class SettingsController {
         request: currentRequestContext(),
         metadata: { contentType: sniffed, sizeBytes: object.size },
       });
-      return before.logoKey;
+      const replaced = before.logoKey && before.logoKey !== key ? before.logoKey : null;
+      return replaced && !(await logoInUse(tx, tenant.organizationId, replaced)) ? replaced : null;
     });
-    if (previous && previous !== key) await this.storage.delete(previous).catch(() => undefined);
+    if (previous) await this.storage.delete(previous).catch(() => undefined);
     return { logoUrl: await this.storage.presignDownload(key) };
   }
 
@@ -191,7 +235,7 @@ export class SettingsController {
         entityId: tenant.organizationId,
         request: currentRequestContext(),
       });
-      return before.logoKey;
+      return (await logoInUse(tx, tenant.organizationId, before.logoKey)) ? null : before.logoKey;
     });
     if (previous) await this.storage.delete(previous).catch(() => undefined);
   }

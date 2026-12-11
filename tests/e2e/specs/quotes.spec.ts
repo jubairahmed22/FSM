@@ -99,7 +99,7 @@ test.describe('[QUO-001][QUO-002][REQ-003] quotes', () => {
   });
 });
 
-test.describe('[QUO-003][QUO-004] sending and customer approval', () => {
+test.describe('[QUO-003][QUO-004][CUS-001] sending and customer approval', () => {
   test('preview, send by email, customer asks for changes, revise, resend, customer approves', async ({
     page,
     browser,

@@ -1,12 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Ban, CheckCircle2, Clock, Mail, XCircle } from 'lucide-react';
+import { Mail } from 'lucide-react';
 import type {
   NotificationMessage,
   NotificationPreference,
   NotificationSettings,
 } from '@fsm/contracts';
-import { EmptyState, PageHeader, StatusBadge, type StatusTone } from '@fsm/design-system';
+import { EmptyState, PageHeader } from '@fsm/design-system';
+import { DeliveryStatus } from '@/components/delivery-status';
 import { filterControl, secondaryButton, textLink } from '@/components/ui';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { OrganizationControls } from './organization-controls';
@@ -24,22 +25,6 @@ const TEMPLATE_LABELS: Record<NotificationMessage['template'], string> = {
   visit_customer: 'Visit change (customer)',
   quote_response: 'Quote response',
   test: 'Test email',
-};
-
-const STATUS: Record<
-  NotificationMessage['status'],
-  { label: string; tone: StatusTone; icon: React.ReactNode }
-> = {
-  queued: { label: 'Queued', tone: 'info', icon: <Clock className="size-3.5" /> },
-  sent: { label: 'Sent', tone: 'success', icon: <CheckCircle2 className="size-3.5" /> },
-  failed: { label: 'Failed', tone: 'danger', icon: <XCircle className="size-3.5" /> },
-  suppressed: { label: 'Not sent', tone: 'neutral', icon: <Ban className="size-3.5" /> },
-};
-
-const SUPPRESS_REASONS: Record<NonNullable<NotificationMessage['suppressReason']>, string> = {
-  opted_out: 'Recipient turned these emails off',
-  no_address: 'No email address',
-  disabled_by_organization: 'Turned off for this organization',
 };
 
 const STATUS_FILTERS = [
@@ -178,14 +163,7 @@ export default async function NotificationsPage({
                         ) : null}
                       </td>
                       <td className="px-4 py-2">
-                        <StatusBadge tone={STATUS[m.status].tone} icon={STATUS[m.status].icon}>
-                          {STATUS[m.status].label}
-                        </StatusBadge>
-                        {m.suppressReason ? (
-                          <span className="block text-label text-secondary">
-                            {SUPPRESS_REASONS[m.suppressReason]}
-                          </span>
-                        ) : null}
+                        <DeliveryStatus status={m.status} suppressReason={m.suppressReason} />
                         {m.status === 'failed' && m.lastError ? (
                           <span className="block text-label text-secondary">
                             {m.attempts} {m.attempts === 1 ? 'attempt' : 'attempts'}: {m.lastError}

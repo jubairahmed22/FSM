@@ -1,0 +1,2 @@
+CREATE INDEX "audit_events_org_customer_idx" ON "audit_events" USING btree ("organization_id",("metadata" ->> 'customerId'));--> statement-breakpoint
+CREATE INDEX "notification_messages_customer_idx" ON "notification_messages" USING btree ("organization_id","recipient_customer_id","created_at");

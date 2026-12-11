@@ -275,9 +275,45 @@ describe('[ORG-002][CFG-001] business settings', () => {
       return outbox.rows[0].payload as { expiryDate: string };
     };
 
+    const invoiceDraft = async () =>
+      (
+        await owner.agent
+          .post('/api/v1/invoices')
+          .set(h)
+          .send({
+            customerId: customer.id,
+            serviceLocationId: location.id,
+            title: 'Survey',
+            lines: [
+              {
+                itemType: 'service',
+                name: 'Survey',
+                quantity: '1',
+                unitPrice: '80',
+                taxTreatment: 'taxable',
+              },
+            ],
+          })
+          .expect(201)
+      ).body as { id: string; version: number };
+    const invoiceDocument = async (id: string) =>
+      (await owner.agent.get(`/api/v1/invoices/${id}/document`).set(h).expect(200)).body;
+
     // Before the change: the language's own long date (en-GB).
     const before = await draft();
     expect((await send(before)).expiryDate).toBe('14 March 2030');
+    const billed = await invoiceDraft();
+    await owner.agent
+      .post(`/api/v1/invoices/${billed.id}/issue`)
+      .set(h)
+      .send({ version: billed.version })
+      .expect(200);
+    const issuedInvoice = await invoiceDocument(billed.id);
+    expect(issuedInvoice).toMatchObject({
+      issued: true,
+      locale: 'en-GB',
+      business: { name: 'Acme Heating', footer: null },
+    });
 
     const current = await owner.agent.get('/api/v1/settings/business').set(h).expect(200);
     const body = editable(current.body) as Record<string, unknown> & {
@@ -337,6 +373,17 @@ describe('[ORG-002][CFG-001] business settings', () => {
       .set(h)
       .expect(200);
     expect(reissued.body).toEqual(issued.body);
+
+    // Invoices too: a new draft shows the saved branding; the issued one keeps its snapshot.
+    const newInvoice = await invoiceDocument((await invoiceDraft()).id);
+    expect(newInvoice).toMatchObject({
+      issued: false,
+      locale: 'en-US',
+      currency: 'EUR',
+      dateFormat: 'ymd',
+      business: { name: 'Acme Renamed', footer: 'Registered in England' },
+    });
+    expect(await invoiceDocument(billed.id)).toEqual(issuedInvoice);
   });
 
   describe('[ORG-004] logo upload', () => {
@@ -399,6 +446,87 @@ describe('[ORG-002][CFG-001] business settings', () => {
         'organization.logo_updated',
         'organization.logo_removed',
       ]);
+    });
+
+    it('[ORG-004] keeps the logo an issued quote was sent with after it is replaced or removed', async () => {
+      const owner = await ownerWithOrg();
+      const h = { 'X-Organization-Id': owner.organizationId };
+      const setLogo = async (bytes: Buffer) => {
+        const key = await upload(owner, bytes, 'image/png');
+        const res = await owner.agent
+          .put('/api/v1/settings/branding/logo')
+          .set(h)
+          .send({ uploadKey: key })
+          .expect(200);
+        return res.body.logoUrl as string;
+      };
+      const customer = (
+        await owner.agent
+          .post('/api/v1/customers')
+          .set(h)
+          .send({ customerType: 'individual', firstName: 'Lou', lastName: 'Logo' })
+          .expect(201)
+      ).body;
+      const location = (
+        await owner.agent
+          .post(`/api/v1/customers/${customer.id}/locations`)
+          .set(h)
+          .send({ line1: '3 Brand Row', city: 'York', countryCode: 'GB' })
+          .expect(201)
+      ).body;
+      const quote = async () =>
+        (
+          await owner.agent
+            .post('/api/v1/quotes')
+            .set(h)
+            .send({
+              customerId: customer.id,
+              serviceLocationId: location.id,
+              title: 'Survey',
+              lines: [
+                {
+                  itemType: 'service',
+                  name: 'Survey',
+                  quantity: '1',
+                  unitPrice: '80',
+                  taxTreatment: 'taxable',
+                },
+              ],
+            })
+            .expect(201)
+        ).body as { id: string; version: number };
+      const logoOf = async (url: string) => {
+        const body = (await owner.agent.get(url).set(h).expect(200)).body;
+        if (!body.business.logoUrl) return null;
+        const res = await fetch(body.business.logoUrl);
+        return Buffer.from(await res.arrayBuffer());
+      };
+
+      const first = Buffer.concat([png, Buffer.from('first')]);
+      const unused = await setLogo(Buffer.concat([png, Buffer.from('unused')]));
+      await setLogo(first);
+      const sent = await quote();
+      await owner.agent
+        .post(`/api/v1/quotes/${sent.id}/send`)
+        .set(h)
+        .send({ version: sent.version })
+        .expect(200);
+      const issued = `/api/v1/quotes/${sent.id}/revisions/1`;
+      expect((await logoOf(issued))?.equals(first)).toBe(true);
+
+      // A new logo brands new documents; the issued revision keeps the first one.
+      const second = Buffer.concat([png, Buffer.from('second')]);
+      await setLogo(second);
+      expect((await logoOf(issued))?.equals(first)).toBe(true);
+      expect((await logoOf(`/api/v1/quotes/${(await quote()).id}/preview`))?.equals(second)).toBe(
+        true,
+      );
+      // Removing the logo leaves issued documents alone too.
+      await owner.agent.delete('/api/v1/settings/branding/logo').set(h).expect(204);
+      expect((await logoOf(issued))?.equals(first)).toBe(true);
+      expect(await logoOf(`/api/v1/quotes/${(await quote()).id}/preview`)).toBeNull();
+      // A replaced logo that no document used is deleted from storage.
+      expect((await fetch(unused)).status).toBe(404);
     });
 
     it('rejects SVG, oversize files and content that is not the declared image', async () => {

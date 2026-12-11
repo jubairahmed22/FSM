@@ -238,4 +238,30 @@ describe('[NOT-001] staff notifications and the delivery log', () => {
     expect(sent[0]!.subject).toBe('Acme: Your visit has a new time.');
     expect(sent[0]!.text).not.toContain('/app/');
   });
+
+  it('[JOB-002] shows the customer instructions staff made shareable, escaped', async () => {
+    const sent: OutgoingEmail[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({ mailer: { send: async (m) => void sent.push(m) }, redis }),
+    );
+    const send = (kind: string) =>
+      process({
+        data: {
+          ...visitEvent(`evt-${Date.now()}-${Math.random()}`, {
+            kind,
+            recipientName: undefined,
+            jobUrl: undefined,
+            instructions: 'Park on the drive.\nThe dog is <friendly>.',
+          }),
+          eventType: 'visit.customer_email_requested',
+        },
+      } as unknown as Job<DomainEventJob>);
+    await send('scheduled');
+    expect(sent[0]!.text).toContain('Notes for your visit:\nPark on the drive.');
+    expect(sent[0]!.html).toContain('Park on the drive.<br>The dog is &#60;friendly&#62;.');
+    // A cancelled visit needs no directions.
+    await send('cancelled');
+    expect(sent[1]!.text).not.toContain('Park on the drive');
+  });
 });

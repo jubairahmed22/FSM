@@ -272,7 +272,7 @@ describe('[VIS-019] customer share links (C.5.8)', () => {
       .expect(404);
   });
 
-  it('freezes gallery photos, captions and markup, and expires', async () => {
+  it('[VIS-005] freezes gallery photos, captions and markup, and expires', async () => {
     const s = await setup();
     const { owner, h } = s;
     const [a, b, pending] = [

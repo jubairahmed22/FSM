@@ -64,6 +64,12 @@ export const notificationMessages = pgTable(
   (t) => [
     index('notification_messages_org_created_idx').on(t.organizationId, t.createdAt),
     index('notification_messages_entity_idx').on(t.organizationId, t.entityType, t.entityId),
+    // CRM-003: a customer's communication history on their timeline.
+    index('notification_messages_customer_idx').on(
+      t.organizationId,
+      t.recipientCustomerId,
+      t.createdAt,
+    ),
     foreignKey({
       name: 'notification_messages_customer_fk',
       columns: [t.organizationId, t.recipientCustomerId],

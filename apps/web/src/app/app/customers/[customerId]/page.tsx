@@ -2,8 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Building2, ClipboardList, MapPin, Pencil, Plus, User } from 'lucide-react';
-import type { Customer, RequestSummary, TimelineEntry } from '@fsm/contracts';
+import type { Customer, NotificationMessage, RequestSummary, TimelineEntry } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
+import { DeliveryStatus } from '@/components/delivery-status';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { LinkedJobs } from '../../jobs/linked-jobs';
 import { LinkedInvoices } from '../../invoices/linked-invoices';
@@ -17,8 +18,7 @@ import {
   LocationStatusButton,
   NoteForm,
 } from './profile-client';
-import { displayFormatOf } from '@/lib/format';
-import { formatterFor } from '@/lib/format';
+import { displayFormatOf, formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Customer' };
 
@@ -60,9 +60,18 @@ const EVENT_LABELS: Record<string, string> = {
   'quote.declined': 'Customer declined a quote',
   'quote.expired': 'A quote expired',
   'quote.converted': 'Turned a quote into a job',
+  'quote.link_shared': 'Shared a quote link',
+  'quote.link_revoked': 'Turned off a quote link',
   'job.created': 'Created a job',
   'job.updated': 'Edited a job',
   'job.status_changed': 'Changed a job status',
+  'job.completed': 'Completed a job',
+  'job.completed_with_override': 'Completed a job with an override',
+  'time_entry.edited': 'Edited a time entry',
+  'visit.en_route': 'On the way to a visit',
+  'visit.arrived': 'Arrived for a visit',
+  'visit.work_started': 'Started work on a visit',
+  'visit.completed': 'Completed a visit',
   'visit.created': 'Added a visit',
   'visit.rescheduled': 'Rescheduled a visit',
   'visit.unscheduled': 'Unscheduled a visit',
@@ -77,6 +86,8 @@ const EVENT_LABELS: Record<string, string> = {
   'invoice.issued': 'Issued an invoice',
   'invoice.viewed': 'Customer opened an invoice',
   'invoice.voided': 'Voided an invoice',
+  'invoice.link_shared': 'Shared an invoice link',
+  'invoice.link_revoked': 'Turned off an invoice link',
   'payment.recorded': 'Recorded a payment',
 };
 
@@ -359,13 +370,18 @@ export default async function CustomerPage({
                 >
                   <p className="text-label text-secondary">
                     <time dateTime={entry.occurredAt}>{fmt.dateTime(entry.occurredAt)}</time> ·{' '}
-                    {entry.actor.name ?? 'System'}
+                    {entry.kind === 'message' ? 'Email' : (entry.actor.name ?? 'System')}
                   </p>
                   {entry.kind === 'note' ? (
                     <p className="whitespace-pre-wrap text-body">{entry.body}</p>
+                  ) : entry.kind === 'message' ? (
+                    <EmailEntry entry={entry} />
                   ) : (
-                    <p className="text-body">{EVENT_LABELS[entry.body] ?? entry.body}</p>
+                    <p className="text-body">
+                      {EVENT_LABELS[entry.body] ?? readableAction(entry.body)}
+                    </p>
                   )}
+                  <EntityLink entry={entry} />
                 </li>
               ))}
             </ol>
@@ -426,6 +442,61 @@ export default async function CustomerPage({
   );
 }
 
+/** "visit.work_started" reads as "Visit: work started" when no label is written yet. */
+function readableAction(action: string) {
+  const [subject = '', verb = ''] = action.split('.');
+  const words = (text: string) => text.replace(/_/g, ' ');
+  return verb
+    ? `${words(subject).charAt(0).toUpperCase()}${words(subject).slice(1)}: ${words(verb)}`
+    : words(action);
+}
+
+/** Where each kind of record a timeline entry is about lives in the app (CRM-003). */
+const RECORD_LINKS: Record<string, { noun: string; path: string }> = {
+  request: { noun: 'request', path: '/app/requests' },
+  quote: { noun: 'quote', path: '/app/quotes' },
+  job: { noun: 'job', path: '/app/jobs' },
+  project: { noun: 'project', path: '/app/projects' },
+  invoice: { noun: 'invoice', path: '/app/invoices' },
+};
+
+function EntityLink({ entry }: { entry: TimelineEntry }) {
+  const target = entry.entity ? RECORD_LINKS[entry.entity.type] : undefined;
+  if (!entry.entity || !target) return null;
+  const number = typeof entry.metadata.number === 'string' ? ` ${entry.metadata.number}` : '';
+  return (
+    <Link href={`${target.path}/${entry.entity.id}`} className="text-label text-brand underline">
+      Open {target.noun}
+      {number}
+    </Link>
+  );
+}
+
+const EMAIL_LABELS: Record<string, string> = {
+  quote: 'Emailed a quote',
+  invoice: 'Emailed an invoice',
+  visit_customer: 'Emailed a visit update',
+};
+
+function EmailEntry({ entry }: { entry: TimelineEntry }) {
+  const to =
+    typeof entry.metadata.recipientEmail === 'string' ? entry.metadata.recipientEmail : null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="text-body">
+        {EMAIL_LABELS[entry.body] ?? 'Sent an email'}
+        {to ? ` to ${to}` : ''}
+      </p>
+      <DeliveryStatus
+        status={entry.metadata.status as NotificationMessage['status']}
+        suppressReason={
+          (entry.metadata.suppressReason ?? null) as NotificationMessage['suppressReason']
+        }
+      />
+    </div>
+  );
+}
+
 async function CustomerRequests({
   organizationId,
   customerId,
@@ -458,7 +529,11 @@ async function CustomerRequests({
   return (
     <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
       {body.data.map((r) => (
-        <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+        <li
+          key={r.id}
+          data-testid="linked-request"
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+        >
           <Link href={`/app/requests/${r.id}`} className="font-medium text-brand hover:underline">
             {r.number} · {r.title}
           </Link>

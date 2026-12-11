@@ -235,11 +235,15 @@ export const DuplicateQuerySchema = z.object({
 export const TimelineEntrySchema = z
   .object({
     id: z.uuid(),
-    kind: z.enum(['note', 'event']),
+    /** A staff note, a recorded action, or an email sent to the customer (CRM-003). */
+    kind: z.enum(['note', 'event', 'message']),
     occurredAt: z.iso.datetime({ offset: true }),
     actor: z.object({ userId: z.uuid().nullable(), name: z.string().nullable() }),
-    /** Note text, or the audit action for events. */
+    /** Note text, the audit action for events, or the email template for messages. */
     body: z.string(),
+    /** The record an event or message is about, so the timeline can link to it. */
+    entity: z.object({ type: z.string(), id: z.uuid() }).nullable(),
+    /** For messages: delivery `status`, `recipientEmail` and any `suppressReason`. */
     metadata: z.record(z.string(), z.unknown()),
   })
   .meta({ id: 'TimelineEntry' });

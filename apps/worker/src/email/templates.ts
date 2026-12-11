@@ -169,6 +169,8 @@ export interface VisitEmailInput {
   /** Staff only: who the email is for and where the job opens. */
   recipientName?: string;
   jobUrl?: string;
+  /** Customer only: the job's instructions, sent only when staff made them shareable (JOB-002). */
+  instructions?: string;
 }
 
 const STAFF_VISIT_LINES: Record<VisitNoticeKind, (job: string) => string> = {
@@ -222,12 +224,14 @@ export function visitCustomerEmail(input: VisitEmailInput): OutgoingEmail {
     ...(input.when && input.kind !== 'cancelled' ? [`When: ${input.when}`] : []),
     `Where: ${input.location}`,
   ];
+  const notes = input.kind !== 'cancelled' && input.instructions ? input.instructions : null;
   return {
     to: input.to,
     subject: `${input.organizationDisplayName}: ${headline}`,
     text: [
       headline,
       ...details,
+      ...(notes ? ['', 'Notes for your visit:', notes] : []),
       '',
       `Questions? Reply to this email or contact ${input.organizationDisplayName}.`,
     ].join('\n'),
@@ -235,6 +239,9 @@ export function visitCustomerEmail(input: VisitEmailInput): OutgoingEmail {
       [
         `<p><strong>${escapeHtml(headline)}</strong></p>`,
         `<p>${details.map(escapeHtml).join('<br>')}</p>`,
+        notes
+          ? `<p><strong>Notes for your visit</strong><br>${escapeHtml(notes).replace(/\n/g, '<br>')}</p>`
+          : '',
         `<p style="color:#555">Questions? Reply to this email or contact ${escapeHtml(input.organizationDisplayName)}.</p>`,
       ].join('\n'),
     ),

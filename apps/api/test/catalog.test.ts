@@ -165,6 +165,85 @@ describe('[CAT-001][CAT-002][CAT-003] service catalog', () => {
     expect(deleted).toBe('42501');
   });
 
+  it('[CAT-001] archived services stay on the quotes, jobs and invoices that used them', async () => {
+    const owner = await ownerWithOrg();
+    const h = { 'X-Organization-Id': owner.organizationId };
+    const post = async (url: string, body: object, status = 201) => {
+      const res = await owner.agent.post(`/api/v1${url}`).set(h).send(body);
+      expect(res.status, JSON.stringify(res.body)).toBe(status);
+      return res.body;
+    };
+    const get = async (url: string) =>
+      (await owner.agent.get(`/api/v1${url}`).set(h).expect(200)).body;
+    const item = await post('/catalog/items', {
+      itemType: 'service',
+      name: 'Annual service',
+      unitPrice: '89.50',
+      internalCost: '31.25',
+      defaultDurationMinutes: 60,
+    });
+    const customer = await post('/customers', {
+      customerType: 'individual',
+      firstName: 'Ada',
+      lastName: 'Archive',
+    });
+    const location = await post(`/customers/${customer.id}/locations`, {
+      line1: '1 Old Street',
+      city: 'Leeds',
+      countryCode: 'GB',
+    });
+    const line = {
+      catalogItemId: item.id,
+      itemType: 'service',
+      name: 'Annual service',
+      quantity: '1',
+      unitPrice: '89.50',
+      taxTreatment: 'taxable',
+    };
+    const quote = await post('/quotes', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Service quote',
+      lines: [line],
+    });
+    await post(`/quotes/${quote.id}/send`, { version: quote.version }, 200);
+    const job = await post('/jobs', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Annual service',
+      lines: [line],
+    });
+    const invoice = await post(`/jobs/${job.id}/invoices`, {});
+
+    // Retiring the service takes it out of the catalog for new work...
+    await owner.agent
+      .patch(`/api/v1/catalog/items/${item.id}`)
+      .set(h)
+      .send({ status: 'archived', version: item.version })
+      .expect(200);
+    expect((await get('/catalog/items')).data).toEqual([]);
+
+    // ...but every document that used it keeps the line, its price and its link to the item.
+    const onQuote = await get(`/quotes/${quote.id}`);
+    expect(onQuote.lines).toMatchObject([
+      { catalogItemId: item.id, name: 'Annual service', unitPrice: '89.5' },
+    ]);
+    const revision = await get(`/quotes/${quote.id}/revisions/1`);
+    expect(JSON.stringify(revision)).toContain('Annual service');
+    expect(JSON.stringify(revision)).not.toContain('31.25');
+    expect((await get(`/jobs/${job.id}`)).lines).toMatchObject([
+      { catalogItemId: item.id, name: 'Annual service' },
+    ]);
+    const draft = await get(`/invoices/${invoice.id}`);
+    expect(draft.lines).toMatchObject([{ catalogItemId: item.id, name: 'Annual service' }]);
+    // The draft invoice can still be issued with the archived service on it.
+    const issued = await post(`/invoices/${invoice.id}/issue`, { version: draft.version }, 200);
+    expect(issued.invoice).toMatchObject({ lifecycle: 'issued' });
+    expect(JSON.stringify(await get(`/invoices/${invoice.id}/document`))).toContain(
+      'Annual service',
+    );
+  });
+
   it('cannot use another organization’s category', async () => {
     const a = await ownerWithOrg();
     const b = await ownerWithOrg();

@@ -909,7 +909,8 @@ export class JobsService {
         payload: { ...base, recipientName: person.name, jobUrl: `${appUrl}/app/jobs/${job.id}` },
       });
     }
-    // Customers hear about booked times only, and only once the organization turns it on.
+    // Customers hear about booked times only, and only once the organization turns it on. They
+    // see the job's instructions only when staff marked them shareable (JOB-002).
     if (!settings.customerVisitEmails || !CUSTOMER_VISIT_NOTICES.includes(kind)) return;
     const [customer] = await tx
       .select({ email: customers.email })
@@ -924,7 +925,12 @@ export class JobsService {
       recipient: { email: customer?.email ?? null, customerId: job.customer.id },
       customerConsent: true,
       entity: { type: 'job', id: job.id },
-      payload: base,
+      payload: {
+        ...base,
+        ...(job.instructionsShareable && job.instructions
+          ? { instructions: job.instructions }
+          : {}),
+      },
     });
   }
 

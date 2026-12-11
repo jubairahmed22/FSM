@@ -25,7 +25,9 @@ import {
   desc,
   enqueueOutboxEvent,
   eq,
+  inArray,
   ne,
+  notificationMessages,
   or,
   organizations,
   recordAuditEvent,
@@ -40,6 +42,7 @@ import {
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
+import { eventEntry, timelineEventColumns } from '../../common/timeline.js';
 import { DATABASE } from '../../database/database.module.js';
 import {
   decodeCursor,
@@ -57,6 +60,31 @@ type LocationRow = typeof serviceLocations.$inferSelect;
 type ContactRow = typeof customerContacts.$inferSelect;
 
 const notFound = () => new ApiError(404, 'customer_not_found', 'Customer not found.');
+
+type NotificationTemplate = (typeof notificationMessages.$inferSelect)['template'];
+
+/**
+ * CRM-003: the permission each timeline entry needs. Events follow the record they are about and
+ * emails the record they were sent for; anything not listed stays off the timeline.
+ */
+const EVENT_ACCESS: Record<string, string> = {
+  customer: 'customer.read',
+  customer_contact: 'customer.read',
+  service_location: 'customer.read',
+  request: 'request.read',
+  quote: 'quote.read',
+  job: 'job.read',
+  project: 'project.read',
+  invoice: 'invoice.read',
+};
+const MESSAGE_ACCESS: Partial<Record<NotificationTemplate, string>> = {
+  quote: 'quote.read',
+  invoice: 'invoice.read',
+  visit_customer: 'job.read',
+};
+
+const readable = (access: Record<string, string | undefined>, tenant: TenantContext) =>
+  Object.keys(access).filter((key) => tenant.permissions.has(access[key]!));
 
 @Injectable()
 export class CustomersService {
@@ -442,9 +470,15 @@ export class CustomersService {
 
   // ---- Timeline and notes --------------------------------------------------------------------
 
+  /**
+   * CRM-003: notes, everything recorded about the customer's requests, quotes, jobs, visits,
+   * projects, invoices and payments, and the emails sent to them. Each entry shows only to members
+   * who may read the record it is about.
+   */
   timeline(tenant: TenantContext, customerId: string): Promise<{ data: TimelineEntry[] }> {
     return this.tx(tenant, async (tx) => {
       await this.requireCustomer(tx, customerId);
+      const org = tenant.organizationId;
       const notes = await tx
         .select({
           id: customerNotes.id,
@@ -459,19 +493,17 @@ export class CustomersService {
         .orderBy(desc(customerNotes.createdAt))
         .limit(100);
       const events = await tx
-        .select({
-          id: auditEvents.id,
-          occurredAt: auditEvents.occurredAt,
-          userId: auditEvents.actorUserId,
-          name: users.name,
-          action: auditEvents.action,
-          metadata: auditEvents.metadata,
-        })
+        .select(timelineEventColumns)
         .from(auditEvents)
         .leftJoin(users, eq(users.id, auditEvents.actorUserId))
         .where(
           and(
-            eq(auditEvents.organizationId, tenant.organizationId),
+            eq(auditEvents.organizationId, org),
+            inArray(auditEvents.entityType, readable(EVENT_ACCESS, tenant)),
+            // Payments are recorded against invoices but shown only with payment.read (FIN-005).
+            tenant.permissions.has('payment.read')
+              ? undefined
+              : sql`${auditEvents.action} not like 'payment.%'`,
             or(
               and(eq(auditEvents.entityType, 'customer'), eq(auditEvents.entityId, customerId)),
               sql`${auditEvents.metadata}->>'customerId' = ${customerId}`,
@@ -480,6 +512,32 @@ export class CustomersService {
         )
         .orderBy(desc(auditEvents.id))
         .limit(100);
+      const templates = readable(MESSAGE_ACCESS, tenant) as NotificationTemplate[];
+      const messages =
+        templates.length === 0
+          ? []
+          : await tx
+              .select({
+                id: notificationMessages.id,
+                occurredAt: notificationMessages.createdAt,
+                template: notificationMessages.template,
+                status: notificationMessages.status,
+                suppressReason: notificationMessages.suppressReason,
+                recipientEmail: notificationMessages.recipientEmail,
+                sentAt: notificationMessages.sentAt,
+                entityType: notificationMessages.entityType,
+                entityId: notificationMessages.entityId,
+              })
+              .from(notificationMessages)
+              .where(
+                and(
+                  eq(notificationMessages.organizationId, org),
+                  eq(notificationMessages.recipientCustomerId, customerId),
+                  inArray(notificationMessages.template, templates),
+                ),
+              )
+              .orderBy(desc(notificationMessages.createdAt))
+              .limit(100);
       const entries: TimelineEntry[] = [
         ...notes.map((n) => ({
           id: n.id,
@@ -487,15 +545,23 @@ export class CustomersService {
           occurredAt: n.occurredAt.toISOString(),
           actor: { userId: n.userId, name: n.name },
           body: n.body,
+          entity: null,
           metadata: {},
         })),
-        ...events.map((e) => ({
-          id: e.id,
-          kind: 'event' as const,
-          occurredAt: e.occurredAt.toISOString(),
-          actor: { userId: e.userId, name: e.name },
-          body: e.action,
-          metadata: e.metadata,
+        ...events.map(eventEntry),
+        ...messages.map((m) => ({
+          id: m.id,
+          kind: 'message' as const,
+          occurredAt: m.occurredAt.toISOString(),
+          actor: { userId: null, name: null },
+          body: m.template,
+          entity: m.entityType && m.entityId ? { type: m.entityType, id: m.entityId } : null,
+          metadata: {
+            status: m.status,
+            recipientEmail: m.recipientEmail,
+            suppressReason: m.suppressReason,
+            sentAt: m.sentAt?.toISOString() ?? null,
+          },
         })),
       ];
       entries.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
@@ -525,6 +591,7 @@ export class CustomersService {
         occurredAt: note!.createdAt.toISOString(),
         actor: { userId: tenant.userId, name: author?.name ?? null },
         body: note!.body,
+        entity: null,
         metadata: {},
       };
     });

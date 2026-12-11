@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { fixtures } from './fixtures.js';
 import { createTestApp } from './helpers.js';
 
-describe('[QUO-003][QUO-004] sending quotes and customer responses', () => {
+describe('[QUO-003][QUO-004][CUS-001] sending quotes and customer responses', () => {
   let app: INestApplication;
   let sql: pg.Client;
   const { ownerWithOrg } = fixtures(
@@ -77,7 +77,7 @@ describe('[QUO-003][QUO-004] sending quotes and customer responses', () => {
     return { owner, h, quote, item, at };
   }
 
-  it('issues an immutable revision that matches the preview and hides internal data', async () => {
+  it('[CAT-003] issues an immutable revision that matches the preview and hides internal data', async () => {
     const s = await draft();
     const withCatalog = await s.owner.agent
       .patch(s.at())
@@ -151,7 +151,7 @@ describe('[QUO-003][QUO-004] sending quotes and customer responses', () => {
     await finance.agent.post(s.at('/send')).set(s.h).send({ version: s.quote.version }).expect(403);
   });
 
-  it('lets the customer view and approve only the current revision', async () => {
+  it('[CUS-001] lets the customer view and approve only the current revision', async () => {
     const s = await draft();
     let quote = s.quote;
     const first = await s.owner.agent
@@ -293,7 +293,7 @@ describe('[QUO-003][QUO-004] sending quotes and customer responses', () => {
     ]);
   });
 
-  it('revokes, replaces and expires links', async () => {
+  it('[CUS-001] revokes, replaces and expires links', async () => {
     const s = await draft();
     const sent = await s.owner.agent
       .post(s.at('/send'))
@@ -334,7 +334,7 @@ describe('[QUO-003][QUO-004] sending quotes and customer responses', () => {
     await s.owner.agent.post(s.at('/share')).set(s.h).send({}).expect(409);
   });
 
-  it('keeps tokens out of other organizations and rejects junk', async () => {
+  it('[CUS-001] keeps tokens out of other organizations and rejects junk', async () => {
     await anonymous()
       .post('/api/v1/public/quotes/view')
       .send({ token: 'x'.repeat(43) })

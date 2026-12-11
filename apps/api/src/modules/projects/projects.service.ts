@@ -72,6 +72,7 @@ import {
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
+import { eventEntry, timelineEventColumns } from '../../common/timeline.js';
 import { DATABASE } from '../../database/database.module.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
 import { likeEscape } from '../customers/customer-rules.js';
@@ -567,29 +568,13 @@ export class ProjectsService {
         scope.push(and(eq(auditEvents.entityType, 'job'), eq(auditEvents.entityId, p.jobId)));
       }
       const rows = await tx
-        .select({
-          id: auditEvents.id,
-          occurredAt: auditEvents.occurredAt,
-          userId: auditEvents.actorUserId,
-          name: users.name,
-          action: auditEvents.action,
-          metadata: auditEvents.metadata,
-        })
+        .select(timelineEventColumns)
         .from(auditEvents)
         .leftJoin(users, eq(users.id, auditEvents.actorUserId))
         .where(and(eq(auditEvents.organizationId, tenant.organizationId), or(...scope)))
         .orderBy(desc(auditEvents.id))
         .limit(100);
-      return {
-        data: rows.map((e) => ({
-          id: e.id,
-          kind: 'event' as const,
-          occurredAt: e.occurredAt.toISOString(),
-          actor: { userId: e.userId, name: e.name },
-          body: e.action,
-          metadata: e.metadata,
-        })),
-      };
+      return { data: rows.map(eventEntry) };
     });
   }
 
@@ -1242,14 +1227,7 @@ export class ProjectsService {
       await this.asset(tx, tenant, id);
       const org = tenant.organizationId;
       const rows = await tx
-        .select({
-          id: auditEvents.id,
-          occurredAt: auditEvents.occurredAt,
-          userId: auditEvents.actorUserId,
-          name: users.name,
-          action: auditEvents.action,
-          metadata: auditEvents.metadata,
-        })
+        .select(timelineEventColumns)
         .from(auditEvents)
         .leftJoin(users, eq(users.id, auditEvents.actorUserId))
         .where(
@@ -1274,16 +1252,7 @@ export class ProjectsService {
         )
         .orderBy(desc(auditEvents.id))
         .limit(100);
-      return {
-        data: rows.map((e) => ({
-          id: e.id,
-          kind: 'event' as const,
-          occurredAt: e.occurredAt.toISOString(),
-          actor: { userId: e.userId, name: e.name },
-          body: e.action,
-          metadata: e.metadata,
-        })),
-      };
+      return { data: rows.map(eventEntry) };
     });
   }
 
