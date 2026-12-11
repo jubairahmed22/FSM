@@ -20,7 +20,8 @@
     "lint": "eslint src test",
     "test": "vitest run",
     "generate": "drizzle-kit generate",
-    "migrate": "node dist/scripts/migrate.js"
+    "migrate": "node dist/scripts/migrate.js",
+    "restore-check": "node dist/scripts/restore-check.js"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",

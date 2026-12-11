@@ -591,6 +591,14 @@ From Sprint 8 the order follows §12.5, which folds the PRD v1.1 visual-document
 
 ---
 
+### 7.16 GA gate preparation (PRD §17.3)
+
+The GA gate needs a tested backup restore, payment provider approval (D-4), reviewed legal documents, onboarding, import and incident runbooks, and pilot feedback. Work that needs no product decision comes first.
+
+**Backup and restore.** `@fsm/database` gained `restore-check`, which compares a restored database with its source: migrations, every table's row count, row-level security, policies, triggers and the runtime roles' grants. It exits non-zero on any difference. [`docs/runbooks/backup-restore.md`](../runbooks/backup-restore.md) covers what to back up (PostgreSQL, and object storage restored to the same moment or later), how to restore into a new database, and what to expect afterwards. In a local drill, a 4.2 MB dump of 294,791 rows restored in 2 seconds and matched exactly. In the restore, the app role saw no rows without a tenant context, and the invoice guard refused to change an issued invoice. A production-sized drill with the managed database and storage is still needed.
+
+Automated tests after GA preparation part 1: 906 unit/integration (domain 98, contracts 9, database 38, worker 25, API 736) and 52 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

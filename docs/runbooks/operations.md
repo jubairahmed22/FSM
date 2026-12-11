@@ -2,8 +2,9 @@
 
 This runbook covers what to watch in a running deployment and how to answer the support
 questions that come up most. Setting up a development machine is in
-[local-setup.md](local-setup.md). Incident response, backup restore and data imports belong to
-the GA gate and are not covered yet.
+[local-setup.md](local-setup.md). Backups and restores are in
+[backup-restore.md](backup-restore.md). Incident response and data imports belong to the GA
+gate and are not covered yet.
 
 ## Services
 
@@ -89,7 +90,8 @@ project and can restore it; the history records both steps.
 
 ## Not ready yet (GA gate)
 
-- A tested backup restore and its runbook.
+- A production-sized restore drill with the managed database and object storage
+  ([backup-restore.md](backup-restore.md) has the procedure and the local drill).
 - Incident response roles, severity levels and customer communication.
 - Payment provider approval (decision D-4) and its webhook monitoring.
 - Onboarding and data import runbooks.
