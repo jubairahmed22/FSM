@@ -157,6 +157,22 @@ describe('[PLAT-004] API foundation', () => {
       expect(res.body.code).toBe('payload_too_large');
     });
 
+    it('[PRD 11.1] refuses a state-changing request a browser sent from another site', async () => {
+      const url = '/api/v1/test/echo/0193a8f6-7c1e-7000-8000-000000000001';
+      const body = { name: 'Boiler service', count: 2 };
+      const res = await http()
+        .post(url)
+        .set('Origin', 'https://attacker.example')
+        .send(body)
+        .expect(403);
+      expect(res.body).toMatchObject({ code: 'cross_site_request', status: 403 });
+      expect(res.body.correlation_id).toBe(res.headers['x-request-id']);
+      // The app's own origin, requests without an Origin and safe methods pass.
+      await http().post(url).set('Origin', 'http://localhost:3000').send(body).expect(201);
+      await http().post(url).send(body).expect(201);
+      await http().get('/api/v1/health/live').set('Origin', 'https://attacker.example').expect(200);
+    });
+
     it('hides unexpected error details behind an opaque 500', async () => {
       const res = await http().get('/api/v1/test/boom').expect(500);
       expect(res.body).toMatchObject({ status: 500, code: 'internal_error' });

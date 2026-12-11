@@ -16,6 +16,21 @@ test.describe('[ORG-001][PLAT-007] sign-up, onboarding and sign-in', () => {
     await expect(page.getByTestId('org-switcher')).toHaveValue(user.organization.id);
   });
 
+  test('[PRD 11.1] pages are never framed and refuse cross-site API writes', async ({ page }) => {
+    const res = await page.goto('/sign-in');
+    const headers = res!.headers();
+    expect(headers['x-frame-options']).toBe('DENY');
+    expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(headers['content-security-policy']).toContain("object-src 'none'");
+    // A write that claims another site's origin is refused before it reaches any route.
+    const forged = await page.request.post('/api/v1/organizations', {
+      headers: { Origin: 'https://attacker.example' },
+      data: { name: 'Forged' },
+    });
+    expect(forged.status()).toBe(403);
+    expect((await forged.json()).code).toBe('cross_site_request');
+  });
+
   test('rejects a wrong password with a clear message', async ({ page }) => {
     const user = await signUp(page);
     await page.context().clearCookies();

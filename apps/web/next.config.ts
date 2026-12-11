@@ -19,6 +19,12 @@ const nextConfig: NextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'DENY' },
+          // A baseline policy: no plugins, no <base> rewriting, forms post only here, never framed.
+          // Script sources are not restricted yet: Next.js inlines scripts, which needs nonces.
+          {
+            key: 'Content-Security-Policy',
+            value: "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+          },
           { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=()' },
         ],
       },
