@@ -111,6 +111,8 @@ export interface HandlerDependencies {
   redis: Pick<Redis, 'set' | 'del'>;
   /** Verifies uploads and makes derivatives (PRD v1.1 C.10). */
   processMedia?: DomainEventHandler;
+  /** Makes the blurred copies customers see of marked-up photos (VIS-009). */
+  redactMedia?: DomainEventHandler;
   /** Renders photo report revisions to PDF (VIS-021). */
   renderReport?: DomainEventHandler;
   /** Updates `notification_messages` after each attempt (NOT-001). */
@@ -125,6 +127,7 @@ export function createHandlers({
   mailer,
   redis,
   processMedia,
+  redactMedia,
   renderReport,
   recordDelivery,
 }: HandlerDependencies) {
@@ -197,6 +200,7 @@ export function createHandlers({
     'notification.test_requested': (event, log) =>
       sendOnce(event, log, testEmail(TestEmailPayload.parse(event.payload)), 'test'),
     ...(processMedia ? { 'media.uploaded': processMedia } : {}),
+    ...(redactMedia ? { 'media.redaction_requested': redactMedia } : {}),
     ...(renderReport ? { 'report.render_requested': renderReport } : {}),
   };
   return handlers;

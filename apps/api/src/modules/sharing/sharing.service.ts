@@ -21,6 +21,7 @@ import {
   isNull,
   mediaAnnotationRevisions,
   mediaAssets,
+  mediaRedactions,
   mediaVariants,
   organizations,
   organizationSettings,
@@ -44,6 +45,7 @@ import { APP_CONFIG, type AppConfig } from '../../config.js';
 import { DATABASE } from '../../database/database.module.js';
 import { RateLimiter } from '../../rate-limit/rate-limiter.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
+import { drawnShapes, exportMarkup } from '../projects/export-markup.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import {
   presentReportContent,
@@ -278,7 +280,12 @@ export class SharingService {
         throw new ApiError(409, 'project_archived', 'Restore the project before sharing from it.');
       }
       let revisionId: string | null = null;
-      let frozen: { assetId: string; caption: string; annotationRevision: number | null }[] = [];
+      let frozen: {
+        assetId: string;
+        caption: string;
+        annotationRevision: number | null;
+        redactionRevision: number | null;
+      }[] = [];
       if (input.kind === 'report') {
         const report = await this.reports.report(tx, tenant, input.reportId);
         if (report.projectId !== projectId)
@@ -401,20 +408,7 @@ export class SharingService {
           )
       ).map((v) => v.assetId),
     );
-    const markup = await tx
-      .selectDistinctOn([mediaAnnotationRevisions.assetId], {
-        assetId: mediaAnnotationRevisions.assetId,
-        revision: mediaAnnotationRevisions.revision,
-        shareable: mediaAnnotationRevisions.shareable,
-      })
-      .from(mediaAnnotationRevisions)
-      .where(
-        and(
-          eq(mediaAnnotationRevisions.organizationId, org),
-          inArray(mediaAnnotationRevisions.assetId, ids),
-        ),
-      )
-      .orderBy(mediaAnnotationRevisions.assetId, desc(mediaAnnotationRevisions.revision));
+    const markup = await exportMarkup(tx, org, ids);
 
     const errors: { path: string; code: string; message: string }[] = [];
     const seen = new Set<string>();
@@ -441,11 +435,27 @@ export class SharingService {
         });
       }
       seen.add(item.mediaId);
-      const latest = markup.find((m) => m.assetId === item.mediaId);
+      const latest = markup.get(item.mediaId);
+      // Customers get the blurred copy or nothing, never the preview (VIS-009).
+      const redaction = latest?.redaction;
+      if (redaction?.status === 'pending') {
+        errors.push({
+          path: `body.items.${index}`,
+          code: 'redaction_pending',
+          message: 'A blurred copy of this photo is still being made. Try again in a moment',
+        });
+      } else if (redaction?.status === 'failed') {
+        errors.push({
+          path: `body.items.${index}`,
+          code: 'redaction_failed',
+          message: 'The blurred copy of this photo could not be made. Save its markup again',
+        });
+      }
       return {
         assetId: item.mediaId,
         caption: item.caption ?? a?.caption ?? '',
         annotationRevision: latest?.shareable ? latest.revision : null,
+        redactionRevision: redaction ? redaction.revision : null,
       };
     });
     if (errors.length > 0) throw new RequestValidationError(errors);
@@ -596,15 +606,18 @@ export class SharingService {
       .from(organizations)
       .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
       .where(eq(organizations.id, org));
-    const items = await tx
+    const rows = await tx
       .select({
         assetId: shareLinkMedia.assetId,
         caption: shareLinkMedia.caption,
         annotationRevision: shareLinkMedia.annotationRevision,
+        redactionRevision: shareLinkMedia.redactionRevision,
         width: mediaAssets.width,
         height: mediaAssets.height,
         capturedAt: mediaAssets.capturedAt,
         previewKey: mediaVariants.objectKey,
+        redactionKey: mediaRedactions.objectKey,
+        redactionStatus: mediaRedactions.status,
       })
       .from(shareLinkMedia)
       .innerJoin(
@@ -622,6 +635,14 @@ export class SharingService {
           eq(mediaVariants.purpose, 'preview'),
         ),
       )
+      .leftJoin(
+        mediaRedactions,
+        and(
+          eq(mediaRedactions.organizationId, shareLinkMedia.organizationId),
+          eq(mediaRedactions.assetId, shareLinkMedia.assetId),
+          eq(mediaRedactions.revision, shareLinkMedia.redactionRevision),
+        ),
+      )
       .where(
         and(
           eq(shareLinkMedia.organizationId, org),
@@ -632,6 +653,15 @@ export class SharingService {
         ),
       )
       .orderBy(asc(shareLinkMedia.position));
+    // A blurred photo is shown only as its blurred copy (VIS-009); frozen copies are ready, so
+    // this only guards against a copy that is somehow missing.
+    const items = rows.flatMap((r) =>
+      r.redactionRevision === null
+        ? [{ ...r, imageKey: r.previewKey }]
+        : r.redactionStatus === 'ready' && r.redactionKey
+          ? [{ ...r, imageKey: r.redactionKey }]
+          : [],
+    );
     const pinned = items.filter((i) => i.annotationRevision !== null);
     const markup = pinned.length
       ? await tx
@@ -672,13 +702,14 @@ export class SharingService {
             caption: i.caption,
             photo: {
               mediaId: i.assetId,
-              imageUrl: await this.storage.presignDownload(i.previewKey, VIEW_URL_SECONDS),
+              imageUrl: await this.storage.presignDownload(i.imageKey, VIEW_URL_SECONDS),
               width: i.width,
               height: i.height,
               capturedAt: i.capturedAt?.toISOString() ?? null,
-              annotations: (markup.find(
-                (m) => m.assetId === i.assetId && m.revision === i.annotationRevision,
-              )?.objects ?? []) as AnnotationObject[],
+              annotations: drawnShapes(
+                (markup.find((m) => m.assetId === i.assetId && m.revision === i.annotationRevision)
+                  ?.objects ?? []) as AnnotationObject[],
+              ),
             },
           })),
         ),

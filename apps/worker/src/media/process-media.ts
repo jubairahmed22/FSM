@@ -19,7 +19,7 @@ import type { MediaStore } from './storage.js';
 const Payload = z.object({ mediaId: z.uuid() });
 
 /** Derivative recipes; recorded on each variant for provenance (C.10). */
-const RECIPES = {
+export const RECIPES = {
   thumbnail: { width: 480, height: 480, fit: 'inside', format: 'webp', quality: 78 },
   preview: { width: 1920, height: 1920, fit: 'inside', format: 'webp', quality: 82 },
 } as const;

@@ -15,7 +15,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { id, organizationId, timestamps } from './columns.js';
-import { mediaAssets, mediaComparisons, workProjects } from './projects.js';
+import { mediaAssets, mediaComparisons, mediaRedactions, workProjects } from './projects.js';
 import { memberships, organizations } from './tenancy.js';
 
 // Mirrors @fsm/domain reports.ts (this package does not depend on the domain package).
@@ -293,6 +293,8 @@ export const shareLinkMedia = pgTable(
     assetId: uuid().notNull(),
     caption: text().notNull().default(''),
     annotationRevision: integer(),
+    /** The blurred copy shown instead of the photo (VIS-009); frozen like the markup. */
+    redactionRevision: integer(),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.linkId, t.position] }),
@@ -306,6 +308,15 @@ export const shareLinkMedia = pgTable(
       name: 'share_link_media_asset_fk',
       columns: [t.organizationId, t.assetId],
       foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    foreignKey({
+      name: 'share_link_media_redaction_fk',
+      columns: [t.organizationId, t.assetId, t.redactionRevision],
+      foreignColumns: [
+        mediaRedactions.organizationId,
+        mediaRedactions.assetId,
+        mediaRedactions.revision,
+      ],
     }),
     check('share_link_media_position_check', sql`${t.position} between 0 and 99`),
   ],

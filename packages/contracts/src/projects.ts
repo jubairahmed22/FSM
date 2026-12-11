@@ -353,6 +353,17 @@ export const AnnotationObjectSchema = z
       number: z.int().min(1).max(99),
       color: Color,
     }),
+    /**
+     * An area customers never see (C.5.3): customer-facing exports use a derivative with it
+     * destroyed, whether or not the rest of the markup is shared. The original is untouched.
+     */
+    z.object({
+      type: z.literal('blur'),
+      x: Fraction,
+      y: Fraction,
+      width: Fraction,
+      height: Fraction,
+    }),
   ])
   .meta({ id: 'AnnotationObject' });
 
@@ -367,10 +378,17 @@ export const SaveAnnotationSchema = z
 
 const RevisionSummary = z.object({ revision: z.int(), author: Ref, createdAt: Instant });
 
+export const REDACTION_STATUSES = ['pending', 'ready', 'failed'] as const;
+
 export const AnnotationRevisionSchema = RevisionSummary.extend({
   mediaId: z.uuid(),
   objects: z.array(AnnotationObjectSchema),
   shareable: z.boolean(),
+  /**
+   * The blurred copy customers see when this revision has blur areas (VIS-009): made by a
+   * background job, so `pending` for a moment after saving. Null without blur areas.
+   */
+  redaction: z.object({ status: z.enum(REDACTION_STATUSES), regions: z.int().min(1) }).nullable(),
 }).meta({ id: 'AnnotationRevision' });
 
 export const AnnotationHistorySchema = z

@@ -22,7 +22,6 @@ import {
   inArray,
   isNull,
   jobs,
-  mediaAnnotationRevisions,
   mediaAssets,
   mediaComparisons,
   mediaVariants,
@@ -48,6 +47,7 @@ import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
+import { exportMarkup, type ExportMarkup } from '../projects/export-markup.js';
 import { ProjectsService } from '../projects/projects.service.js';
 
 const VIEW_URL_SECONDS = 900;
@@ -514,20 +514,23 @@ export class ReportsService {
   }
 
   /**
-   * Photo facts for reports: preview and thumbnail keys, and the latest markup if it is marked
-   * shareable (C.5.4). A photo is usable when ready, not archived and with a preview.
+   * Photo facts for reports: preview and thumbnail keys, the latest markup if it is marked
+   * shareable (C.5.4) and the blurred copy customers see instead of the preview (VIS-009). A
+   * photo is usable when ready, not archived and with a preview.
    */
   async photosOf(tx: Transaction, org: string, ids: string[]) {
     const result = new Map<
       string,
       {
         usable: boolean;
+        fileName: string;
         previewKey: string | null;
         thumbnailKey: string | null;
         width: number | null;
         height: number | null;
         capturedAt: string | null;
         annotations: AnnotationObject[];
+        redaction: ExportMarkup['redaction'];
       }
     >();
     if (ids.length === 0) return result;
@@ -543,33 +546,22 @@ export class ReportsService {
       })
       .from(mediaVariants)
       .where(and(eq(mediaVariants.organizationId, org), inArray(mediaVariants.assetId, ids)));
-    const markup = await tx
-      .selectDistinctOn([mediaAnnotationRevisions.assetId], {
-        assetId: mediaAnnotationRevisions.assetId,
-        objects: mediaAnnotationRevisions.objects,
-        shareable: mediaAnnotationRevisions.shareable,
-      })
-      .from(mediaAnnotationRevisions)
-      .where(
-        and(
-          eq(mediaAnnotationRevisions.organizationId, org),
-          inArray(mediaAnnotationRevisions.assetId, ids),
-        ),
-      )
-      .orderBy(mediaAnnotationRevisions.assetId, desc(mediaAnnotationRevisions.revision));
+    const markup = await exportMarkup(tx, org, ids);
     for (const a of assets) {
       const variant = (purpose: string) =>
         variants.find((v) => v.assetId === a.id && v.purpose === purpose)?.key ?? null;
-      const latest = markup.find((m) => m.assetId === a.id);
+      const latest = markup.get(a.id);
       const previewKey = variant('preview');
       result.set(a.id, {
         usable: a.status === 'ready' && !a.archivedAt && a.kind === 'photo' && !!previewKey,
+        fileName: a.originalFilename,
         previewKey,
         thumbnailKey: variant('thumbnail'),
         width: a.width,
         height: a.height,
         capturedAt: a.capturedAt?.toISOString() ?? null,
-        annotations: latest?.shareable ? (latest.objects as AnnotationObject[]) : [],
+        annotations: latest?.annotations ?? [],
+        redaction: latest?.redaction ?? null,
       });
     }
     return result;
@@ -699,12 +691,18 @@ export class ReportsService {
       ...items.flatMap((i) => (i.assetId ? [i.assetId] : [])),
       ...pairs.flatMap((p) => [p.beforeAssetId, p.afterAssetId]),
     ]);
+    // Photos whose blurred copy is not ready: customers must never get the preview instead.
+    const unready: { fileName: string; status: 'pending' | 'failed' }[] = [];
     const stored = (mediaId: string): StoredPhoto | null => {
       const p = photos.get(mediaId);
       if (!p?.usable) return null;
+      if (p.redaction && p.redaction.status !== 'ready') {
+        unready.push({ fileName: p.fileName, status: p.redaction.status });
+        return null;
+      }
       return {
         mediaId,
-        imageKey: p.previewKey,
+        imageKey: p.redaction?.key ?? p.previewKey,
         width: p.width,
         height: p.height,
         capturedAt: p.capturedAt,
@@ -724,6 +722,21 @@ export class ReportsService {
         if (before && after)
           frozen.push({ kind: 'comparison', caption: item.caption, before, after });
       }
+    }
+    const failed = unready.find((u) => u.status === 'failed');
+    if (failed) {
+      throw new ApiError(
+        409,
+        'redaction_failed',
+        `The blurred copy of ${failed.fileName} could not be made. Save its markup again or take it out of the report.`,
+      );
+    }
+    if (unready.length > 0) {
+      throw new ApiError(
+        409,
+        'redaction_pending',
+        'A blurred copy of a photo is still being made. Try again in a moment.',
+      );
     }
     const preparer = await this.names(tx, [tenant.userId]);
     const label = location

@@ -411,6 +411,63 @@ export const mediaAnnotationRevisions = pgTable(
   ],
 );
 
+export const MEDIA_REDACTION_STATUSES = ['pending', 'ready', 'failed'] as const;
+
+/**
+ * Redacted export derivatives (VIS-009, C.5.3, C.10): one for each markup revision with blur
+ * areas, holding the areas as frozen, the derivative's key and how it was made. Customer-facing
+ * exports use the derivative, never the original's pixels. Rows are never deleted, so every
+ * shared copy keeps its provenance.
+ */
+export const mediaRedactions = pgTable(
+  'media_redactions',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    assetId: uuid().notNull(),
+    revision: integer().notNull(),
+    /** Blur areas in fractions of the upright image, as the revision stored them. */
+    regions: jsonb().$type<{ x: number; y: number; width: number; height: number }[]>().notNull(),
+    status: text({ enum: MEDIA_REDACTION_STATUSES }).notNull().default('pending'),
+    objectKey: text().notNull(),
+    width: integer(),
+    height: integer(),
+    sizeBytes: bigint({ mode: 'number' }),
+    /** The recipe and source, for provenance (C.10). */
+    settings: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    failureReason: text(),
+    processedAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('media_redactions_revision_unique').on(t.organizationId, t.assetId, t.revision),
+    foreignKey({
+      name: 'media_redactions_revision_fk',
+      columns: [t.organizationId, t.assetId, t.revision],
+      foreignColumns: [
+        mediaAnnotationRevisions.organizationId,
+        mediaAnnotationRevisions.assetId,
+        mediaAnnotationRevisions.revision,
+      ],
+    }),
+    check('media_redactions_status_check', sql`${t.status} in ('pending', 'ready', 'failed')`),
+    check(
+      'media_redactions_regions_check',
+      sql`jsonb_typeof(${t.regions}) = 'array' and jsonb_array_length(${t.regions}) between 1 and 200`,
+    ),
+    check(
+      'media_redactions_ready_check',
+      sql`${t.status} <> 'ready' or (${t.width} is not null and ${t.height} is not null and ${t.sizeBytes} is not null)`,
+    ),
+    check(
+      'media_redactions_key_check',
+      sql`${t.objectKey} like 'organizations/' || ${t.organizationId}::text || '/media/' || ${t.assetId}::text || '/%'`,
+    ),
+  ],
+);
+
+export type MediaRedaction = typeof mediaRedactions.$inferSelect;
+
 /**
  * A before/after pair (VIS-007, C.5.4) in a project. Customer-facing exports use only pairs
  * approved for the customer, in position order.

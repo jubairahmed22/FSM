@@ -25,7 +25,8 @@ export type Shape =
     }
   | { type: 'pen' | 'highlighter'; points: Point[]; color: Color; stroke: Stroke }
   | { type: 'text'; at: Point; text: string; color: Color }
-  | { type: 'marker'; at: Point; number: number; color: Color };
+  | { type: 'marker'; at: Point; number: number; color: Color }
+  | { type: 'blur'; x: number; y: number; width: number; height: number };
 
 export interface PrintPhoto {
   mediaId: string;
@@ -96,6 +97,8 @@ export function drawShapes(
   doc.save();
   doc.rect(box.x, box.y, box.width, box.height).clip();
   for (const s of shapes) {
+    // Blur areas are already burnt into the redacted image the report uses (VIS-009).
+    if (s.type === 'blur') continue;
     const color = COLORS[s.color];
     doc.strokeColor(color).fillColor(color).opacity(1).lineCap('round').lineJoin('round');
     switch (s.type) {

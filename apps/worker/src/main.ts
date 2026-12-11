@@ -5,6 +5,7 @@ import { loadConfig } from './config.js';
 import { createDomainEventProcessor, createHandlers } from './consumers.js';
 import { createSmtpMailer } from './email/mailer.js';
 import { createMediaProcessor } from './media/process-media.js';
+import { createRedactionProcessor } from './media/redact-media.js';
 import { createDeliveryRecorder } from './email/delivery-log.js';
 import { createReportRenderer } from './reports/render-report.js';
 import { createS3MediaStore } from './media/storage.js';
@@ -31,6 +32,7 @@ const handlers = createHandlers({
   mailer: createSmtpMailer(config.smtpUrl, config.mailFrom),
   redis,
   processMedia: createMediaProcessor({ db: database.db, store: mediaStore }),
+  redactMedia: createRedactionProcessor({ db: database.db, store: mediaStore }),
   renderReport: createReportRenderer({ db: database.db, store: mediaStore }),
   recordDelivery: createDeliveryRecorder(database.db),
 });

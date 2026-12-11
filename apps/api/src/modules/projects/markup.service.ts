@@ -9,21 +9,25 @@ import type {
   SaveAnnotationInput,
   UpdateComparisonInput,
 } from '@fsm/contracts';
+import { mediaObjectKey, redactionRegions, uncoversRedaction } from '@fsm/domain';
 import {
   and,
   asc,
   desc,
+  enqueueOutboxEvent,
   eq,
   inArray,
   isNull,
   mediaAnnotationRevisions,
   mediaAssets,
   mediaComparisons,
+  mediaRedactions,
   sql,
   users,
   workProjects,
   type MediaAnnotationRevision,
   type MediaComparison,
+  type MediaRedaction,
   type Transaction,
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
@@ -71,12 +75,31 @@ export class MarkupService {
     return row;
   }
 
-  private revision(r: MediaAnnotationRevision, names: Map<string, string>): AnnotationRevision {
+  private async redaction(tx: Transaction, tenant: TenantContext, r: MediaAnnotationRevision) {
+    const [row] = await tx
+      .select()
+      .from(mediaRedactions)
+      .where(
+        and(
+          eq(mediaRedactions.organizationId, tenant.organizationId),
+          eq(mediaRedactions.assetId, r.assetId),
+          eq(mediaRedactions.revision, r.revision),
+        ),
+      );
+    return row ?? null;
+  }
+
+  private revision(
+    r: MediaAnnotationRevision,
+    names: Map<string, string>,
+    redaction: MediaRedaction | null,
+  ): AnnotationRevision {
     return {
       mediaId: r.assetId,
       revision: r.revision,
       objects: r.objects as AnnotationObject[],
       shareable: r.shareable,
+      redaction: redaction ? { status: redaction.status, regions: redaction.regions.length } : null,
       author: { id: r.authorUserId, name: names.get(r.authorUserId) ?? '' },
       createdAt: r.createdAt.toISOString(),
     };
@@ -113,7 +136,9 @@ export class MarkupService {
           author: { id: r.authorUserId, name: names.get(r.authorUserId) ?? '' },
           createdAt: r.createdAt.toISOString(),
         })),
-        selected: selected ? this.revision(selected, names) : null,
+        selected: selected
+          ? this.revision(selected, names, await this.redaction(tx, tenant, selected))
+          : null,
       };
     });
   }
@@ -148,6 +173,19 @@ export class MarkupService {
       ) {
         throw new ApiError(403, 'forbidden', 'You cannot change whether customers see markup.');
       }
+      // Blurring more only hides more; showing customers a blurred area again is also an export
+      // decision (VIS-009).
+      const regions = redactionRegions(input.objects);
+      if (
+        uncoversRedaction(redactionRegions(current?.objects as AnnotationObject[]), regions) &&
+        !tenant.permissions.has('media.manage')
+      ) {
+        throw new ApiError(
+          403,
+          'forbidden',
+          'You can add blur but not remove, move or shrink it. Ask someone who manages photos.',
+        );
+      }
       const [row] = await tx
         .insert(mediaAnnotationRevisions)
         .values({
@@ -159,6 +197,31 @@ export class MarkupService {
           authorUserId: tenant.userId,
         })
         .returning();
+      let redaction: MediaRedaction | undefined;
+      if (regions.length > 0) {
+        // The worker makes the blurred copy that customer-facing exports use (C.10).
+        [redaction] = await tx
+          .insert(mediaRedactions)
+          .values({
+            organizationId: tenant.organizationId,
+            assetId: mediaId,
+            revision: row!.revision,
+            regions,
+            objectKey: mediaObjectKey(
+              tenant.organizationId,
+              mediaId,
+              `redacted-r${row!.revision}.webp`,
+            ),
+          })
+          .returning();
+        await enqueueOutboxEvent(tx, {
+          organizationId: tenant.organizationId,
+          eventType: 'media.redaction_requested',
+          aggregateType: 'media',
+          aggregateId: mediaId,
+          payload: { mediaId, revision: row!.revision },
+        });
+      }
       await this.projects.audit(
         tx,
         tenant,
@@ -169,9 +232,10 @@ export class MarkupService {
           fileName: asset.originalFilename,
           revision: row!.revision,
           shapes: input.objects.length,
+          ...(regions.length > 0 ? { blurredAreas: regions.length } : {}),
         },
       );
-      return this.revision(row!, await this.names(tx, [tenant.userId]));
+      return this.revision(row!, await this.names(tx, [tenant.userId]), redaction ?? null);
     });
   }
 

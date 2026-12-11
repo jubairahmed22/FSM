@@ -109,5 +109,5 @@ export function sniffMatchesDeclared(declared: MediaContentType, sniffed: MediaC
 export const mediaObjectKey = (
   organizationId: string,
   assetId: string,
-  name: 'original' | 'thumbnail.webp' | 'preview.webp',
+  name: 'original' | 'thumbnail.webp' | 'preview.webp' | `redacted-r${number}.webp`,
 ) => `organizations/${organizationId}/media/${assetId}/${name}`;
