@@ -13,6 +13,24 @@ import type { AppConfig } from '../config.js';
 
 export const STORAGE = Symbol('STORAGE');
 
+/**
+ * `Content-Disposition: attachment` for a user-supplied file name (RFC 6266): a plain ASCII
+ * fallback without quotes or control characters, plus the exact name encoded as UTF-8.
+ */
+export function attachmentDisposition(fileName: string): string {
+  const fallback =
+    fileName
+      .normalize('NFKD')
+      .replace(/[^\x20-\x7e]/g, '')
+      .replace(/["\\;]/g, '')
+      .trim() || 'download';
+  const encoded = encodeURIComponent(fileName).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
 export interface StoredObject {
   contentType: string | undefined;
   size: number;
@@ -89,10 +107,24 @@ export class ObjectStorage {
     );
   }
 
-  presignDownload(key: string, expiresInSeconds = 900): Promise<string> {
+  /**
+   * A GET URL for an object. With `downloadName` the response asks the browser to save the file
+   * under that name instead of showing it.
+   */
+  presignDownload(
+    key: string,
+    expiresInSeconds = 900,
+    options: { downloadName?: string } = {},
+  ): Promise<string> {
     return getSignedUrl(
       this.publicClient,
-      new GetObjectCommand({ Bucket: this.config.bucket, Key: key }),
+      new GetObjectCommand({
+        Bucket: this.config.bucket,
+        Key: key,
+        ...(options.downloadName
+          ? { ResponseContentDisposition: attachmentDisposition(options.downloadName) }
+          : {}),
+      }),
       { expiresIn: expiresInSeconds },
     );
   }

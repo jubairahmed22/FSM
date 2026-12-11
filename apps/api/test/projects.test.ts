@@ -349,6 +349,125 @@ describe('[VIS-001][VIS-005][VIS-011][VIS-034] work projects and media (PRD v1.1
     expect(row.rows[0].status).toBe('processing');
   });
 
+  it('[VIS-034] hides archived items from all but restorers and audits restores, downloads and history', async () => {
+    const s = await setup();
+    const dispatcher = await s.owner.addMember('dispatcher', 'Dee Dispatch');
+    const media = await upload(s.owner.agent, s.h, s.projectId, png);
+    await s.owner.agent
+      .post(`/api/v1/projects/${s.projectId}/comments`)
+      .set(s.h)
+      .send({ body: 'Check the flashing', mediaId: media.id })
+      .expect(201);
+
+    // Saving the original is audited, and the link asks the browser to save the file.
+    const download = (
+      await dispatcher.agent.post(`/api/v1/media/${media.id}/download`).set(s.h).expect(200)
+    ).body;
+    expect(download).toMatchObject({ fileName: 'photo.png', url: expect.any(String) });
+    expect(Date.parse(download.expiresAt)).toBeGreaterThan(Date.now());
+    // S3, R2 and MinIO apply the signed response-content-disposition; the local store ignores it.
+    expect(new URL(download.url).searchParams.get('response-content-disposition')).toBe(
+      `attachment; filename="photo.png"; filename*=UTF-8''photo.png`,
+    );
+    const file = await fetch(download.url);
+    expect(file.status).toBe(200);
+    expect(Buffer.from(await file.arrayBuffer()).equals(png)).toBe(true);
+
+    // Archived: only people who can restore it still see it.
+    const archived = (
+      await s.owner.agent
+        .post(`/api/v1/media/${media.id}/archive`)
+        .set(s.h)
+        .send({ reason: 'Blurry', version: media.version })
+        .expect(200)
+    ).body;
+    await dispatcher.agent.get(`/api/v1/media/${media.id}`).set(s.h).expect(404);
+    await dispatcher.agent.post(`/api/v1/media/${media.id}/download`).set(s.h).expect(404);
+    await dispatcher.agent.get(`/api/v1/media/${media.id}/history`).set(s.h).expect(404);
+    await dispatcher.agent
+      .get(`/api/v1/projects/${s.projectId}/media?archived=true`)
+      .set(s.h)
+      .expect(403);
+    const listed = (
+      await s.owner.agent
+        .get(`/api/v1/projects/${s.projectId}/media?archived=true`)
+        .set(s.h)
+        .expect(200)
+    ).body.data;
+    expect(listed.map((m: { id: string }) => m.id)).toEqual([media.id]);
+    // Archived items are read-only until restored.
+    const edit = await s.owner.agent
+      .patch(`/api/v1/media/${media.id}`)
+      .set(s.h)
+      .send({ caption: 'Too late', version: archived.version });
+    expect(edit.status).toBe(409);
+    expect(edit.body.code).toBe('media_archived');
+
+    // Restoring needs media.delete and the current version.
+    await dispatcher.agent
+      .post(`/api/v1/media/${media.id}/restore`)
+      .set(s.h)
+      .send({ version: archived.version })
+      .expect(403);
+    const stale = await s.owner.agent
+      .post(`/api/v1/media/${media.id}/restore`)
+      .set(s.h)
+      .send({ version: archived.version - 1 });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('edit_conflict');
+    const restored = (
+      await s.owner.agent
+        .post(`/api/v1/media/${media.id}/restore`)
+        .set(s.h)
+        .send({ version: archived.version })
+        .expect(200)
+    ).body;
+    expect(restored).toMatchObject({ archivedAt: null, version: archived.version + 1 });
+    const again = await s.owner.agent
+      .post(`/api/v1/media/${media.id}/restore`)
+      .set(s.h)
+      .send({ version: restored.version });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('not_archived');
+    await dispatcher.agent.get(`/api/v1/media/${media.id}`).set(s.h).expect(200);
+
+    // The item's history: who did what, newest first, with comments on it.
+    const history = (
+      await dispatcher.agent.get(`/api/v1/media/${media.id}/history`).set(s.h).expect(200)
+    ).body.data as { body: string; actor: { name: string }; metadata: Record<string, unknown> }[];
+    expect(history.map((e) => e.body)).toEqual([
+      'media.restored',
+      'media.archived',
+      'media.downloaded',
+      'comment.created',
+      'media.uploaded',
+    ]);
+    expect(history[1]!.metadata).toMatchObject({ reason: 'Blurry' });
+    expect(history[2]!.actor.name).toBe('Dee Dispatch');
+    // Downloads and restores also show in the project feed and the audit log.
+    const feed = (
+      await s.owner.agent.get(`/api/v1/projects/${s.projectId}/activity`).set(s.h).expect(200)
+    ).body.data.map((e: { body: string }) => e.body);
+    expect(feed).toEqual(expect.arrayContaining(['media.downloaded', 'media.restored']));
+    const audit = await sql.query(
+      `select action, actor_user_id from audit_events
+        where organization_id = $1 and entity_id = $2 and action = 'media.downloaded'`,
+      [s.owner.organizationId, media.id],
+    );
+    expect(audit.rows).toEqual([{ action: 'media.downloaded', actor_user_id: dispatcher.userId }]);
+
+    // Another organization learns nothing.
+    const stranger = await ownerWithOrg('Sly Stranger');
+    const sh = { 'X-Organization-Id': stranger.organizationId };
+    await stranger.agent.get(`/api/v1/media/${media.id}/history`).set(sh).expect(404);
+    await stranger.agent.post(`/api/v1/media/${media.id}/download`).set(sh).expect(404);
+    await stranger.agent
+      .post(`/api/v1/media/${media.id}/restore`)
+      .set(sh)
+      .send({ version: restored.version })
+      .expect(404);
+  });
+
   it('shows technicians only the projects of jobs they are assigned to (C.9)', async () => {
     const s = await setup();
     const tech = await s.owner.addMember('technician', 'Tara Tech');

@@ -9,6 +9,7 @@ import type {
   CreateProjectInput,
   CreateUploadInput,
   Media,
+  MediaDownload,
   MediaListQuery,
   MoveMediaInput,
   Project,
@@ -93,6 +94,8 @@ const invalid = (path: string, code: string, message: string) =>
 const UPLOAD_URL_SECONDS = 15 * 60;
 /** Viewing URLs are short-lived; the page asks again when they expire. */
 const VIEW_URL_SECONDS = 15 * 60;
+/** Long enough to start the download, short enough that a copied link soon stops working. */
+const DOWNLOAD_URL_SECONDS = 60;
 
 const UPLOAD_PROBLEMS = {
   unsupported_type: 'Upload photos (JPEG, PNG, WebP, HEIC), videos (MP4, MOV, WebM) or PDFs.',
@@ -733,6 +736,8 @@ export class ProjectsService {
       );
     const [row] = lock ? await query.for('update', { of: mediaAssets }) : await query;
     if (!row) throw mediaNotFound();
+    // VIS-034: archived items are out of the project for everyone but those who can restore them.
+    if (row.asset.archivedAt && !tenant.permissions.has('media.delete')) throw mediaNotFound();
     return row.asset;
   }
 
@@ -783,6 +788,13 @@ export class ProjectsService {
   }
 
   listMedia(tenant: TenantContext, projectId: string, query: MediaListQuery) {
+    if (query.archived && !tenant.permissions.has('media.delete')) {
+      throw new ApiError(
+        403,
+        'forbidden',
+        'Only people who can archive items can see archived ones.',
+      );
+    }
     return this.tx(tenant, async (tx) => {
       await this.project(tx, tenant, projectId);
       const conditions: (SQL | undefined)[] = [
@@ -1018,6 +1030,8 @@ export class ProjectsService {
       if (!this.canEdit(tenant, asset)) {
         throw new ApiError(403, 'forbidden', 'You can only edit your own uploads.');
       }
+      if (asset.archivedAt)
+        throw new ApiError(409, 'media_archived', 'Restore this item to edit it.');
       if (asset.version !== input.version) throw conflict('photo');
       const { version, ...changes } = input;
       if (changes.visitId !== undefined) {
@@ -1171,6 +1185,106 @@ export class ProjectsService {
         },
       );
     }
+  }
+
+  /** VIS-034: an archived asset comes back into its project as it was. */
+  restoreMedia(tenant: TenantContext, id: string, version: number): Promise<Media> {
+    return this.tx(tenant, async (tx) => {
+      const asset = await this.asset(tx, tenant, id, true);
+      if (!asset.archivedAt) throw new ApiError(409, 'not_archived', 'This item is not archived.');
+      if (asset.version !== version) throw conflict('photo');
+      await tx
+        .update(mediaAssets)
+        .set({ archivedAt: null, archivedByUserId: null, version: asset.version + 1 })
+        .where(and(eq(mediaAssets.organizationId, tenant.organizationId), eq(mediaAssets.id, id)));
+      await this.audit(
+        tx,
+        tenant,
+        'media.restored',
+        { type: 'media', id },
+        { projectId: asset.projectId, fileName: asset.originalFilename },
+      );
+      return this.one(tx, tenant, id);
+    });
+  }
+
+  /**
+   * VIS-034: saving an original takes evidence out of the system, so each download is audited.
+   * The link is short-lived and asks the browser to save the file under its original name.
+   */
+  downloadMedia(tenant: TenantContext, id: string): Promise<MediaDownload> {
+    return this.tx(tenant, async (tx) => {
+      const asset = await this.asset(tx, tenant, id);
+      if (asset.status !== 'processing' && asset.status !== 'ready') {
+        throw new ApiError(409, 'not_available', 'This file cannot be downloaded.');
+      }
+      const url = await this.storage.presignDownload(asset.objectKey, DOWNLOAD_URL_SECONDS, {
+        downloadName: asset.originalFilename,
+      });
+      await this.audit(
+        tx,
+        tenant,
+        'media.downloaded',
+        { type: 'media', id },
+        { projectId: asset.projectId, fileName: asset.originalFilename },
+      );
+      return {
+        url,
+        fileName: asset.originalFilename,
+        expiresAt: new Date(Date.now() + DOWNLOAD_URL_SECONDS * 1000).toISOString(),
+      };
+    });
+  }
+
+  /** VIS-034: the asset's own audit trail, including comments made on it. */
+  mediaHistory(tenant: TenantContext, id: string): Promise<{ data: TimelineEntry[] }> {
+    return this.tx(tenant, async (tx) => {
+      await this.asset(tx, tenant, id);
+      const org = tenant.organizationId;
+      const rows = await tx
+        .select({
+          id: auditEvents.id,
+          occurredAt: auditEvents.occurredAt,
+          userId: auditEvents.actorUserId,
+          name: users.name,
+          action: auditEvents.action,
+          metadata: auditEvents.metadata,
+        })
+        .from(auditEvents)
+        .leftJoin(users, eq(users.id, auditEvents.actorUserId))
+        .where(
+          and(
+            eq(auditEvents.organizationId, org),
+            or(
+              and(eq(auditEvents.entityType, 'media'), eq(auditEvents.entityId, id)),
+              and(
+                eq(auditEvents.entityType, 'comment'),
+                inArray(
+                  auditEvents.entityId,
+                  tx
+                    .select({ id: projectComments.id })
+                    .from(projectComments)
+                    .where(
+                      and(eq(projectComments.organizationId, org), eq(projectComments.assetId, id)),
+                    ),
+                ),
+              ),
+            ),
+          ),
+        )
+        .orderBy(desc(auditEvents.id))
+        .limit(100);
+      return {
+        data: rows.map((e) => ({
+          id: e.id,
+          kind: 'event' as const,
+          occurredAt: e.occurredAt.toISOString(),
+          actor: { userId: e.userId, name: e.name },
+          body: e.action,
+          metadata: e.metadata,
+        })),
+      };
+    });
   }
 
   // ---- Tags (VIS-012) ---------------------------------------------------------------------------

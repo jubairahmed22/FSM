@@ -1,23 +1,25 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronLeft, ChevronRight, Download, FileText, MapPin, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FileText, MapPin, RotateCcw, X } from 'lucide-react';
 import type {
   AnnotationHistory,
   AnnotationObject,
   AnnotationRevision,
   Comment,
   Media,
+  MediaDownload,
   MediaTagSummary,
   Project,
   ProjectSummary,
+  TimelineEntry,
 } from '@fsm/contracts';
 import { MEDIA_CATEGORIES, type MediaCategory } from '@fsm/domain';
 import { useFeedback } from '@/components/feedback';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { secondaryButton } from '@/components/ui';
 import { getJson, sendJson } from '@/lib/client-api';
-import { CATEGORY_LABELS, FAILURE_LABELS, formatBytes } from '../labels';
+import { ACTIVITY_LABELS, CATEGORY_LABELS, FAILURE_LABELS, formatBytes } from '../labels';
 import { CommentThread, pointNumbers, type Anchor } from './comments';
 import { describeMarkup, MarkupCanvas, MarkupLayer, MarkupToolbar, useMarkupTools } from './markup';
 
@@ -62,6 +64,8 @@ export function MediaViewer({
   const ref = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<'archive' | 'move' | null>(null);
+  // Bumped after a download so an open history shows it.
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [comments, setComments] = useState<Comment[]>([]);
   const [placing, setPlacing] = useState(false);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
@@ -89,8 +93,11 @@ export function MediaViewer({
   const tools = useMarkupTools();
   const aspect = m.width && m.height ? m.width / m.height : natural;
   const latest = history?.revisions[0]?.revision ?? null;
+  // An archived item is read-only until it is restored (VIS-034).
+  const archived = Boolean(m.archivedAt);
+  const editable = m.canEdit && !archived;
   const canMarkUp =
-    m.canEdit && m.kind === 'photo' && m.status === 'ready' && !project.archivedAt && !!aspect;
+    editable && m.kind === 'photo' && m.status === 'ready' && !project.archivedAt && !!aspect;
 
   const loadMarkup = useCallback(
     async (revision?: number) => {
@@ -172,6 +179,40 @@ export function MediaViewer({
       toast('Saved.');
     } else {
       toast(result.problem.detail ?? 'Not saved.', 'error');
+    }
+  }
+
+  async function download() {
+    setBusy(true);
+    const result = await sendJson<MediaDownload>(`/api/v1/media/${m.id}/download`, undefined, {
+      organizationId,
+    });
+    setBusy(false);
+    if (!result.ok) return toast(result.problem.detail ?? 'The download did not start.', 'error');
+    // A link click lets the browser save the file without leaving the app.
+    const link = document.createElement('a');
+    link.href = result.data.url;
+    link.download = result.data.fileName;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.click();
+    toast('Download started. It is recorded in the item’s history.');
+    setHistoryVersion((v) => v + 1);
+  }
+
+  async function restore() {
+    setBusy(true);
+    const result = await sendJson<Media>(
+      `/api/v1/media/${m.id}/restore`,
+      { version: m.version },
+      { organizationId },
+    );
+    setBusy(false);
+    if (result.ok) {
+      toast('Restored to the project.');
+      onRemove(m.id);
+    } else {
+      toast(result.problem.detail ?? 'Not restored.', 'error');
     }
   }
 
@@ -335,7 +376,13 @@ export function MediaViewer({
             </button>
           </div>
 
-          {m.canEdit ? (
+          {archived ? (
+            <p role="status" className="rounded-md bg-warning-subtle px-3 py-2 text-label">
+              Archived {fmt(m.archivedAt!)}. It is hidden from the project and kept for the record.
+            </p>
+          ) : null}
+
+          {editable ? (
             <form key={`${m.id}-${m.version}`} onSubmit={save} className="grid gap-3">
               <label className="grid gap-1 text-label font-medium">
                 Caption
@@ -379,7 +426,12 @@ export function MediaViewer({
             <p className="whitespace-pre-line text-body">{m.caption}</p>
           ) : null}
 
-          <TagEditor key={m.id} organizationId={organizationId} media={m} onChange={onChange} />
+          <TagEditor
+            key={m.id}
+            organizationId={organizationId}
+            media={editable ? m : { ...m, canEdit: false }}
+            onChange={onChange}
+          />
 
           {editing ? (
             <section aria-labelledby="markup-heading" className="grid gap-3">
@@ -534,17 +586,33 @@ export function MediaViewer({
 
           <div className="flex flex-wrap gap-2">
             {m.urls.original ? (
-              <a href={m.urls.original} download={m.originalFilename} className={secondaryButton}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void download()}
+                className={secondaryButton}
+              >
                 <Download aria-hidden="true" className="size-4" />
                 Download original
-              </a>
+              </button>
             ) : null}
-            {canMove ? (
+            {archived && canArchive ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void restore()}
+                className={secondaryButton}
+              >
+                <RotateCcw aria-hidden="true" className="size-4" />
+                Restore to the project
+              </button>
+            ) : null}
+            {canMove && !archived ? (
               <button type="button" className={secondaryButton} onClick={() => setAsking('move')}>
                 Move to another project
               </button>
             ) : null}
-            {canArchive ? (
+            {canArchive && !archived ? (
               <button
                 type="button"
                 className={`${secondaryButton} text-danger`}
@@ -555,6 +623,13 @@ export function MediaViewer({
             ) : null}
           </div>
 
+          <MediaHistory
+            key={`${m.id}-${historyVersion}`}
+            organizationId={organizationId}
+            mediaId={m.id}
+            format={fmt}
+          />
+
           <div className="grid gap-2 border-t border-border pt-4">
             <CommentThread
               key={m.id}
@@ -563,7 +638,7 @@ export function MediaViewer({
               mediaId={m.id}
               locale={locale}
               timezone={timezone}
-              canComment={canComment && !project.archivedAt && m.status !== 'failed'}
+              canComment={canComment && !project.archivedAt && !archived && m.status !== 'failed'}
               anchor={anchor}
               onClearAnchor={() => setAnchor(null)}
               onComments={(list) => {
@@ -572,7 +647,11 @@ export function MediaViewer({
                 if (live !== m.commentCount) onChange({ ...m, commentCount: live });
               }}
             />
-            {canComment && !project.archivedAt && m.kind === 'photo' && m.urls.preview ? (
+            {canComment &&
+            !project.archivedAt &&
+            !archived &&
+            m.kind === 'photo' &&
+            m.urls.preview ? (
               <button
                 type="button"
                 aria-pressed={placing}
@@ -608,6 +687,84 @@ export function MediaViewer({
       ) : null}
     </dialog>
   );
+}
+
+/** Who did what to this item (VIS-034), loaded when opened. */
+function MediaHistory({
+  organizationId,
+  mediaId,
+  format,
+}: {
+  organizationId: string;
+  mediaId: string;
+  format: (iso: string) => string;
+}) {
+  const [entries, setEntries] = useState<TimelineEntry[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open || entries) return;
+    let live = true;
+    void getJson<{ data: TimelineEntry[] }>(
+      `/api/v1/media/${mediaId}/history`,
+      organizationId,
+    ).then((r) => {
+      if (!live) return;
+      if (r.ok) setEntries(r.data.data);
+      else setFailed(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, entries, mediaId, organizationId]);
+
+  return (
+    <details
+      className="border-t border-border pt-4"
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className="cursor-pointer text-label font-medium">History</summary>
+      {failed ? (
+        <p role="alert" className="mt-2 text-label text-danger">
+          The history could not be loaded.
+        </p>
+      ) : !entries ? (
+        <p className="mt-2 text-label text-secondary">Loading…</p>
+      ) : (
+        <ol aria-label="History" className="mt-2 grid gap-2">
+          {entries.map((e) => {
+            const detail = historyDetail(e);
+            return (
+              <li key={e.id} data-testid="media-history-entry" className="text-label">
+                <span className="font-medium">{ACTIVITY_LABELS[e.body] ?? e.body}</span>
+                {detail ? <span className="text-secondary"> · {detail}</span> : null}
+                <span className="block text-caption text-secondary">
+                  {e.actor.name ?? 'System'} · {format(e.occurredAt)}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </details>
+  );
+}
+
+/** A short, safe summary of an event's details. */
+function historyDetail(e: TimelineEntry): string | null {
+  const meta = e.metadata as Record<string, unknown>;
+  const text = (key: string) => (typeof meta[key] === 'string' ? (meta[key] as string) : null);
+  switch (e.body) {
+    case 'media.archived':
+    case 'media.moved':
+      return text('reason');
+    case 'comment.created':
+      return text('excerpt');
+    case 'media.annotated':
+      return typeof meta.revision === 'number' ? `revision ${meta.revision}` : null;
+    default:
+      return null;
+  }
 }
 
 function MoveDialog({

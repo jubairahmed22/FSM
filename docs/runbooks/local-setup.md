@@ -65,6 +65,8 @@ The browser only talks to the web origin: Next.js proxies `/api/*` to the API, s
 
 Project photos and files (PRD v1.1 Appendix C) follow the same path, then the **worker** verifies each upload's SHA-256 and makes WebP thumbnails and previews. Run the worker (`pnpm dev` starts it) or uploads stay "Processing". The worker reads the same `STORAGE_*` variables as the API (endpoint, region, bucket, keys); in production give it read access to `organizations/*/media/*/original` and write access to the derivative keys beside them.
 
+"Download original" asks the API for a 60-second signed link and records the download in the item's history. The link sets `response-content-disposition` so the browser saves the file under its original name. Amazon S3, Cloudflare R2 and MinIO honour that override. The local SeaweedFS image ignores it, so in development the file opens in a new tab instead of saving. The integration test checks the signed parameter rather than the response header for this reason.
+
 The API uses Valkey (`REDIS_URL`) for shared rate limits, such as the public request form (`PUBLIC_FORM_RATE_LIMIT` submissions per client per form every 10 minutes). Behind a load balancer or the web proxy, set `TRUST_PROXY=true` so limits apply per client rather than per proxy.
 
 Outside development, set `AUTH_SECRET` (32+ random characters) and `PUBLIC_URL` on the API; the API will not start in production without it.

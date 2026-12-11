@@ -30,6 +30,8 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   'media.updated': 'Edited',
   'media.moved': 'Moved',
   'media.archived': 'Archived',
+  'media.restored': 'Restored',
+  'media.downloaded': 'Downloaded',
   'media.tagged': 'Tagged',
   'media.annotated': 'Marked up',
   'comparison.created': 'Added a before/after pair',

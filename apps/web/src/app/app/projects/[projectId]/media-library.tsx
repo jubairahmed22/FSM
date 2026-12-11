@@ -62,8 +62,16 @@ async function sha256(file: File) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-type Filters = { kind: string; category: string; tagId: string; q: string; albumId: string };
-const NO_FILTERS: Filters = { kind: '', category: '', tagId: '', q: '', albumId: '' };
+type Filters = {
+  kind: string;
+  category: string;
+  tagId: string;
+  q: string;
+  albumId: string;
+  /** 'true' shows archived items instead (VIS-034; needs media.delete). */
+  archived: string;
+};
+const NO_FILTERS: Filters = { kind: '', category: '', tagId: '', q: '', albumId: '', archived: '' };
 
 const KIND_FILTERS = [
   ['', 'All'],
@@ -158,6 +166,12 @@ export function MediaLibrary({
   );
   useEffect(refreshAlbums, [refreshAlbums]);
   const currentAlbum = albums.find((a) => a.id === filters.albumId) ?? null;
+  const showArchived = filters.archived === 'true';
+  // Uploads finish asynchronously; one that ends while archived items are shown stays out of that list.
+  const showingArchived = useRef(showArchived);
+  useEffect(() => {
+    showingArchived.current = showArchived;
+  }, [showArchived]);
 
   async function archiveAlbum(album: Album) {
     const ok = await confirm({
@@ -250,6 +264,7 @@ export function MediaLibrary({
       return fail(FAILURE_LABELS[done.data.failureReason ?? ''] ?? 'The file was rejected.');
     }
     update(item.id, { state: 'done' });
+    if (showingArchived.current) return;
     setItems((current) => [done.data, ...current.filter((m) => m.id !== done.data.id)]);
   }
 
@@ -280,7 +295,7 @@ export function MediaLibrary({
         <h2 id="media-heading" className="text-title-sm font-semibold">
           Photos, videos and files
         </h2>
-        {canUpload ? (
+        {canUpload && !showArchived ? (
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -328,7 +343,7 @@ export function MediaLibrary({
         ) : null}
       </div>
 
-      {canUpload ? (
+      {canUpload && !showArchived ? (
         <div className="mb-4 flex flex-wrap gap-3 rounded-md bg-surface-muted p-3">
           <label className="flex flex-col gap-1 text-label font-medium">
             Category for new uploads
@@ -404,7 +419,25 @@ export function MediaLibrary({
       </ul>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Albums" className="flex flex-wrap gap-1">
+        {canArchive ? (
+          <button
+            type="button"
+            aria-pressed={showArchived}
+            onClick={() => {
+              setSelecting(false);
+              setSelected([]);
+              filter({ archived: showArchived ? '' : 'true', albumId: '' });
+            }}
+            className="h-9 rounded-full border border-border px-3 text-label font-medium aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-brand-contrast"
+          >
+            Archived items
+          </button>
+        ) : null}
+        <div
+          role="group"
+          aria-label="Albums"
+          className={`flex flex-wrap gap-1 ${showArchived ? 'hidden' : ''}`}
+        >
           <button
             type="button"
             aria-pressed={!filters.albumId}
@@ -425,7 +458,7 @@ export function MediaLibrary({
             </button>
           ))}
         </div>
-        {canUpload ? (
+        {canUpload && !showArchived ? (
           <button
             type="button"
             className="text-label text-brand underline"
@@ -452,7 +485,7 @@ export function MediaLibrary({
             </button>
           </>
         ) : null}
-        {canComment ? (
+        {canComment && !showArchived ? (
           <button
             type="button"
             aria-pressed={selecting}
@@ -468,6 +501,12 @@ export function MediaLibrary({
       </div>
       {currentAlbum?.description ? (
         <p className="mb-3 text-label text-secondary">{currentAlbum.description}</p>
+      ) : null}
+      {showArchived ? (
+        <p className="mb-3 text-label text-secondary">
+          Archived items are hidden from the project and kept for the record. Open one to restore
+          it.
+        </p>
       ) : null}
       {selecting ? (
         <BulkBar
@@ -569,11 +608,13 @@ export function MediaLibrary({
 
       {items.length === 0 ? (
         <p className="py-8 text-center text-body text-secondary">
-          {Object.values(filters).some(Boolean)
-            ? 'Nothing matches these filters.'
-            : canUpload
-              ? 'No photos yet. Take a photo or add files to start the record.'
-              : 'No photos yet.'}
+          {showArchived
+            ? 'Nothing in this project is archived.'
+            : Object.values(filters).some(Boolean)
+              ? 'Nothing matches these filters.'
+              : canUpload
+                ? 'No photos yet. Take a photo or add files to start the record.'
+                : 'No photos yet.'}
         </p>
       ) : (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" aria-label="Media">

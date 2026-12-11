@@ -144,6 +144,25 @@ export class ProjectsController {
     return this.projects.archiveMedia(t, p.mediaId, body);
   }
 
+  @Contract(projectRoutes.restoreMedia)
+  restoreMedia(
+    @Tenant() t: TenantContext,
+    @Input('params') p: MediaParams,
+    @Input('body') body: { version: number },
+  ) {
+    return this.projects.restoreMedia(t, p.mediaId, body.version);
+  }
+
+  @Contract(projectRoutes.downloadMedia)
+  downloadMedia(@Tenant() t: TenantContext, @Input('params') p: MediaParams) {
+    return this.projects.downloadMedia(t, p.mediaId);
+  }
+
+  @Contract(projectRoutes.mediaHistory)
+  mediaHistory(@Tenant() t: TenantContext, @Input('params') p: MediaParams) {
+    return this.projects.mediaHistory(t, p.mediaId);
+  }
+
   @Contract(projectRoutes.tags)
   tags(@Tenant() t: TenantContext) {
     return this.projects.tags(t);

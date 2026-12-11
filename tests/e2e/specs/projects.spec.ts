@@ -166,6 +166,82 @@ test.describe('[VIS-001][VIS-005][VIS-011] work projects and photos', () => {
     await expect(page.getByTestId('job-media-count')).toHaveText('1 item in the project.');
   });
 
+  test('[VIS-034] an archived photo can be restored, and its history records downloads', async ({
+    page,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Archive Glazing');
+    const org = user.organization.id;
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Gil',
+      lastName: 'Glass',
+    });
+    const location = await api<{ id: string }>(page, org, `/customers/${customer.id}/locations`, {
+      line1: '2 Pane St',
+      city: 'Springfield',
+      countryCode: 'US',
+    });
+    const job = await api<{ id: string; project: { id: string } }>(page, org, '/jobs', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Shopfront glazing',
+    });
+    await page.goto(`/app/projects/${job.project.id}`);
+    await page
+      .getByTestId('media-file-input')
+      .setInputFiles([{ name: 'cracked-pane.png', mimeType: 'image/png', buffer: png() }]);
+    const tile = page.getByRole('button', { name: /Open cracked-pane\.png/ });
+    await expect(tile.locator('img')).toBeVisible({ timeout: 20_000 });
+
+    // Saving the original goes through the server, which records it.
+    await tile.click();
+    let viewer = page.getByRole('dialog', { name: 'cracked-pane.png' });
+    await viewer.getByRole('button', { name: 'Download original' }).click();
+    await expect(page.getByText('Download started.')).toBeVisible();
+    await viewer.getByText('History', { exact: true }).click();
+    const history = viewer.getByTestId('media-history-entry');
+    await expect(history.first()).toContainText('Downloaded');
+    await expect(history.first()).toContainText('Test Owner');
+    await expect(history.last()).toContainText('Uploaded');
+    await expectNoA11yViolations(page);
+
+    // Archiving hides it from the project; the Archived view shows it read-only.
+    await viewer.getByRole('button', { name: 'Archive' }).click();
+    const reason = page.getByRole('dialog', { name: 'Archive cracked-pane.png?' });
+    await reason.getByLabel('Reason').fill('Duplicate of the wide shot');
+    await reason.getByRole('button', { name: 'Archive' }).click();
+    await expect(page.getByText('Archived. The original is kept for the record.')).toBeVisible();
+    await expect(page.getByTestId('media-tile')).toHaveCount(0);
+
+    const archivedView = page.getByRole('button', { name: 'Archived items' });
+    await archivedView.click();
+    await expect(archivedView).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Add files' })).toHaveCount(0);
+    await page.getByRole('button', { name: /Open cracked-pane\.png/ }).click();
+    viewer = page.getByRole('dialog', { name: 'cracked-pane.png' });
+    await expect(viewer.getByRole('status')).toContainText('Archived');
+    await expect(viewer.getByLabel('Caption')).toHaveCount(0);
+    await viewer.getByText('History', { exact: true }).click();
+    await expect(viewer.getByTestId('media-history-entry').first()).toContainText(
+      'Archived · Duplicate of the wide shot',
+    );
+    await expectNoA11yViolations(page);
+    await viewer.getByRole('button', { name: 'Restore to the project' }).click();
+    await expect(page.getByText('Restored to the project.')).toBeVisible();
+    await expect(page.getByText('Nothing in this project is archived.')).toBeVisible();
+
+    // Back in the project, with the whole story in the activity feed.
+    await archivedView.click();
+    await expect(page.getByTestId('media-tile')).toHaveCount(1);
+    await page.reload();
+    const activity = page.getByTestId('project-activity');
+    await expect(activity).toContainText('Test Owner restored cracked-pane.png');
+    await expect(activity).toContainText(
+      'Test Owner archived cracked-pane.png — Duplicate of the wide shot',
+    );
+    await expect(activity).toContainText('Test Owner downloaded cracked-pane.png');
+  });
+
   test('standalone projects are listed, created and archived', async ({ page }) => {
     const user = await signUpWithOrganization(page, 'Site Records');
     const org = user.organization.id;
@@ -198,7 +274,7 @@ test.describe('[VIS-001][VIS-005][VIS-011] work projects and photos', () => {
     await expect(page.getByTestId('project-card')).toHaveCount(1);
     await page.getByTestId('project-card').getByRole('link').click();
 
-    await page.getByRole('button', { name: 'Archive' }).click();
+    await page.getByRole('button', { name: 'Archive', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Archive' }).click();
     await expect(page.getByText(/Archived on/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add files' })).toHaveCount(0);

@@ -152,6 +152,15 @@ export const ArchiveMediaSchema = z
   .object({ reason: z.string().trim().min(1, 'Give a reason').max(500), version: Version })
   .meta({ id: 'ArchiveMedia' });
 
+/** A one-off link that saves the original file; each request is audited (VIS-034). */
+export const MediaDownloadSchema = z
+  .object({
+    url: z.string(),
+    fileName: z.string(),
+    expiresAt: z.iso.datetime({ offset: true }),
+  })
+  .meta({ id: 'MediaDownload' });
+
 export const MediaSchema = z
   .object({
     id: z.uuid(),
@@ -222,7 +231,10 @@ export const MediaListQuerySchema = z.object({
   tagId: z.uuid().optional(),
   albumId: z.uuid().optional(),
   q: z.string().trim().max(100).optional().describe('Words in captions, file names or tags'),
-  archived: z.stringbool().default(false),
+  archived: z
+    .stringbool()
+    .default(false)
+    .describe('Archived items instead of current ones; needs media.delete (VIS-034)'),
   limit: z.coerce.number().int().min(1).max(100).default(48),
   cursor: z.string().max(100).optional().describe('The `nextCursor` of the previous page'),
 });
@@ -524,6 +536,7 @@ export type MoveMediaInput = z.output<typeof MoveMediaSchema>;
 export type ArchiveMediaInput = z.output<typeof ArchiveMediaSchema>;
 export type MediaListQuery = z.output<typeof MediaListQuerySchema>;
 export type Media = z.infer<typeof MediaSchema>;
+export type MediaDownload = z.infer<typeof MediaDownloadSchema>;
 export type UploadSession = z.infer<typeof UploadSessionSchema>;
 
 const read = {
@@ -696,6 +709,39 @@ export const projectRoutes = {
     request: { params: mediaParams, body: ArchiveMediaSchema },
     responses: { 200: MediaSchema },
     errors: [404, 409],
+  }),
+  restoreMedia: defineRoute({
+    operationId: 'restoreMedia',
+    method: 'post',
+    path: '/media/{mediaId}/restore',
+    summary: 'Bring an archived asset back into its project (VIS-034)',
+    tags: ['Media'],
+    access: { kind: 'organization', permission: 'media.delete' },
+    request: { params: mediaParams, body: VersionOnlySchema },
+    responses: { 200: MediaSchema },
+    errors: [404, 409],
+  }),
+  downloadMedia: defineRoute({
+    operationId: 'downloadMedia',
+    method: 'post',
+    path: '/media/{mediaId}/download',
+    summary: 'A short-lived link that saves the original file; the download is audited (VIS-034)',
+    tags: ['Media'],
+    access: read,
+    request: { params: mediaParams },
+    responses: { 200: MediaDownloadSchema },
+    errors: [404, 409],
+  }),
+  mediaHistory: defineRoute({
+    operationId: 'mediaHistory',
+    method: 'get',
+    path: '/media/{mediaId}/history',
+    summary: 'Who did what to an asset, newest first (VIS-034 audit history)',
+    tags: ['Media'],
+    access: read,
+    request: { params: mediaParams },
+    responses: { 200: z.object({ data: z.array(TimelineEntrySchema) }) },
+    errors: [404],
   }),
   tags: defineRoute({
     operationId: 'listMediaTags',

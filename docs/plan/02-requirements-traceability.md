@@ -116,7 +116,7 @@ Wave from PRD C.3/C.15; see [plan §12](01-kickoff-assessment-and-plan.md#12-prd
 | VIS-019 | Secure share links (guest upload P1)       | E-VIS-06/07 | S14    | I E S |                                                                                                                                                                                 | Done (S14, migration 0023) |
 | VIS-021 | Photo report PDF (builder/templates P1)    | E-VIS-06    | S14    | I E   |                                                                                                                                                                                 | Done (S14, migration 0023) |
 | VIS-033 | Search media and documents (basic)         | E-VIS-03    | S9     | I E   | Word-prefix search over captions, file names and tags S9 ✓; OCR search P1                                                                                                       | Done                       |
-| VIS-034 | Audit history (retention/legal hold P1)    | E-VIS-01    | S8→S15 | I E   | Archive with retention S8 ✓; retention policy/legal hold P1                                                                                                                     | In progress                |
+| VIS-034 | Audit history (retention/legal hold P1)    | E-VIS-01    | S8→S15 | I E   | Archive keeps the original S8 ✓; per-item history, audited downloads, and restore by `media.delete` only S15 ✓; retention policy and legal hold P1                              | Done (P0, S15)             |
 
 ### P1–P3 — later waves
 
