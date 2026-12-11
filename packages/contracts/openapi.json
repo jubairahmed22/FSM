@@ -10818,6 +10818,9 @@
                             }
                           ]
                         },
+                        "progress": {
+                          "type": "boolean"
+                        },
                         "currency": {
                           "type": "string"
                         },
@@ -10866,6 +10869,7 @@
                         "customer",
                         "job",
                         "visitId",
+                        "progress",
                         "currency",
                         "total",
                         "credited",
@@ -39183,6 +39187,49 @@
                   }
                 ]
               },
+              "progress": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "percent"
+                          },
+                          "percent": {
+                            "$ref": "#/$defs/DecimalAmount"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "percent"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "const": "amount"
+                          },
+                          "amount": {
+                            "$ref": "#/$defs/DecimalAmount"
+                          }
+                        },
+                        "required": [
+                          "type",
+                          "amount"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "title": {
                 "type": "string",
                 "minLength": 1,
@@ -39194,6 +39241,9 @@
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
               }
             }
+          },
+          "DecimalAmount": {
+            "type": "string"
           }
         }
       },
@@ -44808,6 +44858,9 @@
                   }
                 ]
               },
+              "progress": {
+                "type": "boolean"
+              },
               "currency": {
                 "type": "string"
               },
@@ -45068,6 +45121,7 @@
               "customer",
               "job",
               "visitId",
+              "progress",
               "currency",
               "total",
               "credited",
@@ -46003,6 +46057,9 @@
                   }
                 ]
               },
+              "progress": {
+                "type": "boolean"
+              },
               "currency": {
                 "type": "string"
               },
@@ -46263,6 +46320,7 @@
               "customer",
               "job",
               "visitId",
+              "progress",
               "currency",
               "total",
               "credited",

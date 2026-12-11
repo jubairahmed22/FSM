@@ -293,7 +293,8 @@ export class InvoiceSharingService {
   /**
    * QUO-007 / FIN-008: the deposit recorded on the job's quote becomes a payment on the job's
    * whole-job invoice when it is issued, so the agreed value is billed once. Visit invoices leave
-   * it alone. Never more than the invoice total.
+   * it alone, and so do progress invoices: the deposit counts against the final invoice (FIN-008).
+   * Never more than the invoice total.
    */
   private async applyDeposit(
     tx: Transaction,
@@ -301,7 +302,7 @@ export class InvoiceSharingService {
     invoice: Invoice,
     today: string,
   ): Promise<string | null> {
-    if (!invoice.job || invoice.visitId) return null;
+    if (!invoice.job || invoice.visitId || invoice.progress) return null;
     const org = tenant.organizationId;
     const [row] = await tx
       .select({ deposit: quoteDeposits, quoteNumber: quotes.number })

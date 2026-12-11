@@ -62,6 +62,11 @@ export async function LinkedInvoices({
             <Link href={`/app/invoices/${q.id}`} className="font-medium text-brand hover:underline">
               {q.number} · {q.title}
             </Link>
+            {q.progress ? (
+              <span className="rounded-full border border-border-strong px-2 py-0.5 text-caption text-secondary">
+                Progress
+              </span>
+            ) : null}
             <span className="flex items-center gap-3">
               <span className="tabular-nums">
                 {formatMoney(q.total, q.currency, locale)}

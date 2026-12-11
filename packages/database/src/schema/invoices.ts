@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   date,
   foreignKey,
@@ -43,6 +44,11 @@ export const invoices = pgTable(
     jobId: uuid(),
     /** JOB-006: invoices for one visit of the job. */
     visitId: uuid(),
+    /**
+     * FIN-008: bills a share of the job's agreed value. The job's whole-job (final) invoice
+     * deducts every progress invoice, so the job is billed once.
+     */
+    progress: boolean().notNull().default(false),
     title: text().notNull(),
     lifecycle: text({ enum: INVOICE_LIFECYCLE }).notNull().default('draft'),
     currency: text().notNull(),
@@ -131,6 +137,10 @@ export const invoices = pgTable(
       sql`${t.creditedMinor} >= 0 and ${t.paidMinor} + ${t.creditedMinor} <= ${t.totalMinor}`,
     ),
     check('invoices_visit_needs_job_check', sql`${t.visitId} is null or ${t.jobId} is not null`),
+    check(
+      'invoices_progress_check',
+      sql`not ${t.progress} or (${t.jobId} is not null and ${t.visitId} is null)`,
+    ),
     check(
       'invoices_issued_check',
       sql`(${t.lifecycle} = 'draft') = (${t.issueDate} is null and ${t.document} is null) or ${t.lifecycle} = 'void'`,

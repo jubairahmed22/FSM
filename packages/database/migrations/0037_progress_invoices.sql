@@ -1,0 +1,2 @@
+ALTER TABLE "invoices" ADD COLUMN "progress" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "invoices" ADD CONSTRAINT "invoices_progress_check" CHECK (not "invoices"."progress" or ("invoices"."job_id" is not null and "invoices"."visit_id" is null));

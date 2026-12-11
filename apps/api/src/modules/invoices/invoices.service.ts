@@ -16,7 +16,9 @@ import {
   balanceMinor,
   checkCredit,
   checkPayment,
+  checkProgress,
   checkRefund,
+  computeTotals,
   currencyMinorDigits,
   formatTotals,
   fromMinor,
@@ -25,6 +27,8 @@ import {
   isOverdue,
   normalizeDecimal,
   owedMinor,
+  progressAmountMinor,
+  progressPortions,
   toMinor,
   type DocumentTotals,
   type InvoiceLifecycle,
@@ -38,6 +42,7 @@ import {
   customers,
   desc,
   eq,
+  inArray,
   invoiceLineItems,
   invoiceLinks,
   invoices,
@@ -52,6 +57,7 @@ import {
   organizationSettings,
   paymentRefunds,
   payments,
+  quoteDeposits,
   recordAuditEvent,
   serviceLocations,
   sql,
@@ -456,6 +462,7 @@ export class InvoicesService {
       dueDate?: string;
       lines: DocumentLineInput[];
       costs?: Map<number, string | null>;
+      progress?: boolean;
     },
   ) {
     const d = await this.defaults(tx, tenant);
@@ -476,6 +483,7 @@ export class InvoicesService {
         serviceLocationId: values.serviceLocationId,
         jobId: values.jobId,
         visitId: values.visitId,
+        progress: values.progress ?? false,
         title: values.title,
         message: values.message,
         terms: values.terms,
@@ -557,7 +565,16 @@ export class InvoicesService {
         visitLabel = `visit ${index + 1}`;
       }
       const existing = await tx
-        .select({ number: invoices.number, visitId: invoices.visitId })
+        .select({
+          id: invoices.id,
+          number: invoices.number,
+          visitId: invoices.visitId,
+          progress: invoices.progress,
+          lifecycle: invoices.lifecycle,
+          subtotalMinor: invoices.subtotalMinor,
+          discountMinor: invoices.discountMinor,
+          totalMinor: invoices.totalMinor,
+        })
         .from(invoices)
         .where(
           and(
@@ -565,20 +582,32 @@ export class InvoicesService {
             eq(invoices.jobId, jobId),
             ne(invoices.lifecycle, 'void'),
           ),
-        );
-      const clash = input.visitId
-        ? existing.find((e) => e.visitId === null || e.visitId === input.visitId)
-        : existing[0];
-      if (clash) {
-        throw new ApiError(
+        )
+        .orderBy(asc(invoices.number));
+      const clashError = (clash: (typeof existing)[number]) => {
+        const voidFirst = 'Void it first to invoice again.';
+        return new ApiError(
           409,
           'already_invoiced',
           input.visitId && clash.visitId === input.visitId
-            ? `This visit is already on invoice ${clash.number}. Void it first to invoice again.`
-            : `This job is already on invoice ${clash.number}. Void it first to invoice again.`,
+            ? `This visit is already on invoice ${clash.number}. ${voidFirst}`
+            : clash.progress
+              ? `This job is billed with progress invoices (${clash.number}); visits cannot be invoiced separately.`
+              : clash.visitId
+                ? `A visit of this job is already on invoice ${clash.number}; progress invoices cannot be added.`
+                : `This job is already on invoice ${clash.number}. ${voidFirst}`,
           { invoiceNumber: clash.number },
         );
-      }
+      };
+      // JOB-006 / FIN-008: a visit invoice clashes with anything for the whole job or that visit;
+      // a progress invoice with visit invoices and the final invoice; the final invoice with
+      // anything but progress invoices, which it deducts.
+      const clash = input.visitId
+        ? existing.find((e) => e.visitId === null || e.visitId === input.visitId)
+        : input.progress
+          ? existing.find((e) => e.visitId !== null || !e.progress)
+          : existing.find((e) => !e.progress);
+      if (clash) throw clashError(clash);
       const jobLines = input.visitId
         ? []
         : await tx
@@ -586,30 +615,211 @@ export class InvoicesService {
             .from(jobLineItems)
             .where(and(eq(jobLineItems.organizationId, org), eq(jobLineItems.jobId, jobId)))
             .orderBy(asc(jobLineItems.position));
-      const id = await this.insert(tx, tenant, {
+      const asInput = (l: typeof jobLineItems.$inferSelect): DocumentLineInput => ({
+        catalogItemId: l.catalogItemId,
+        itemType: l.itemType,
+        name: l.name,
+        description: l.description,
+        unit: l.unit,
+        quantity: normalizeDecimal(l.quantity),
+        unitPrice: normalizeDecimal(l.unitPrice),
+        taxTreatment: l.taxTreatment,
+      });
+      const base = {
         customerId: job.customerId,
         serviceLocationId: job.serviceLocationId,
         jobId,
         visitId: input.visitId,
-        title: input.title ?? (visitLabel ? `${job.title} (${visitLabel})` : job.title),
         message: '',
         terms: job.terms,
         internalNotes: '',
         taxRate: normalizeDecimal(job.taxRate),
         dueDate: input.dueDate,
-        lines: jobLines.map((l) => ({
-          catalogItemId: l.catalogItemId,
-          itemType: l.itemType,
-          name: l.name,
-          description: l.description,
-          unit: l.unit,
-          quantity: normalizeDecimal(l.quantity),
-          unitPrice: normalizeDecimal(l.unitPrice),
-          taxTreatment: l.taxTreatment,
-        })),
+      };
+      if (input.progress) {
+        const id = await this.insertProgress(tx, tenant, job, jobLines.map(asInput), existing, {
+          progress: input.progress,
+          title: input.title,
+          base,
+        });
+        return this.load(tx, tenant, id);
+      }
+      const progressInvoices = existing.filter((e) => e.progress);
+      const draft = progressInvoices.find((e) => e.lifecycle === 'draft');
+      if (draft) {
+        throw new ApiError(
+          409,
+          'progress_not_issued',
+          `Issue or void progress invoice ${draft.number} before the final invoice.`,
+          { invoiceNumber: draft.number },
+        );
+      }
+      // FIN-008: the final invoice repeats the job's lines and deducts each progress invoice,
+      // line by line with the same tax treatment, so the job is billed once.
+      const deductions: DocumentLineInput[] = [];
+      if (progressInvoices.length) {
+        const progressLines = await tx
+          .select({
+            invoiceId: invoiceLineItems.invoiceId,
+            unitPrice: invoiceLineItems.unitPrice,
+            quantity: invoiceLineItems.quantity,
+            taxTreatment: invoiceLineItems.taxTreatment,
+            position: invoiceLineItems.position,
+          })
+          .from(invoiceLineItems)
+          .where(
+            and(
+              eq(invoiceLineItems.organizationId, org),
+              inArray(
+                invoiceLineItems.invoiceId,
+                progressInvoices.map((e) => e.id),
+              ),
+            ),
+          )
+          .orderBy(asc(invoiceLineItems.position));
+        for (const e of progressInvoices) {
+          for (const l of progressLines.filter((x) => x.invoiceId === e.id)) {
+            deductions.push({
+              catalogItemId: null,
+              itemType: 'discount',
+              name: `Less progress invoice ${e.number}`,
+              description: '',
+              unit: 'each',
+              quantity: normalizeDecimal(l.quantity),
+              unitPrice: normalizeDecimal(l.unitPrice),
+              taxTreatment: l.taxTreatment,
+            });
+          }
+        }
+        const check = computeTotals(
+          [...jobLines.map(asInput), ...deductions],
+          base.taxRate,
+          currencyMinorDigits(job.currency),
+        );
+        if (!check.ok) {
+          throw new ApiError(
+            409,
+            'progress_exceeds_job',
+            'The progress invoices add up to more than the job is now worth. Void or credit one first.',
+          );
+        }
+      }
+      const id = await this.insert(tx, tenant, {
+        ...base,
+        title: input.title ?? (visitLabel ? `${job.title} (${visitLabel})` : job.title),
+        lines: [...jobLines.map(asInput), ...deductions],
         costs: new Map(jobLines.map((l, i) => [i, l.unitCost])),
       });
       return this.load(tx, tenant, id);
+    });
+  }
+
+  /** FIN-008: one or two lines (taxable and exempt parts) for a share of the job's value. */
+  private async insertProgress(
+    tx: Transaction,
+    tenant: TenantContext,
+    job: typeof jobs.$inferSelect,
+    jobLines: DocumentLineInput[],
+    existing: {
+      progress: boolean;
+      subtotalMinor: bigint;
+      discountMinor: bigint;
+      totalMinor: bigint;
+    }[],
+    options: {
+      progress: NonNullable<CreateJobInvoiceInput['progress']>;
+      title: string | undefined;
+      base: Omit<Parameters<InvoicesService['insert']>[2], 'title' | 'lines'>;
+    },
+  ): Promise<string> {
+    const org = tenant.organizationId;
+    const digits = currencyMinorDigits(job.currency);
+    const jobTotals = computeTotals(jobLines, options.base.taxRate ?? '0', digits);
+    if (!jobTotals.ok || jobTotals.totals.totalMinor === 0n) {
+      throw new ApiError(409, 'job_has_no_value', 'Price the job before billing progress.');
+    }
+    const t = jobTotals.totals;
+    const value = {
+      netMinor: t.subtotalMinor - t.discountMinor,
+      taxableMinor: t.taxableMinor,
+      totalMinor: t.totalMinor,
+    };
+    const p = options.progress;
+    const field = p.type === 'percent' ? 'body.progress.percent' : 'body.progress.amount';
+    let amountMinor: bigint;
+    if (p.type === 'percent') {
+      amountMinor = progressAmountMinor(p.percent, value);
+    } else {
+      if ((p.amount.split('.')[1]?.length ?? 0) > digits) {
+        throw invalid(
+          field,
+          'invalid_amount',
+          digits === 0 ? 'Enter a whole amount' : `Use at most ${digits} decimal places`,
+        );
+      }
+      amountMinor = toMinor(p.amount, digits);
+    }
+    const portions = progressPortions(amountMinor, value);
+    const label =
+      p.type === 'percent'
+        ? `Progress billing: ${normalizeDecimal(p.percent)}% of job ${job.number}`
+        : `Progress billing on job ${job.number}`;
+    const both = portions.taxableMinor > 0n && portions.exemptMinor > 0n;
+    const lines: DocumentLineInput[] = (
+      [
+        ['taxable', portions.taxableMinor],
+        ['exempt', portions.exemptMinor],
+      ] as const
+    )
+      .filter(([, amount]) => amount > 0n)
+      .map(([taxTreatment, amount]) => ({
+        catalogItemId: null,
+        itemType: 'service',
+        name: label,
+        description: both ? (taxTreatment === 'taxable' ? 'Taxable part' : 'Non-taxable part') : '',
+        unit: 'each',
+        quantity: '1',
+        unitPrice: fromMinor(amount, digits),
+        taxTreatment,
+      }));
+    const own = computeTotals(lines, options.base.taxRate ?? '0', digits);
+    const billed = existing.filter((e) => e.progress);
+    const [deposit] = job.quoteId
+      ? await tx
+          .select({ amountMinor: quoteDeposits.amountMinor })
+          .from(quoteDeposits)
+          .where(
+            and(
+              eq(quoteDeposits.organizationId, org),
+              eq(quoteDeposits.quoteId, job.quoteId),
+              isNull(quoteDeposits.appliedInvoiceId),
+            ),
+          )
+      : [];
+    const check = checkProgress(amountMinor, {
+      job: value,
+      billedNetMinor: billed.reduce((sum, e) => sum + e.subtotalMinor - e.discountMinor, 0n),
+      billedTotalMinor:
+        billed.reduce((sum, e) => sum + e.totalMinor, 0n) + (own.ok ? own.totals.totalMinor : 0n),
+      depositMinor: deposit?.amountMinor ?? 0n,
+    });
+    if (!check.ok) {
+      const remaining = fromMinor(check.remainingMinor > 0n ? check.remainingMinor : 0n, digits);
+      throw invalid(
+        field,
+        check.code,
+        check.code === 'amount_not_positive'
+          ? 'Enter an amount above zero'
+          : check.code === 'exceeds_job_value'
+            ? `At most ${remaining} (before tax) of the job is left to bill`
+            : 'That leaves too little on the final invoice for the deposit already received',
+      );
+    }
+    return this.insert(tx, tenant, {
+      ...options.base,
+      title: options.title ?? `${job.title} (progress ${billed.length + 1})`,
+      lines,
+      progress: true,
     });
   }
 
@@ -696,6 +906,30 @@ export class InvoicesService {
             ? 'This invoice is already void.'
             : 'An invoice with payments or credit notes cannot be voided. Reverse the payments first; credit notes stay on the record.',
         );
+      }
+      // FIN-008: a final invoice deducts the job's progress invoices; voiding one of them now
+      // would leave that part of the job unbilled.
+      if (before.progress && before.job) {
+        const [final] = await tx
+          .select({ number: invoices.number })
+          .from(invoices)
+          .where(
+            and(
+              eq(invoices.organizationId, tenant.organizationId),
+              eq(invoices.jobId, before.job.id),
+              eq(invoices.progress, false),
+              isNull(invoices.visitId),
+              ne(invoices.lifecycle, 'void'),
+            ),
+          );
+        if (final) {
+          throw new ApiError(
+            409,
+            'progress_in_final',
+            `Final invoice ${final.number} deducts this progress invoice. Void the final invoice first, or issue a credit note.`,
+            { invoiceNumber: final.number },
+          );
+        }
       }
       await tx
         .update(invoices)
@@ -1046,6 +1280,7 @@ export function summary(row: Row): InvoiceSummary {
     customer: { id: i.customerId, name: row.customerName },
     job: i.jobId && row.jobNumber ? { id: i.jobId, number: row.jobNumber } : null,
     visitId: i.visitId,
+    progress: i.progress,
     currency: i.currency,
     total: fromMinor(i.totalMinor, digits),
     credited: fromMinor(i.creditedMinor, digits),

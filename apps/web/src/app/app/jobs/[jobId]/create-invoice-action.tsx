@@ -9,7 +9,10 @@ import { FormAlert } from '@/components/form';
 import { primaryButton, secondaryButton } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
 
-/** JOB-006: bill the whole job, or one visit of it, as a draft invoice. */
+/**
+ * JOB-006 / FIN-008: bill the whole job, one visit of it, or a share of the job (progress
+ * invoice) as a draft invoice. The whole-job invoice deducts progress invoices already issued.
+ */
 export function CreateInvoiceAction({
   organizationId,
   jobId,
@@ -24,6 +27,9 @@ export function CreateInvoiceAction({
   const { toast } = useFeedback();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scope, setScope] = useState('job');
+  const [progressType, setProgressType] = useState<'percent' | 'amount'>('percent');
+  const [fieldError, setFieldError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -32,21 +38,32 @@ export function CreateInvoiceAction({
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const scope = String(new FormData(e.currentTarget).get('scope') ?? 'job');
+    const value = String(new FormData(e.currentTarget).get('progressValue') ?? '').trim();
     setPending(true);
     setError(null);
-    const result = await sendJson<Invoice>(
-      `/api/v1/jobs/${jobId}/invoices`,
-      { visitId: scope === 'job' ? null : scope },
-      { organizationId },
-    );
+    setFieldError(null);
+    const body =
+      scope === 'progress'
+        ? {
+            visitId: null,
+            progress:
+              progressType === 'percent'
+                ? { type: 'percent', percent: value }
+                : { type: 'amount', amount: value },
+          }
+        : { visitId: scope === 'job' ? null : scope };
+    const result = await sendJson<Invoice>(`/api/v1/jobs/${jobId}/invoices`, body, {
+      organizationId,
+    });
     setPending(false);
     if (result.ok) {
       toast(`Created ${result.data.number}.`);
       router.push(`/app/invoices/${result.data.id}`);
       return;
     }
-    setError(result.problem.detail ?? 'The invoice was not created. Try again.');
+    const progressProblem = result.problem.errors?.find((x) => x.path.startsWith('body.progress'));
+    if (progressProblem) setFieldError(progressProblem.message);
+    else setError(result.problem.detail ?? 'The invoice was not created. Try again.');
   }
 
   return (
@@ -77,19 +94,77 @@ export function CreateInvoiceAction({
                   type="radio"
                   name="scope"
                   value="job"
-                  defaultChecked
+                  checked={scope === 'job'}
+                  onChange={() => setScope('job')}
                   className="mt-1 size-4"
                 />
                 <span>
                   The whole job
                   <span className="block text-label text-secondary">
-                    Copies the job’s line items and tax rate.
+                    Copies the job’s line items and tax rate, less any progress invoices.
                   </span>
                 </span>
               </label>
+              <label className="flex items-start gap-2 text-body">
+                <input
+                  type="radio"
+                  name="scope"
+                  value="progress"
+                  checked={scope === 'progress'}
+                  onChange={() => setScope('progress')}
+                  className="mt-1 size-4"
+                />
+                <span>
+                  Part of the job (progress invoice)
+                  <span className="block text-label text-secondary">
+                    A share of the job before tax; the final invoice deducts it.
+                  </span>
+                </span>
+              </label>
+              {scope === 'progress' ? (
+                <div className="ml-6 grid grid-cols-[auto_1fr] items-end gap-2">
+                  <label className="grid gap-1 text-label font-medium">
+                    Bill by
+                    <select
+                      value={progressType}
+                      onChange={(e) => setProgressType(e.target.value as 'percent' | 'amount')}
+                      className="h-10 rounded-md border border-border-strong bg-surface px-2 text-body"
+                    >
+                      <option value="percent">Percentage</option>
+                      <option value="amount">Amount</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-label font-medium">
+                    {progressType === 'percent' ? 'Percent of the job' : 'Amount before tax'}
+                    <input
+                      name="progressValue"
+                      inputMode="decimal"
+                      required
+                      aria-invalid={fieldError ? true : undefined}
+                      aria-describedby={fieldError ? 'progress-error' : undefined}
+                      className="h-10 rounded-md border border-border-strong bg-surface px-3 text-body font-normal aria-[invalid=true]:border-danger"
+                    />
+                  </label>
+                  {fieldError ? (
+                    <p
+                      id="progress-error"
+                      className="col-span-2 text-caption font-medium text-danger"
+                    >
+                      {fieldError}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
               {visits.map((v) => (
                 <label key={v.id} className="flex items-start gap-2 text-body">
-                  <input type="radio" name="scope" value={v.id} className="mt-1 size-4" />
+                  <input
+                    type="radio"
+                    name="scope"
+                    value={v.id}
+                    checked={scope === v.id}
+                    onChange={() => setScope(v.id)}
+                    className="mt-1 size-4"
+                  />
                   <span>
                     {v.label}
                     <span className="block text-label text-secondary">

@@ -643,6 +643,21 @@ Automated tests after JOB-007: 993 unit/integration (domain 110, contracts 9, da
 
 Automated tests after FIN-007: 1007 unit/integration (domain 114, contracts 9, database 38, worker 26, API 820) and 60 Playwright E2E.
 
+**FIN-008 progress invoices (migration 0037).** A job can be billed in stages. A **progress invoice** bills a percentage or an amount of the job's value before tax ("Progress billing: 30% of job J-0004"). The amount is split into a taxable part and a non-taxable part in the same proportion as the job's own lines, so the tax on all the job's invoices adds up to the tax on the job (give or take per-invoice rounding, D-1). The **final invoice** is the whole-job invoice: it repeats the job's lines and then deducts each progress invoice ("Less progress invoice INV-0007"), each deduction with the same tax treatment, so the job is billed exactly once.
+
+The rules that prevent double billing:
+
+- Progress invoices together cannot exceed the job's value before tax.
+- A deposit recorded on the job's quote still counts against the final invoice only. Progress invoices cannot leave the final invoice smaller than that deposit.
+- A job billed by progress invoices cannot also have visit invoices, and the other way round.
+- The final invoice can be created only once every progress invoice is issued (or voided), and no progress invoice can be added after it.
+- A progress invoice that a final invoice deducts cannot be voided. Void the final invoice first, or use a credit note.
+- If the job was lowered after progress billing so that the deductions exceed it, the final invoice is refused.
+
+On the job page, "Create invoice" offers the whole job, part of the job (by percentage or amount), or a single visit. Progress invoices are marked "Progress" in the job's invoice list.
+
+Automated tests after FIN-008: 1013 unit/integration (domain 118, contracts 9, database 38, worker 26, API 822) and 61 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

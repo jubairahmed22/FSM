@@ -55,8 +55,32 @@ export const CreateJobInvoiceSchema = z
   .object({
     /** Invoice one visit of the job; null for the whole job. */
     visitId: z.uuid().nullable().default(null),
+    /**
+     * FIN-008: bill a share of the job's value before tax instead of the whole job. The whole-job
+     * (final) invoice later deducts every progress invoice.
+     */
+    progress: z
+      .discriminatedUnion('type', [
+        z.object({
+          type: z.literal('percent'),
+          percent: DecimalAmountSchema.refine(
+            (v) => Number(v) > 0 && Number(v) <= 100,
+            'Enter a percentage above 0 and up to 100',
+          ),
+        }),
+        z.object({
+          type: z.literal('amount'),
+          amount: DecimalAmountSchema.refine((v) => Number(v) > 0, 'Enter an amount above zero'),
+        }),
+      ])
+      .nullable()
+      .default(null),
     title: EditableFields.title.optional(),
     dueDate: EditableFields.dueDate.optional(),
+  })
+  .refine((v) => !(v.progress && v.visitId), {
+    path: ['progress'],
+    message: 'A progress invoice is for the whole job, not one visit',
   })
   .meta({ id: 'CreateJobInvoice' });
 
@@ -184,6 +208,8 @@ export const InvoiceSummarySchema = z
     customer: Ref,
     job: z.object({ id: z.uuid(), number: z.string() }).nullable(),
     visitId: z.uuid().nullable(),
+    /** FIN-008: bills a share of the job; the job's final invoice deducts it. */
+    progress: z.boolean(),
     currency: z.string(),
     total: z.string(),
     /** FIN-007: the sum of the credit notes; balance is total − credited − paid. */
