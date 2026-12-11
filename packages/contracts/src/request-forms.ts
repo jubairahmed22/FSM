@@ -66,6 +66,11 @@ export const PublicRequestSubmissionSchema = z
     description: required('Tell us what you need', 5000),
     preferredDate: z.iso.date().nullable().default(null),
     preferredWindow: z.enum(PREFERRED_WINDOWS).default('any'),
+    /**
+     * CUS-004 / CRM-005: email updates about this request and later visits. Unticked records the
+     * visitor's opt-out; ticked never overrides an opt-out they gave before.
+     */
+    serviceEmails: z.boolean().default(true),
     /** Honeypot: hidden from people, filled in by bots. Must be empty. */
     website: z.string().max(500).default(''),
   })

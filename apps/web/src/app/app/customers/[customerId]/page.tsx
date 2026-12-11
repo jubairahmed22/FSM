@@ -28,6 +28,7 @@ const SERVICE_EMAIL_SOURCE_WORDS: Record<
   staff: 'by the team',
   import: 'in a customer import',
   customer_link: 'by the customer from an email link',
+  request_form: 'by the customer on the request form',
 };
 
 export const metadata: Metadata = { title: 'Customer' };

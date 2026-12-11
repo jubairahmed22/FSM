@@ -251,7 +251,7 @@ export class RequestFormsService {
       // REQ-003 spirit: reuse a matching active customer rather than duplicating records.
       const phoneDigits = phoneDigitsOf(input.phone);
       const [match] = await tx
-        .select({ id: customers.id })
+        .select({ id: customers.id, serviceEmails: customers.serviceEmails })
         .from(customers)
         .where(
           and(
@@ -267,6 +267,22 @@ export class RequestFormsService {
         .limit(1);
       let customerId = match?.id;
       let customerCreated = false;
+      // CUS-004 / CRM-005: an unticked box is the visitor's own opt-out, recorded as such. A
+      // ticked box (the default) never turns back on emails someone stopped before.
+      const optOut = input.serviceEmails
+        ? {}
+        : {
+            serviceEmails: false,
+            serviceEmailsSource: 'request_form' as const,
+            serviceEmailsChangedAt: new Date(),
+            serviceEmailsChangedByUserId: null,
+          };
+      if (match && match.serviceEmails && !input.serviceEmails) {
+        await tx
+          .update(customers)
+          .set({ ...optOut, version: sql`${customers.version} + 1` })
+          .where(and(eq(customers.organizationId, organizationId), eq(customers.id, match.id)));
+      }
       if (!customerId) {
         const names = splitName(input.name);
         const [created] = await tx
@@ -281,6 +297,7 @@ export class RequestFormsService {
             phone: input.phone || null,
             phoneDigits,
             tags: ['web-lead'],
+            ...optOut,
           })
           .returning({ id: customers.id });
         customerId = created!.id;
@@ -349,7 +366,14 @@ export class RequestFormsService {
         entityType: 'request',
         entityId: request!.id,
         request: currentRequestContext(),
-        metadata: { customerId, number, source: 'public_form', formId: form.id, customerCreated },
+        metadata: {
+          customerId,
+          number,
+          source: 'public_form',
+          formId: form.id,
+          customerCreated,
+          serviceEmails: input.serviceEmails,
+        },
       });
     });
     return { received: true };

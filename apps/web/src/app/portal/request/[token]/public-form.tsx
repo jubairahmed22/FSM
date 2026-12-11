@@ -36,6 +36,7 @@ export function PublicRequestFormView({
         description: text('description'),
         preferredDate: text('preferredDate') || null,
         preferredWindow: text('preferredWindow') || 'any',
+        serviceEmails: data.get('serviceEmails') === 'on',
         website: text('website'),
       },
     );
@@ -121,6 +122,22 @@ export function PublicRequestFormView({
           </Select>
         </Field>
       </div>
+      <label className="flex items-start gap-3 text-body">
+        <input
+          type="checkbox"
+          name="serviceEmails"
+          defaultChecked
+          className="mt-1 size-4"
+          aria-describedby="serviceEmails-hint"
+        />
+        <span className="grid gap-0.5">
+          <span>Email me updates about this request and my visits</span>
+          <span id="serviceEmails-hint" className="text-label text-secondary">
+            A receipt now, then visit confirmations. You can stop them at any time from a link in
+            each email.
+          </span>
+        </span>
+      </label>
       {/* Honeypot: invisible to people and assistive technology; bots tend to fill it in. */}
       <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
         <label htmlFor="website">Website</label>

@@ -623,6 +623,10 @@ Automated tests after REQ-006: 937 unit/integration (domain 106, contracts 9, da
 
 Automated tests after CRM-005: 940 unit/integration (domain 106, contracts 9, database 38, worker 26, API 761) and 56 Playwright E2E.
 
+**CUS-004 branded request form (migration 0031).** The REQ-004 form already showed the organization's name and logo, created the request, customer and location, and had clear confirmation, validation and rate-limit states. It now asks "Email me updates about this request and my visits" (ticked by default). Unticking it is the visitor's own opt-out: it is recorded on the customer with source `request_form` and the time (for a new customer, or for a matched customer who still gets emails), the request receipt is then held back as opted out, and the choice is in the request's audit entry. A ticked box never turns emails back on for someone who stopped them before; only they can do that from the preferences link.
+
+Automated tests after CUS-004: 941 unit/integration (domain 106, contracts 9, database 38, worker 26, API 762) and 56 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

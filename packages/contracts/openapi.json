@@ -37369,7 +37369,8 @@
                         "enum": [
                           "staff",
                           "import",
-                          "customer_link"
+                          "customer_link",
+                          "request_form"
                         ]
                       },
                       "at": {
@@ -46100,6 +46101,10 @@
                   "afternoon",
                   "evening"
                 ]
+              },
+              "serviceEmails": {
+                "default": true,
+                "type": "boolean"
               },
               "website": {
                 "default": "",

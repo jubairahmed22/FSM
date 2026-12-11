@@ -126,7 +126,7 @@ test.describe('[REQ-005] lead source and follow-up', () => {
   });
 });
 
-test.describe('[REQ-004][REQ-006] public request form', () => {
+test.describe('[REQ-004][REQ-006][CUS-004] public request form', () => {
   test('an owner publishes a form; an anonymous visitor submits; the request arrives', async ({
     page,
     browser,
@@ -149,10 +149,14 @@ test.describe('[REQ-004][REQ-006] public request form', () => {
     await visitor.getByRole('button', { name: 'Send request' }).click();
     await expect(visitor.getByText('Enter your name')).toBeVisible();
     await visitor.getByLabel('Your name').fill('Vera Visitor');
-    await visitor.getByLabel('Email').fill('vera@visitor.test');
+    await visitor.getByLabel('Email', { exact: true }).fill('vera@visitor.test');
     await visitor.getByLabel('Address where the work is needed').fill('3 Oak Road');
     await visitor.getByLabel('Town or city').fill('Springfield');
     await visitor.getByLabel('What do you need?').fill('Blocked drain in the garden');
+    // CUS-004: the visitor chooses whether to get email updates; ticked by default.
+    await expect(
+      visitor.getByRole('checkbox', { name: 'Email me updates about this request and my visits' }),
+    ).toBeChecked();
     await visitor.getByRole('button', { name: 'Send request' }).click();
     await expect(visitor.getByText('Thank you — we have your request')).toBeVisible();
     await visitorContext.close();

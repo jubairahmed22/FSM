@@ -18,7 +18,7 @@ import { users } from './identity.js';
 import { branches, organizations } from './tenancy.js';
 
 /** CRM-005: how a customer's service-email consent was last set. */
-export const SERVICE_EMAIL_SOURCES = ['staff', 'import', 'customer_link'] as const;
+export const SERVICE_EMAIL_SOURCES = ['staff', 'import', 'customer_link', 'request_form'] as const;
 
 /**
  * Customers (CRM-001). Individuals and businesses share one table; `display_name` is derived by
@@ -80,7 +80,7 @@ export const customers = pgTable(
     check('customers_status_check', sql`${t.status} in ('active', 'archived')`),
     check(
       'customers_service_emails_source_check',
-      sql`(${t.serviceEmailsSource} is null) = (${t.serviceEmailsChangedAt} is null) and (${t.serviceEmailsSource} is null or ${t.serviceEmailsSource} in ('staff', 'import', 'customer_link'))`,
+      sql`(${t.serviceEmailsSource} is null) = (${t.serviceEmailsChangedAt} is null) and (${t.serviceEmailsSource} is null or ${t.serviceEmailsSource} in ('staff', 'import', 'customer_link', 'request_form'))`,
     ),
     check(
       'customers_names_check',

@@ -194,7 +194,7 @@ export const CustomerSummarySchema = z
   .meta({ id: 'CustomerSummary' });
 
 /** CRM-005: how service-email consent was last set. */
-export const SERVICE_EMAIL_SOURCES = ['staff', 'import', 'customer_link'] as const;
+export const SERVICE_EMAIL_SOURCES = ['staff', 'import', 'customer_link', 'request_form'] as const;
 
 /** The customer's own email-preferences page; the token comes from a link in a service email. */
 export const PublicEmailPreferencesLookupSchema = z

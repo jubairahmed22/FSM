@@ -1,0 +1,2 @@
+ALTER TABLE "customers" DROP CONSTRAINT "customers_service_emails_source_check";--> statement-breakpoint
+ALTER TABLE "customers" ADD CONSTRAINT "customers_service_emails_source_check" CHECK (("customers"."service_emails_source" is null) = ("customers"."service_emails_changed_at" is null) and ("customers"."service_emails_source" is null or "customers"."service_emails_source" in ('staff', 'import', 'customer_link', 'request_form')));

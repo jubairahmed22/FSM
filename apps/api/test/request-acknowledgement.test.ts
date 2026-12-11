@@ -137,4 +137,40 @@ describe('[REQ-006] request acknowledgement email', () => {
 
     await s.owner.agent.put('/api/v1/settings/notifications').set(s.h).send({}).expect(422);
   });
+
+  it("[CUS-004] an unticked consent box is the visitor's own opt-out; a ticked one never undoes one", async () => {
+    const s = await setup();
+    await s.submit({ serviceEmails: false });
+    const first = await s.latest();
+    expect(first.acknowledgement).toMatchObject({
+      status: 'suppressed',
+      suppressReason: 'opted_out',
+    });
+    const customer = await s.owner.agent
+      .get(`/api/v1/customers/${first.customer.id}`)
+      .set(s.h)
+      .expect(200);
+    expect(customer.body).toMatchObject({
+      serviceEmails: false,
+      serviceEmailsChange: { source: 'request_form', by: null },
+    });
+
+    // Same visitor again with the box ticked (the default): their earlier choice stands.
+    await s.submit({ description: 'Another radiator' });
+    const second = await s.latest();
+    expect(second.customer.id).toBe(first.customer.id);
+    expect(second.acknowledgement).toMatchObject({ status: 'suppressed' });
+
+    // An existing customer who gets emails can opt out from the form too.
+    const s2 = await setup();
+    await s2.submit();
+    await s2.submit({ serviceEmails: false, description: 'Boiler' });
+    const later = await s2.latest();
+    const matched = await s2.owner.agent
+      .get(`/api/v1/customers/${later.customer.id}`)
+      .set(s2.h)
+      .expect(200);
+    expect(matched.body.serviceEmailsChange).toMatchObject({ source: 'request_form' });
+    expect(later.acknowledgement).toMatchObject({ suppressReason: 'opted_out' });
+  });
 });
