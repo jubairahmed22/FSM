@@ -8,7 +8,7 @@ import {
   VISIT_STATUSES,
 } from '@fsm/domain';
 import { TaxRateSchema } from './catalog.js';
-import { QuoteLineInputSchema, QuoteLineSchema, QuoteTotalsSchema } from './quotes.js';
+import { DocumentLineInputSchema, DocumentLineSchema, QuoteTotalsSchema } from './quotes.js';
 import { defineRoute } from './route.js';
 import { ConflictOverrideSchema } from './scheduling.js';
 
@@ -17,7 +17,7 @@ const Ref = z.object({ id: z.uuid(), name: z.string() });
 const timeZones = new Set(Intl.supportedValuesOf('timeZone'));
 const TimeZone = z.string().refine((v) => timeZones.has(v), 'Unknown IANA time zone');
 
-const Lines = z.array(QuoteLineInputSchema).max(200, 'A job can have up to 200 lines');
+const Lines = z.array(DocumentLineInputSchema).max(200, 'A job can have up to 200 lines');
 
 const EditableFields = {
   serviceLocationId: z.uuid(),
@@ -192,7 +192,7 @@ export const JobSchema = JobSummarySchema.extend({
   taxRate: z.string(),
   terms: z.string(),
   totals: QuoteTotalsSchema,
-  lines: z.array(QuoteLineSchema),
+  lines: z.array(DocumentLineSchema),
   visits: z.array(VisitSchema),
   createdBy: Ref.nullable(),
   /** The job's primary Work Project (PRD v1.1 C.1). */

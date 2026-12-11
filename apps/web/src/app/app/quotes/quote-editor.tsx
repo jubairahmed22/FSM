@@ -95,7 +95,7 @@ export function QuoteEditor({
       internalNotes: text('internalNotes'),
       taxRate: taxRate.trim(),
       ...(expiryDate ? { expiryDate } : {}),
-      lines: toLineInputs(lines),
+      lines: toLineInputs(lines, true),
       ...(quote
         ? { version: quote.version }
         : { customerId: customer.id, requestId: request?.id ?? null }),
@@ -221,6 +221,7 @@ export function QuoteEditor({
           Line items
         </h2>
         <LineItemsEditor
+          allowOptional
           lines={lines}
           setLines={setLines}
           catalog={catalog}

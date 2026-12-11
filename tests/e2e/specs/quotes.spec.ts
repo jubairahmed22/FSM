@@ -216,3 +216,75 @@ test.describe('[QUO-003][QUO-004][CUS-001] sending and customer approval', () =>
     await expect(page.getByTestId('document-total')).toHaveText('$2,000.00');
   });
 });
+
+test.describe('[QUO-006] optional items', () => {
+  test('office marks a line optional, customer adds it and approves, office sees the accepted total', async ({
+    page,
+    browser,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Option Heating');
+    const org = user.organization.id;
+    const email = `options-${Date.now()}@example.test`;
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Olive',
+      lastName: 'Options',
+      email,
+    });
+    const location = await api<{ id: string }>(page, org, `/customers/${customer.id}/locations`, {
+      line1: '9 Elm St',
+      city: 'Springfield',
+      countryCode: 'US',
+    });
+    const quote = await api<{ id: string }>(page, org, '/quotes', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Furnace replacement',
+      lines: [
+        {
+          itemType: 'service',
+          name: 'Furnace install',
+          quantity: '1',
+          unitPrice: '1000',
+          taxTreatment: 'exempt',
+        },
+      ],
+    });
+
+    await page.goto(`/app/quotes/${quote.id}/edit`);
+    await page.getByRole('button', { name: 'Add custom line' }).click();
+    await page.getByLabel('Line 2 name').fill('Smart thermostat');
+    await page.getByLabel('Line 2 unit price').fill('200');
+    await page.getByLabel('Line 2 optional').check();
+    await expect(page.getByText('Not in total')).toBeVisible();
+    await page.getByRole('button', { name: 'Save quote' }).click();
+    await expect(page.getByTestId('quote-total')).toHaveText('$1,000.00');
+    await expect(page.getByText('Total without options')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Send quote' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Send quote' }).click();
+    await page
+      .getByRole('dialog', { name: 'Quote emailed' })
+      .getByRole('button', { name: 'Done' })
+      .click();
+
+    const customerContext = await browser.newContext();
+    const customerPage = await customerContext.newPage();
+    await customerPage.goto(await quoteLinkFor(email));
+    await expect(customerPage.getByTestId('optional-line')).toContainText('Smart thermostat');
+    await expect(customerPage.getByTestId('document-total')).toHaveText('$1,000.00');
+    await customerPage.getByLabel('Add Smart thermostat').check();
+    await expect(customerPage.getByTestId('document-total')).toHaveText('$1,200.00');
+    await expectNoA11yViolations(customerPage);
+    await customerPage.getByLabel('Your full name').fill('Olive Options');
+    await customerPage.getByRole('button', { name: 'Approve quote' }).click();
+    await expect(customerPage.getByTestId('public-quote-status')).toContainText('Quote approved');
+    await customerContext.close();
+
+    await page.reload();
+    await expect(page.getByTestId('quote-status')).toContainText('Approved');
+    await expect(page.getByTestId('accepted-total')).toContainText(
+      'Accepted total $1,200.00, with Smart thermostat',
+    );
+  });
+});

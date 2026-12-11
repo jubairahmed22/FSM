@@ -11,7 +11,14 @@ import type {
   SendQuoteInput,
   ShareQuoteInput,
 } from '@fsm/contracts';
-import { checkQuoteAction, type QuoteAction, type QuoteStatus } from '@fsm/domain';
+import {
+  checkQuoteAction,
+  computeTotals,
+  currencyMinorDigits,
+  fromMinor,
+  type QuoteAction,
+  type QuoteStatus,
+} from '@fsm/domain';
 import {
   and,
   desc,
@@ -445,7 +452,11 @@ export class QuoteSharingService {
     quoteId: string,
   ): Promise<PublicQuote> {
     const [quote] = await tx
-      .select({ status: quotes.status, issuedRevision: quotes.issuedRevision })
+      .select({
+        status: quotes.status,
+        issuedRevision: quotes.issuedRevision,
+        currency: quotes.currency,
+      })
       .from(quotes)
       .where(and(eq(quotes.organizationId, organizationId), eq(quotes.id, quoteId)));
     if (!quote || quote.status === 'voided' || quote.issuedRevision === 0) throw linkNotFound();
@@ -475,7 +486,7 @@ export class QuoteSharingService {
       allowedResponses: (['approve', 'request_changes', 'decline'] as const).filter(
         (a) => checkQuoteAction(status, CUSTOMER_ACTIONS[a]).ok,
       ),
-      response: response ? presentResponse(response) : null,
+      response: response ? presentResponse(response, quote.currency) : null,
     };
   }
 
@@ -510,6 +521,51 @@ export class QuoteSharingService {
       }
       return state;
     });
+  }
+
+  /**
+   * QUO-006: the approved total is the issued revision with the optional lines the customer
+   * chose. Each choice must be an optional line of that revision; computed with the same
+   * function as every other total, from the frozen snapshot.
+   */
+  private async acceptedTotal(
+    tx: Transaction,
+    organizationId: string,
+    quote: { id: string; issuedRevision: number; currency: string },
+    chosen: readonly number[],
+  ) {
+    const [revision] = await tx
+      .select({ snapshot: quoteRevisions.snapshot })
+      .from(quoteRevisions)
+      .where(
+        and(
+          eq(quoteRevisions.organizationId, organizationId),
+          eq(quoteRevisions.quoteId, quote.id),
+          eq(quoteRevisions.revision, quote.issuedRevision),
+        ),
+      );
+    const snapshot = revision!.snapshot as QuoteSnapshot;
+    const selected = new Set(chosen);
+    const bad = chosen.find((i) => !snapshot.lines[i]?.optional);
+    if (bad !== undefined || selected.size !== chosen.length) {
+      throw new RequestValidationError([
+        {
+          path: 'body.selectedOptions',
+          code: 'invalid_option',
+          message: 'Choose only optional items of this quote, each once',
+        },
+      ]);
+    }
+    const result = computeTotals(
+      snapshot.lines.map((l, i) => ({ ...l, included: selected.has(i) })),
+      snapshot.taxRate,
+      currencyMinorDigits(quote.currency),
+    );
+    if (!result.ok) throw new ApiError(409, 'quote_not_open', 'This quote cannot be approved.');
+    return {
+      selectedOptions: [...selected].sort((a, b) => a - b),
+      totalMinor: result.totals.totalMinor,
+    };
   }
 
   async publicRespond(input: PublicQuoteResponseInput): Promise<PublicQuote> {
@@ -551,6 +607,10 @@ export class QuoteSharingService {
             : 'This quote can no longer be answered.',
         );
       }
+      const accepted =
+        input.action === 'approve'
+          ? await this.acceptedTotal(tx, link.organizationId, quote, input.selectedOptions)
+          : null;
       await tx.insert(quoteResponses).values({
         organizationId: link.organizationId,
         quoteId: quote.id,
@@ -559,6 +619,8 @@ export class QuoteSharingService {
         action: RESPONSE_ROW[input.action],
         signerName: input.name,
         comment: input.comment,
+        selectedOptions: accepted?.selectedOptions ?? [],
+        acceptedTotalMinor: accepted?.totalMinor ?? null,
         ipAddress: context?.ipAddress ?? null,
         userAgent: context?.userAgent ?? null,
       });
@@ -572,7 +634,16 @@ export class QuoteSharingService {
         { type: 'customer' },
         `quote.${RESPONSE_ROW[input.action]}`,
         quote,
-        { revision: input.revision, signerName: input.name },
+        {
+          revision: input.revision,
+          signerName: input.name,
+          ...(accepted
+            ? {
+                selectedOptions: accepted.selectedOptions,
+                acceptedTotal: fromMinor(accepted.totalMinor, currencyMinorDigits(quote.currency)),
+              }
+            : {}),
+        },
       );
       await enqueueOutboxEvent(tx, {
         organizationId: link.organizationId,

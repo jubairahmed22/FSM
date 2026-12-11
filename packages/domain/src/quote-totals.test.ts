@@ -114,3 +114,43 @@ describe('[QUO-002] document totals (C-6, C-11)', () => {
     );
   });
 });
+
+describe('[QUO-006] optional items', () => {
+  const lines = [
+    line({ unitPrice: '100' }),
+    line({ unitPrice: '40', optional: true }),
+    line({ unitPrice: '25', optional: true, taxTreatment: 'exempt' }),
+  ];
+
+  it('leaves optional lines out of the totals but still prices each one', () => {
+    const result = computeTotals(lines, '10', 2);
+    expect(result.ok && result.totals.lines).toEqual([10000n, 4000n, 2500n]);
+    expect(result.ok && formatTotals(result.totals, 2)).toEqual({
+      subtotal: '100.00',
+      discount: '0.00',
+      tax: '10.00',
+      total: '110.00',
+    });
+  });
+
+  it('adds the chosen options, taxed by their own treatment', () => {
+    const chosen = lines.map((l, i) => ({ ...l, included: i === 1 || i === 2 }));
+    const result = computeTotals(chosen, '10', 2);
+    expect(result.ok && formatTotals(result.totals, 2)).toEqual({
+      subtotal: '165.00',
+      discount: '0.00',
+      tax: '14.00',
+      total: '179.00',
+    });
+  });
+
+  it('refuses an optional discount', () => {
+    expect(
+      computeTotals(
+        [line({ unitPrice: '5' }), line({ itemType: 'discount', optional: true })],
+        '0',
+        2,
+      ),
+    ).toEqual({ ok: false, problems: [{ index: 1, code: 'optional_discount' }] });
+  });
+});

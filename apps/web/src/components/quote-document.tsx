@@ -1,4 +1,5 @@
 import type { QuoteDocument } from '@fsm/contracts';
+import { computeTotals, currencyMinorDigits, formatTotals } from '@fsm/domain';
 import { formatMoney } from './ui';
 import { documentDates } from '@/lib/format';
 
@@ -8,9 +9,38 @@ const isZero = (amount: string) => /^0(\.0+)?$/.test(amount);
  * The customer-facing quote (QUO-003). Staff preview, issued revisions and the customer page
  * render the same component from the same document, so what staff check is what customers see.
  */
-export function QuoteDocumentView({ document: d }: { document: QuoteDocument }) {
+export function QuoteDocumentView({
+  document: d,
+  chosen,
+  onToggle,
+}: {
+  document: QuoteDocument;
+  /** QUO-006: optional lines (by index) the customer chose or is choosing. */
+  chosen?: ReadonlySet<number>;
+  /** Given while the customer can still choose options. */
+  onToggle?: (index: number) => void;
+}) {
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, d.currency, d.locale, { unitPrice });
+  const hasOptions = d.lines.some((l) => l.optional);
+  // With options chosen, the totals are recomputed by the same function the server uses.
+  const recomputed =
+    hasOptions && chosen && chosen.size > 0
+      ? computeTotals(
+          d.lines.map((l, i) => ({ ...l, included: chosen.has(i) })),
+          d.taxRate,
+          currencyMinorDigits(d.currency),
+        )
+      : null;
+  const totals =
+    recomputed?.ok === true
+      ? formatTotals(recomputed.totals, currencyMinorDigits(d.currency))
+      : d.totals;
+  const totalLabel = !hasOptions
+    ? 'Total'
+    : chosen && chosen.size > 0
+      ? 'Total with chosen options'
+      : 'Total without options';
   const date = (iso: string) => documentDates(d).day(iso, 'long');
   const address = d.business.address;
   return (
@@ -91,9 +121,18 @@ export function QuoteDocumentView({ document: d }: { document: QuoteDocument }) 
           </thead>
           <tbody>
             {d.lines.map((l, i) => (
-              <tr key={i} className="border-b border-border align-top">
+              <tr
+                key={i}
+                className="border-b border-border align-top"
+                data-testid={l.optional ? 'optional-line' : undefined}
+              >
                 <td className="py-2 pr-3">
                   <span className="font-medium">{l.name}</span>
+                  {l.optional ? (
+                    <span className="ml-2 rounded-sm border border-border px-1.5 text-caption text-secondary">
+                      Optional
+                    </span>
+                  ) : null}
                   {l.taxTreatment === 'exempt' ? (
                     <span className="ml-2 text-caption text-secondary">no tax</span>
                   ) : null}
@@ -102,13 +141,30 @@ export function QuoteDocumentView({ document: d }: { document: QuoteDocument }) 
                       {l.description}
                     </span>
                   ) : null}
+                  {l.optional && onToggle ? (
+                    <label className="mt-1 flex items-center gap-2 text-label font-medium">
+                      <input
+                        type="checkbox"
+                        className="size-4"
+                        checked={chosen?.has(i) ?? false}
+                        onChange={() => onToggle(i)}
+                      />
+                      Add {l.name}
+                    </label>
+                  ) : l.optional && chosen ? (
+                    <span className="block text-label">
+                      {chosen.has(i) ? 'Included' : 'Not included'}
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums">
                   {l.quantity}
                   {l.unit !== 'each' ? ` ${l.unit}` : ''}
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums">{money(l.unitPrice, true)}</td>
-                <td className="py-2 pl-3 text-right tabular-nums">{money(l.lineTotal)}</td>
+                <td className="py-2 pl-3 text-right tabular-nums">
+                  {l.optional ? `+${money(l.lineTotal)}` : money(l.lineTotal)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -116,21 +172,22 @@ export function QuoteDocumentView({ document: d }: { document: QuoteDocument }) 
       </div>
       <dl className="ml-auto mt-4 grid max-w-xs grid-cols-[1fr_auto] gap-x-4 gap-y-1 tabular-nums">
         <dt className="text-secondary">Subtotal</dt>
-        <dd className="text-right">{money(d.totals.subtotal)}</dd>
-        {isZero(d.totals.discount) ? null : (
+        <dd className="text-right">{money(totals.subtotal)}</dd>
+        {isZero(totals.discount) ? null : (
           <>
             <dt className="text-secondary">Discounts</dt>
-            <dd className="text-right">−{money(d.totals.discount)}</dd>
+            <dd className="text-right">−{money(totals.discount)}</dd>
           </>
         )}
         <dt className="text-secondary">Tax ({d.taxRate}%)</dt>
-        <dd className="text-right">{money(d.totals.tax)}</dd>
-        <dt className="border-t border-border pt-1 font-semibold">Total</dt>
+        <dd className="text-right">{money(totals.tax)}</dd>
+        <dt className="border-t border-border pt-1 font-semibold">{totalLabel}</dt>
         <dd
           className="border-t border-border pt-1 text-right font-semibold"
           data-testid="document-total"
+          aria-live="polite"
         >
-          {money(d.totals.total)}
+          {money(totals.total)}
         </dd>
       </dl>
       {d.terms ? (

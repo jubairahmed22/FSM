@@ -12,7 +12,7 @@ import type {
   JobActionInput,
   JobListQuery,
   JobSummary,
-  QuoteLineInput,
+  DocumentLineInput,
   UpdateJobInput,
   UpdateVisitInput,
   Visit,
@@ -59,6 +59,7 @@ import {
   organizations,
   organizationSettings,
   quoteLineItems,
+  quoteResponses,
   quotes,
   recordAuditEvent,
   requests,
@@ -343,7 +344,7 @@ export class JobsService {
     tx: Transaction,
     tenant: TenantContext,
     jobId: string,
-    lines: readonly (QuoteLineInput & { unitCost?: string | null })[],
+    lines: readonly (DocumentLineInput & { unitCost?: string | null })[],
     totals: DocumentTotals,
     costs?: Map<string, string | null>,
   ) {
@@ -536,17 +537,34 @@ export class JobsService {
         .from(quoteLineItems)
         .where(and(eq(quoteLineItems.organizationId, org), eq(quoteLineItems.quoteId, quoteId)))
         .orderBy(asc(quoteLineItems.position));
-      const lines = sourceLines.map((l) => ({
-        catalogItemId: l.catalogItemId,
-        itemType: l.itemType,
-        name: l.name,
-        description: l.description,
-        unit: l.unit,
-        quantity: normalizeDecimal(l.quantity),
-        unitPrice: normalizeDecimal(l.unitPrice),
-        taxTreatment: l.taxTreatment,
-        unitCost: l.unitCost,
-      }));
+      // QUO-006: optional items become job lines only if the customer chose them on approval.
+      const [approval] = await tx
+        .select({ selectedOptions: quoteResponses.selectedOptions })
+        .from(quoteResponses)
+        .where(
+          and(
+            eq(quoteResponses.organizationId, org),
+            eq(quoteResponses.quoteId, quoteId),
+            eq(quoteResponses.revision, quote.issuedRevision),
+            eq(quoteResponses.action, 'approved'),
+          ),
+        )
+        .orderBy(desc(quoteResponses.id))
+        .limit(1);
+      const chosen = new Set(approval?.selectedOptions ?? []);
+      const lines = sourceLines
+        .filter((l, index) => !l.optional || chosen.has(index))
+        .map((l) => ({
+          catalogItemId: l.catalogItemId,
+          itemType: l.itemType,
+          name: l.name,
+          description: l.description,
+          unit: l.unit,
+          quantity: normalizeDecimal(l.quantity),
+          unitPrice: normalizeDecimal(l.unitPrice),
+          taxTreatment: l.taxTreatment,
+          unitCost: l.unitCost,
+        }));
       const taxRate = normalizeDecimal(quote.taxRate);
       const totals = totalsOrThrow(lines, taxRate, currencyMinorDigits(quote.currency), 'job');
       const number = await allocateDocumentNumber(tx, org, 'job');
@@ -644,7 +662,7 @@ export class JobsService {
       if (changes.serviceLocationId && changes.serviceLocationId !== before.serviceLocation.id) {
         await validateServiceLocation(tx, tenant, before.customer.id, changes.serviceLocationId);
       }
-      const finalLines: (QuoteLineInput & { unitCost?: string | null })[] =
+      const finalLines: (DocumentLineInput & { unitCost?: string | null })[] =
         lines ??
         before.lines.map((l) => ({
           catalogItemId: l.catalogItemId,

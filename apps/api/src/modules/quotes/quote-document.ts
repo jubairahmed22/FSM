@@ -75,6 +75,7 @@ export async function buildQuoteSnapshot(
       quantity: l.quantity,
       unitPrice: l.unitPrice,
       taxTreatment: l.taxTreatment,
+      optional: l.optional,
       lineTotal: l.lineTotal,
     })),
     totals: quote.totals,

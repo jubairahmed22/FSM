@@ -141,6 +141,7 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
                       <td className="px-4 py-2">
                         <span className="font-medium">{l.name}</span>
                         <span className="ml-2 text-caption text-secondary">
+                          {l.optional ? 'Optional · ' : ''}
                           {ITEM_TYPE_LABELS[l.itemType]}
                           {l.taxTreatment === 'exempt' ? ' · tax exempt' : ''}
                         </span>
@@ -161,7 +162,9 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
                           {l.unitCost ? money(l.unitCost, true) : '—'}
                         </td>
                       ) : null}
-                      <td className="px-4 py-2 text-right tabular-nums">{money(l.lineTotal)}</td>
+                      <td className="px-4 py-2 text-right tabular-nums">
+                        {l.optional ? `+${money(l.lineTotal)}` : money(l.lineTotal)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -182,7 +185,9 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
               )}
               <dt className="text-secondary">Tax ({q.taxRate}%)</dt>
               <dd className="text-right">{money(q.totals.tax)}</dd>
-              <dt className="font-semibold">Total</dt>
+              <dt className="font-semibold">
+                {q.lines.some((l) => l.optional) ? 'Total without options' : 'Total'}
+              </dt>
               <dd className="text-right font-semibold" data-testid="quote-total">
                 {money(q.totals.total)}
               </dd>
@@ -301,6 +306,17 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
                       {r.signerName} · {fmt(r.at)}
                     </p>
                     {r.comment ? <p className="whitespace-pre-line">“{r.comment}”</p> : null}
+                    {r.acceptedTotal !== null ? (
+                      <p data-testid="accepted-total">
+                        Accepted total {money(r.acceptedTotal)}
+                        {r.selectedOptions.length === 0
+                          ? ', no options'
+                          : // The working lines match the approved revision until it is revised.
+                            r.revision === q.issuedRevision && q.status !== 'draft'
+                            ? `, with ${r.selectedOptions.map((i) => q.lines[i]?.name ?? `item ${i + 1}`).join(', ')}`
+                            : `, with ${r.selectedOptions.length} options`}
+                      </p>
+                    ) : null}
                   </li>
                 ))}
               </ol>

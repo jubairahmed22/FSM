@@ -5,7 +5,7 @@ import type {
   Invoice,
   InvoiceListQuery,
   InvoiceSummary,
-  QuoteLineInput,
+  DocumentLineInput,
   RecordPaymentInput,
   UpdateInvoiceInput,
   VoidInvoiceInput,
@@ -328,7 +328,7 @@ export class InvoicesService {
     tx: Transaction,
     tenant: TenantContext,
     invoiceId: string,
-    lines: readonly QuoteLineInput[],
+    lines: readonly DocumentLineInput[],
     totals: DocumentTotals,
     costs?: Map<number, string | null>,
   ) {
@@ -388,7 +388,7 @@ export class InvoicesService {
       internalNotes: string;
       taxRate?: string;
       dueDate?: string;
-      lines: QuoteLineInput[];
+      lines: DocumentLineInput[];
       costs?: Map<number, string | null>;
     },
   ) {
@@ -572,7 +572,7 @@ export class InvoicesService {
           throw invalid('body.dueDate', 'due_in_past', 'The due date must be today or later');
         }
       }
-      const finalLines: QuoteLineInput[] =
+      const finalLines: DocumentLineInput[] =
         lines ??
         before.lines.map((l) => ({
           catalogItemId: l.catalogItemId,

@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type {
   CreateQuoteInput,
   Quote,
+  DocumentLineInput,
   QuoteLineInput,
   QuoteListQuery,
   QuoteSummary,
@@ -18,6 +19,7 @@ import {
   OPEN_QUOTE_STATUSES,
   type DocumentTotals,
   type RequestStatus,
+  type TotalsLine,
   type TotalsProblem,
 } from '@fsm/domain';
 import {
@@ -73,11 +75,18 @@ const problemMessages = (noun: string): Record<TotalsProblem['code'], string> =>
   invalid_tax_rate: 'Enter a percentage between 0 and 100',
   discount_exceeds_subtotal: `Discounts cannot be larger than the rest of the ${noun}`,
   total_too_large: `The ${noun} total is too large`,
+  optional_discount: 'A discount cannot be optional',
 });
+
+const LINE_FIELD = {
+  invalid_quantity: 'quantity',
+  invalid_unit_price: 'unitPrice',
+  optional_discount: 'optional',
+} as const;
 
 /** Server-side totals of priced lines (C-11), with problems mapped to 422 field paths. */
 export function totalsOrThrow(
-  lines: readonly QuoteLineInput[],
+  lines: readonly TotalsLine[],
   taxRate: string,
   digits: number,
   noun = 'quote',
@@ -89,7 +98,7 @@ export function totalsOrThrow(
     result.problems.map((p) => ({
       path:
         p.index !== null
-          ? `body.lines.${p.index}.${p.code === 'invalid_quantity' ? 'quantity' : 'unitPrice'}`
+          ? `body.lines.${p.index}.${LINE_FIELD[p.code]}`
           : p.code === 'invalid_tax_rate'
             ? 'body.taxRate'
             : 'body.lines',
@@ -128,7 +137,7 @@ export async function validateServiceLocation(
 export async function catalogCosts(
   tx: Transaction,
   tenant: TenantContext,
-  lines: readonly QuoteLineInput[],
+  lines: readonly DocumentLineInput[],
 ): Promise<Map<string, string | null>> {
   const ids = [...new Set(lines.map((l) => l.catalogItemId).filter((v) => v !== null))];
   if (ids.length === 0) return new Map();
@@ -280,7 +289,7 @@ export class QuotesService {
             lastUsedAt: link.lastUsedAt?.toISOString() ?? null,
           }
         : null,
-      responses: responses.map(presentResponse),
+      responses: responses.map((r) => presentResponse(r, row.quote.currency)),
     };
   }
 
@@ -488,6 +497,7 @@ export class QuotesService {
           quantity: l.quantity,
           unitPrice: l.unitPrice,
           taxTreatment: l.taxTreatment,
+          optional: l.optional,
         }));
       const totals = totalsOrThrow(
         finalLines,
@@ -598,13 +608,18 @@ export function revokeQuoteLinks(tx: Transaction, organizationId: string, quoteI
     .returning({ id: quoteLinks.id });
 }
 
-export function presentResponse(r: typeof quoteResponses.$inferSelect) {
+export function presentResponse(r: typeof quoteResponses.$inferSelect, currency: string) {
   return {
     revision: r.revision,
     action: r.action,
     signerName: r.signerName,
     comment: r.comment,
     at: r.createdAt.toISOString(),
+    selectedOptions: r.selectedOptions,
+    acceptedTotal:
+      r.acceptedTotalMinor === null
+        ? null
+        : fromMinor(r.acceptedTotalMinor, currencyMinorDigits(currency)),
   };
 }
 
@@ -649,6 +664,7 @@ function detail(
       // CAT-003: cost is visible only to people who manage pricing.
       ...(showCost ? { unitCost: l.unitCost === null ? null : normalizeDecimal(l.unitCost) } : {}),
       taxTreatment: l.taxTreatment,
+      optional: l.optional,
       lineTotal: fromMinor(l.lineTotalMinor, digits),
     })),
     issuedRevision: q.issuedRevision,

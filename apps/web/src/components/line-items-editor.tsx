@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import type { CatalogItem, QuoteLine, QuoteLineInput } from '@fsm/contracts';
+import type { CatalogItem, DocumentLine, QuoteLineInput } from '@fsm/contracts';
 import { computeTotals, currencyMinorDigits, formatTotals, fromMinor } from '@fsm/domain';
 import { ITEM_TYPE_LABELS } from '@/app/app/services/labels';
 import { formatMoney, secondaryButton } from '@/components/ui';
@@ -19,6 +19,8 @@ export interface DraftLine {
   quantity: string;
   unitPrice: string;
   taxable: boolean;
+  /** Quotes only (QUO-006): an add-on the customer may choose. */
+  optional: boolean;
 }
 
 let counter = 0;
@@ -27,7 +29,9 @@ const nextKey = () => `line-${++counter}`;
 const inputClass =
   'h-9 w-full rounded-md border border-border-strong bg-surface px-2 text-body aria-[invalid=true]:border-danger';
 
-export function toDraftLines(lines: readonly QuoteLine[] = []): DraftLine[] {
+export function toDraftLines(
+  lines: readonly (DocumentLine & { optional?: boolean })[] = [],
+): DraftLine[] {
   return lines.map((l) => ({
     key: nextKey(),
     catalogItemId: l.catalogItemId,
@@ -38,11 +42,14 @@ export function toDraftLines(lines: readonly QuoteLine[] = []): DraftLine[] {
     quantity: l.quantity,
     unitPrice: l.unitPrice,
     taxable: l.taxTreatment === 'taxable',
+    optional: l.optional ?? false,
   }));
 }
 
-export function toLineInputs(lines: readonly DraftLine[]): QuoteLineInput[] {
+/** Job and invoice lines are never optional; quotes pass `withOptional`. */
+export function toLineInputs(lines: readonly DraftLine[], withOptional = false): QuoteLineInput[] {
   return lines.map((l) => ({
+    ...(withOptional ? { optional: l.optional } : {}),
     catalogItemId: l.catalogItemId,
     itemType: l.itemType,
     name: l.name.trim(),
@@ -51,7 +58,7 @@ export function toLineInputs(lines: readonly DraftLine[]): QuoteLineInput[] {
     quantity: l.quantity.trim(),
     unitPrice: l.unitPrice.trim(),
     taxTreatment: l.taxable ? 'taxable' : 'exempt',
-  }));
+  })) as QuoteLineInput[];
 }
 
 /**
@@ -68,6 +75,7 @@ export function LineItemsEditor({
   errors,
   noun,
   testId,
+  allowOptional = false,
 }: {
   lines: DraftLine[];
   setLines: Dispatch<SetStateAction<DraftLine[]>>;
@@ -80,6 +88,8 @@ export function LineItemsEditor({
   noun: string;
   /** Prefix of test ids: `${testId}-line`, `${testId}-totals`, `${testId}-total`. */
   testId: string;
+  /** Quotes: lines can be marked optional, left out of the totals (QUO-006). */
+  allowOptional?: boolean;
 }) {
   const [pick, setPick] = useState('');
   const e = (k: string) => errors[k];
@@ -92,6 +102,7 @@ export function LineItemsEditor({
           quantity: l.quantity.trim(),
           unitPrice: l.unitPrice.trim(),
           taxTreatment: l.taxable ? 'taxable' : 'exempt',
+          optional: allowOptional && l.optional,
         })),
         taxRate.trim(),
         digits,
@@ -126,6 +137,7 @@ export function LineItemsEditor({
         quantity: '1',
         unitPrice: item.unitPrice,
         taxable: item.taxTreatment === 'taxable',
+        optional: false,
       },
     ]);
     setPick('');
@@ -143,6 +155,7 @@ export function LineItemsEditor({
         quantity: '1',
         unitPrice: '0',
         taxable: true,
+        optional: false,
       },
     ]);
   }
@@ -174,6 +187,11 @@ export function LineItemsEditor({
                 <th scope="col" className="w-20 px-3 py-2 font-medium">
                   Taxable
                 </th>
+                {allowOptional ? (
+                  <th scope="col" className="w-20 px-3 py-2 font-medium">
+                    Optional
+                  </th>
+                ) : null}
                 <th scope="col" className="w-28 px-3 py-2 text-right font-medium">
                   Amount
                 </th>
@@ -220,7 +238,14 @@ export function LineItemsEditor({
                       <select
                         aria-label={`Line ${n} type`}
                         value={l.itemType}
-                        onChange={(ev) => update(l.key, { itemType: ev.target.value as ItemType })}
+                        onChange={(ev) => {
+                          const itemType = ev.target.value as ItemType;
+                          // A discount cannot be optional (QUO-006).
+                          update(l.key, {
+                            itemType,
+                            ...(itemType === 'discount' ? { optional: false } : {}),
+                          });
+                        }}
                         className={inputClass}
                       >
                         {Object.entries(ITEM_TYPE_LABELS).map(([value, label]) => (
@@ -265,11 +290,31 @@ export function LineItemsEditor({
                         className="mt-2 size-4"
                       />
                     </td>
+                    {allowOptional ? (
+                      <td className="px-3 py-2 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Line ${n} optional`}
+                          checked={l.optional}
+                          disabled={l.itemType === 'discount'}
+                          onChange={(ev) => update(l.key, { optional: ev.target.checked })}
+                          className="mt-2 size-4"
+                        />
+                        {err('optional') ? (
+                          <p className="text-caption font-medium text-danger">{err('optional')}</p>
+                        ) : null}
+                      </td>
+                    ) : null}
                     <td
                       className="px-3 py-2 pt-4 text-right tabular-nums"
                       data-testid="line-amount"
                     >
-                      {amount === undefined ? '—' : money(fromMinor(amount, digits))}
+                      {amount === undefined
+                        ? '—'
+                        : `${allowOptional && l.optional ? '+' : ''}${money(fromMinor(amount, digits))}`}
+                      {allowOptional && l.optional ? (
+                        <span className="block text-caption text-secondary">Not in total</span>
+                      ) : null}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex justify-end gap-1">
@@ -337,6 +382,7 @@ export function LineItemsEditor({
         </button>
       </div>
       <Totals
+        hasOptions={allowOptional && lines.some((l) => l.optional)}
         preview={preview}
         digits={digits}
         money={money}
@@ -349,6 +395,7 @@ export function LineItemsEditor({
 }
 
 function Totals({
+  hasOptions,
   preview,
   digits,
   money,
@@ -356,6 +403,7 @@ function Totals({
   noun,
   testId,
 }: {
+  hasOptions: boolean;
   preview: ReturnType<typeof computeTotals>;
   digits: number;
   money: (amount: string) => string;
@@ -390,7 +438,9 @@ function Totals({
       ) : null}
       <dt className="text-secondary">Tax ({taxRate || 0}%)</dt>
       <dd className="text-right">{money(t.tax)}</dd>
-      <dt className="border-t border-border pt-1 font-semibold">Total</dt>
+      <dt className="border-t border-border pt-1 font-semibold">
+        {hasOptions ? 'Total without options' : 'Total'}
+      </dt>
       <dd
         className="border-t border-border pt-1 text-right font-semibold"
         data-testid={`${testId}-total`}

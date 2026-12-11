@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   bigint,
   check,
   date,
@@ -148,6 +149,8 @@ export const quoteLineItems = pgTable(
     /** Internal only (CAT-003). */
     unitCost: numeric({ precision: 18, scale: 6 }),
     taxTreatment: text({ enum: TAX_TREATMENTS }).notNull(),
+    /** An add-on the customer may choose at approval; left out of the totals (QUO-006). */
+    optional: boolean().notNull().default(false),
     /** Signed: discounts are negative. */
     lineTotalMinor: bigint({ mode: 'bigint' }).notNull(),
     ...timestamps(),
@@ -173,6 +176,10 @@ export const quoteLineItems = pgTable(
     check('quote_line_items_quantity_check', sql`${t.quantity} > 0`),
     check('quote_line_items_price_check', sql`${t.unitPrice} >= 0`),
     check('quote_line_items_position_check', sql`${t.position} >= 0`),
+    check(
+      'quote_line_items_optional_check',
+      sql`not (${t.optional} and ${t.itemType} = 'discount')`,
+    ),
   ],
 );
 
@@ -250,6 +257,13 @@ export const quoteResponses = pgTable(
     action: text({ enum: QUOTE_RESPONSE_ACTIONS }).notNull(),
     signerName: text().notNull(),
     comment: text().notNull().default(''),
+    /** Approvals: indexes of the revision's optional lines the customer chose (QUO-006). */
+    selectedOptions: integer()
+      .array()
+      .notNull()
+      .default(sql`'{}'::integer[]`),
+    /** Approvals: the revision total with the chosen options, in minor units. */
+    acceptedTotalMinor: bigint({ mode: 'bigint' }),
     ipAddress: text(),
     userAgent: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

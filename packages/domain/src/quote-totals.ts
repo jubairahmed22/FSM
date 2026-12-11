@@ -8,12 +8,17 @@ import { fromMinor, isDecimal, lineTotalMinor, percentOfMinor } from './money.js
  * - Discount lines subtract. Tax is calculated, never a line (C-6): the document tax rate is
  *   applied once to the sum of taxable lines, discounts included, rounded half-even.
  *   [ASSUMPTION] Per-document tax rounding until the launch jurisdiction is decided (D-1).
+ * - Optional (add-on) lines (QUO-006) count only when `included`. Their line total is still
+ *   computed so the customer sees what each option adds. Discounts cannot be optional.
  */
 export interface TotalsLine {
   itemType: 'service' | 'material' | 'fee' | 'discount';
   quantity: string;
   unitPrice: string;
   taxTreatment: 'taxable' | 'exempt';
+  optional?: boolean;
+  /** For an optional line: the customer chose it. Ignored for other lines. */
+  included?: boolean;
 }
 
 export interface DocumentTotals {
@@ -29,7 +34,7 @@ export interface DocumentTotals {
 }
 
 export type TotalsProblem =
-  | { index: number; code: 'invalid_quantity' | 'invalid_unit_price' }
+  | { index: number; code: 'invalid_quantity' | 'invalid_unit_price' | 'optional_discount' }
   | { index: null; code: 'invalid_tax_rate' | 'discount_exceeds_subtotal' | 'total_too_large' };
 
 /** 10^12 major units: comfortably inside bigint and JavaScript's safe range for display. */
@@ -49,6 +54,8 @@ export function computeTotals(
       problems.push({ index, code: 'invalid_quantity' });
     if (!isDecimal(line.unitPrice) || line.unitPrice.startsWith('-'))
       problems.push({ index, code: 'invalid_unit_price' });
+    if (line.optional && line.itemType === 'discount')
+      problems.push({ index, code: 'optional_discount' });
   });
   if (problems.length) return { ok: false, problems };
 
@@ -58,6 +65,7 @@ export function computeTotals(
   const totals = lines.map((line) => {
     const amount = lineTotalMinor(line.quantity, line.unitPrice, minorDigits);
     const signed = line.itemType === 'discount' ? -amount : amount;
+    if (line.optional && !line.included) return signed;
     if (line.itemType === 'discount') discountMinor += amount;
     else subtotalMinor += amount;
     if (line.taxTreatment === 'taxable') taxableMinor += signed;

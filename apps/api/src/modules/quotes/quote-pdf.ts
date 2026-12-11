@@ -21,7 +21,8 @@ export type PrintableDocument = Pick<
   dateFormat?: QuoteDocument['dateFormat'];
   business: Omit<QuoteDocument['business'], 'logoUrl'>;
   customer: { name: string; location: string };
-  lines: QuoteDocument['lines'];
+  /** Quote lines may be optional add-ons (QUO-006); job and invoice lines never are. */
+  lines: (Omit<QuoteDocument['lines'][number], 'optional'> & { optional?: boolean })[];
   totals: QuoteDocument['totals'];
 };
 
@@ -157,14 +158,15 @@ export function renderDocumentPdf(
       .font('bold')
       .fontSize(10)
       .fillColor('black')
-      .text(l.name, cols.name, y, { width: nameWidth });
+      .text(l.optional ? `${l.name} (optional)` : l.name, cols.name, y, { width: nameWidth });
     if (l.description) {
       doc.font('body').fontSize(8.5).fillColor(MUTED).text(l.description, { width: nameWidth });
     }
     doc.font('body').fontSize(10).fillColor('black');
     right(`${l.quantity}${l.unit !== 'each' ? ` ${l.unit}` : ''}`, cols.qty, width * 0.12, y);
     right(money(l.unitPrice, true), cols.price, width * 0.16, y);
-    right(money(l.lineTotal), MARGIN, width, y);
+    // QUO-006: an optional line shows what it would add; it is not in the totals below.
+    right(l.optional ? `+${money(l.lineTotal)}` : money(l.lineTotal), MARGIN, width, y);
     y += rowHeight;
     doc
       .moveTo(MARGIN, y - 4)
@@ -188,7 +190,11 @@ export function renderDocumentPdf(
   totalRow('Subtotal', money(d.totals.subtotal));
   if (!/^0(\.0+)?$/.test(d.totals.discount)) totalRow('Discounts', `−${money(d.totals.discount)}`);
   totalRow(`Tax (${d.taxRate}%)`, money(d.totals.tax));
-  totalRow('Total', money(d.totals.total), true);
+  totalRow(
+    d.lines.some((l) => l.optional) ? 'Total without options' : 'Total',
+    money(d.totals.total),
+    true,
+  );
   for (const row of layout.extraTotals ?? []) totalRow(row.label, money(row.amount), row.bold);
 
   if (d.terms) {

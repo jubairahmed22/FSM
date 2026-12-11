@@ -11,7 +11,7 @@ import {
   TAX_TREATMENTS,
   TaxRateSchema,
 } from './catalog.js';
-import { QuoteLineInputSchema, QuoteLineSchema, QuoteTotalsSchema } from './quotes.js';
+import { DocumentLineInputSchema, DocumentLineSchema, QuoteTotalsSchema } from './quotes.js';
 import { defineRoute } from './route.js';
 import { PostalAddressSchema } from './settings.js';
 
@@ -20,7 +20,7 @@ const Instant = z.iso.datetime({ offset: true });
 const Ref = z.object({ id: z.uuid(), name: z.string() });
 const Version = z.int().min(1);
 
-const Lines = z.array(QuoteLineInputSchema).max(100, 'An invoice can have up to 100 lines');
+const Lines = z.array(DocumentLineInputSchema).max(100, 'An invoice can have up to 100 lines');
 
 const EditableFields = {
   serviceLocationId: z.uuid(),
@@ -139,7 +139,7 @@ export const InvoiceSchema = InvoiceSummarySchema.extend({
   terms: z.string(),
   internalNotes: z.string(),
   totals: QuoteTotalsSchema,
-  lines: z.array(QuoteLineSchema),
+  lines: z.array(DocumentLineSchema),
   /** Present for members with `payment.read`; otherwise empty. */
   payments: z.array(PaymentSchema),
   allowedActions: z.array(z.enum(['edit', 'issue', 'void', 'record_payment'])),

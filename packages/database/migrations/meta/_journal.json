@@ -197,6 +197,13 @@
       "when": 1796986709140,
       "tag": "0027_request_follow_up",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796987502684,
+      "tag": "0028_quote_optional_items",
+      "breakpoints": true
     }
   ]
 }

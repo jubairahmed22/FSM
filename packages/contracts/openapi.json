@@ -35598,7 +35598,7 @@
                 "maxItems": 100,
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/QuoteLineInput"
+                  "$ref": "#/$defs/DocumentLineInput"
                 }
               }
             },
@@ -35611,7 +35611,7 @@
           "TaxRate": {
             "type": "string"
           },
-          "QuoteLineInput": {
+          "DocumentLineInput": {
             "type": "object",
             "properties": {
               "catalogItemId": {
@@ -35770,7 +35770,7 @@
                 "maxItems": 200,
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/QuoteLineInput"
+                  "$ref": "#/$defs/DocumentLineInput"
                 }
               }
             },
@@ -35783,7 +35783,7 @@
           "TaxRate": {
             "type": "string"
           },
-          "QuoteLineInput": {
+          "DocumentLineInput": {
             "type": "object",
             "properties": {
               "catalogItemId": {
@@ -36100,6 +36100,10 @@
                   "taxable",
                   "exempt"
                 ]
+              },
+              "optional": {
+                "default": false,
+                "type": "boolean"
               }
             },
             "required": [
@@ -41340,7 +41344,7 @@
               "lines": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/QuoteLine"
+                  "$ref": "#/$defs/DocumentLine"
                 }
               },
               "payments": {
@@ -41573,7 +41577,7 @@
             ],
             "additionalProperties": false
           },
-          "QuoteLine": {
+          "DocumentLine": {
             "type": "object",
             "properties": {
               "id": {
@@ -42356,7 +42360,7 @@
               "lines": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/QuoteLine"
+                  "$ref": "#/$defs/DocumentLine"
                 }
               },
               "payments": {
@@ -42589,7 +42593,7 @@
             ],
             "additionalProperties": false
           },
-          "QuoteLine": {
+          "DocumentLine": {
             "type": "object",
             "properties": {
               "id": {
@@ -43007,7 +43011,7 @@
               "lines": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/QuoteLine"
+                  "$ref": "#/$defs/DocumentLine"
                 }
               },
               "visits": {
@@ -43136,7 +43140,7 @@
             ],
             "additionalProperties": false
           },
-          "QuoteLine": {
+          "DocumentLine": {
             "type": "object",
             "properties": {
               "id": {
@@ -45516,6 +45520,10 @@
                         "exempt"
                       ]
                     },
+                    "optional": {
+                      "default": false,
+                      "type": "boolean"
+                    },
                     "lineTotal": {
                       "type": "string"
                     }
@@ -45528,6 +45536,7 @@
                     "quantity",
                     "unitPrice",
                     "taxTreatment",
+                    "optional",
                     "lineTotal"
                   ],
                   "additionalProperties": false
@@ -45643,6 +45652,20 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "selectedOptions": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "acceptedTotal": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -45650,7 +45673,9 @@
               "action",
               "signerName",
               "comment",
-              "at"
+              "at",
+              "selectedOptions",
+              "acceptedTotal"
             ],
             "additionalProperties": false
           }
@@ -45707,6 +45732,16 @@
                 "default": "",
                 "type": "string",
                 "maxLength": 5000
+              },
+              "selectedOptions": {
+                "default": [],
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
               }
             },
             "required": [
@@ -47219,6 +47254,9 @@
               },
               "lineTotal": {
                 "type": "string"
+              },
+              "optional": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -47232,7 +47270,8 @@
               "quantity",
               "unitPrice",
               "taxTreatment",
-              "lineTotal"
+              "lineTotal",
+              "optional"
             ],
             "additionalProperties": false
           },
@@ -47262,6 +47301,20 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "selectedOptions": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "acceptedTotal": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -47269,7 +47322,9 @@
               "action",
               "signerName",
               "comment",
-              "at"
+              "at",
+              "selectedOptions",
+              "acceptedTotal"
             ],
             "additionalProperties": false
           }
@@ -47443,6 +47498,10 @@
                         "exempt"
                       ]
                     },
+                    "optional": {
+                      "default": false,
+                      "type": "boolean"
+                    },
                     "lineTotal": {
                       "type": "string"
                     }
@@ -47455,6 +47514,7 @@
                     "quantity",
                     "unitPrice",
                     "taxTreatment",
+                    "optional",
                     "lineTotal"
                   ],
                   "additionalProperties": false
@@ -48095,6 +48155,9 @@
               },
               "lineTotal": {
                 "type": "string"
+              },
+              "optional": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -48108,7 +48171,8 @@
               "quantity",
               "unitPrice",
               "taxTreatment",
-              "lineTotal"
+              "lineTotal",
+              "optional"
             ],
             "additionalProperties": false
           },
@@ -48138,6 +48202,20 @@
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "selectedOptions": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "acceptedTotal": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -48145,7 +48223,9 @@
               "action",
               "signerName",
               "comment",
-              "at"
+              "at",
+              "selectedOptions",
+              "acceptedTotal"
             ],
             "additionalProperties": false
           }
@@ -52869,7 +52949,7 @@
                 "maxItems": 100,
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/QuoteLineInput"
+                  "$ref": "#/$defs/DocumentLineInput"
                 }
               },
               "version": {
@@ -52885,7 +52965,7 @@
           "TaxRate": {
             "type": "string"
           },
-          "QuoteLineInput": {
+          "DocumentLineInput": {
             "type": "object",
             "properties": {
               "catalogItemId": {
@@ -53015,7 +53095,7 @@
                 "maxItems": 200,
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/QuoteLineInput"
+                  "$ref": "#/$defs/DocumentLineInput"
                 }
               },
               "version": {
@@ -53031,7 +53111,7 @@
           "TaxRate": {
             "type": "string"
           },
-          "QuoteLineInput": {
+          "DocumentLineInput": {
             "type": "object",
             "properties": {
               "catalogItemId": {
@@ -53445,6 +53525,10 @@
                   "taxable",
                   "exempt"
                 ]
+              },
+              "optional": {
+                "default": false,
+                "type": "boolean"
               }
             },
             "required": [

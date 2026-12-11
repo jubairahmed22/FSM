@@ -63,19 +63,57 @@ export function PublicQuoteView() {
       </Notice>
     );
   }
-  const quote = state.quote;
+  return (
+    <ReadyQuote
+      token={token}
+      quote={state.quote}
+      onChange={(quote) => setState({ kind: 'ready', quote })}
+    />
+  );
+}
+
+function ReadyQuote({
+  token,
+  quote,
+  onChange,
+}: {
+  token: string;
+  quote: PublicQuote;
+  onChange: (quote: PublicQuote) => void;
+}) {
+  // QUO-006: options are chosen while the quote can be approved; afterwards the approval's
+  // choices are shown.
+  const [chosen, setChosen] = useState<Set<number>>(new Set());
+  const canChoose = quote.allowedResponses.includes('approve');
+  const approval = quote.response?.action === 'approved' ? quote.response : null;
+  const shown = canChoose ? chosen : approval ? new Set(approval.selectedOptions) : undefined;
   return (
     <div className="grid gap-6">
       <StatusBanner quote={quote} />
       <div className="flex justify-end">
         <PdfDownload path="/api/v1/public/quotes/pdf" token={token} />
       </div>
-      <QuoteDocumentView document={quote.document} />
+      <QuoteDocumentView
+        document={quote.document}
+        chosen={shown}
+        onToggle={
+          canChoose
+            ? (i) =>
+                setChosen((s) => {
+                  const next = new Set(s);
+                  if (next.has(i)) next.delete(i);
+                  else next.add(i);
+                  return next;
+                })
+            : undefined
+        }
+      />
       {quote.allowedResponses.length > 0 ? (
         <ResponseForm
           token={token}
           quote={quote}
-          onAnswered={(next) => setState({ kind: 'ready', quote: next })}
+          selectedOptions={[...chosen].sort((a, b) => a - b)}
+          onAnswered={onChange}
         />
       ) : null}
     </div>
@@ -159,10 +197,12 @@ const ACTION_LABELS: Record<Action, string> = {
 function ResponseForm({
   token,
   quote,
+  selectedOptions,
   onAnswered,
 }: {
   token: string;
   quote: PublicQuote;
+  selectedOptions: number[];
   onAnswered: (quote: PublicQuote) => void;
 }) {
   const [action, setAction] = useState<Action>(quote.allowedResponses[0]!);
@@ -182,6 +222,7 @@ function ResponseForm({
       action,
       name: String(data.get('name') ?? '').trim(),
       comment: String(data.get('comment') ?? '').trim(),
+      ...(action === 'approve' ? { selectedOptions } : {}),
     });
     setPending(false);
     if (result.ok) {
@@ -245,7 +286,11 @@ function ResponseForm({
       {action === 'approve' ? (
         <p className="text-caption text-secondary">
           By approving you accept revision {quote.document.revision} of this quote, including its
-          terms. Your name, the time and this device are recorded.
+          terms
+          {quote.document.lines.some((l) => l.optional)
+            ? ` and the ${selectedOptions.length} optional ${selectedOptions.length === 1 ? 'item' : 'items'} you ticked`
+            : ''}
+          . Your name, the time and this device are recorded.
         </p>
       ) : null}
       <div>

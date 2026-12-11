@@ -13,10 +13,11 @@ const IsoDate = z.iso.date();
 const Ref = z.object({ id: z.uuid(), name: z.string() });
 
 /**
- * One line of a draft quote (QUO-002). When `catalogItemId` is set the server copies the item's
- * internal cost; the name, price and tax treatment sent here are what the customer sees.
+ * One line of a draft quote, job or invoice (QUO-002). When `catalogItemId` is set the server
+ * copies the item's internal cost; the name, price and tax treatment sent here are what the
+ * customer sees.
  */
-export const QuoteLineInputSchema = z
+export const DocumentLineInputSchema = z
   .object({
     catalogItemId: z.uuid().nullable().default(null),
     itemType: z.enum(CATALOG_ITEM_TYPES),
@@ -26,6 +27,16 @@ export const QuoteLineInputSchema = z
     quantity: DecimalAmountSchema.refine((v) => Number(v) > 0, 'Quantity must be above zero'),
     unitPrice: DecimalAmountSchema,
     taxTreatment: z.enum(TAX_TREATMENTS),
+  })
+  .meta({ id: 'DocumentLineInput' });
+
+/** A quote line may also be an optional add-on the customer chooses when approving (QUO-006). */
+export const QuoteLineInputSchema = DocumentLineInputSchema.extend({
+  optional: z.boolean().default(false),
+})
+  .refine((l) => !(l.optional && l.itemType === 'discount'), {
+    message: 'A discount cannot be optional',
+    path: ['optional'],
   })
   .meta({ id: 'QuoteLineInput' });
 
@@ -78,7 +89,7 @@ export const QuoteTotalsSchema = z
   .object({ subtotal: z.string(), discount: z.string(), tax: z.string(), total: z.string() })
   .meta({ id: 'QuoteTotals' });
 
-export const QuoteLineSchema = z
+export const DocumentLineSchema = z
   .object({
     id: z.uuid(),
     position: z.int(),
@@ -95,7 +106,12 @@ export const QuoteLineSchema = z
     /** Signed; discounts are negative. */
     lineTotal: z.string(),
   })
-  .meta({ id: 'QuoteLine' });
+  .meta({ id: 'DocumentLine' });
+
+export const QuoteLineSchema = DocumentLineSchema.extend({
+  /** Left out of the totals unless the customer chooses it (QUO-006). */
+  optional: z.boolean(),
+}).meta({ id: 'QuoteLine' });
 
 export const QuoteSummarySchema = z
   .object({
@@ -121,6 +137,10 @@ export const QuoteResponseSchema = z
     signerName: z.string(),
     comment: z.string(),
     at: z.iso.datetime({ offset: true }),
+    /** Approvals: indexes into the revision's lines of the optional items chosen (QUO-006). */
+    selectedOptions: z.array(z.int()),
+    /** Approvals: the total with the chosen options; null for other answers. */
+    acceptedTotal: z.string().nullable(),
   })
   .meta({ id: 'QuoteResponse' });
 
@@ -203,9 +223,12 @@ export const QuoteDocumentSchema = z
         quantity: z.string(),
         unitPrice: z.string(),
         taxTreatment: z.enum(TAX_TREATMENTS),
+        /** Revisions issued before QUO-006 have no optional lines. */
+        optional: z.boolean().default(false),
         lineTotal: z.string(),
       }),
     ),
+    /** Without any optional lines. */
     totals: QuoteTotalsSchema,
   })
   .meta({ id: 'QuoteDocument' });
@@ -278,8 +301,17 @@ export const PublicQuoteResponseInputSchema = z
     action: z.enum(['approve', 'request_changes', 'decline']),
     name: z.string().trim().min(1, 'Enter your name').max(200),
     comment: z.string().trim().max(5000).default(''),
+    /** Approvals: indexes into the revision's lines of the optional items chosen (QUO-006). */
+    selectedOptions: z.array(z.int().min(0)).max(100).default([]),
   })
   .superRefine((v, ctx) => {
+    if (v.action !== 'approve' && v.selectedOptions.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['selectedOptions'],
+        message: 'Options are chosen only when approving',
+      });
+    }
     if (v.action === 'request_changes' && !v.comment) {
       ctx.addIssue({ code: 'custom', path: ['comment'], message: 'Tell us what to change' });
     }
@@ -298,6 +330,8 @@ export type PublicQuoteResponseInput = z.output<typeof PublicQuoteResponseInputS
 export type QuoteSummary = z.infer<typeof QuoteSummarySchema>;
 export type QuoteLine = z.infer<typeof QuoteLineSchema>;
 export type QuoteLineInput = z.output<typeof QuoteLineInputSchema>;
+export type DocumentLine = z.infer<typeof DocumentLineSchema>;
+export type DocumentLineInput = z.output<typeof DocumentLineInputSchema>;
 export type CreateQuoteInput = z.output<typeof CreateQuoteSchema>;
 export type UpdateQuoteInput = z.output<typeof UpdateQuoteSchema>;
 export type VoidQuoteInput = z.output<typeof VoidQuoteSchema>;

@@ -611,6 +611,10 @@ Automated tests after GA preparation part 2: 920 unit/integration (domain 103, A
 
 Automated tests after REQ-005: 928 unit/integration (domain 103, contracts 9, database 38, worker 25, API 753) and 54 Playwright E2E.
 
+**QUO-006 optional items (migration 0028).** Revisions were already in P0. A quote line can now be marked optional (never a discount). Optional lines show with an "Optional" tag and a "+" amount, and stay out of the quote's subtotal, tax and total, which the office and the PDF label "Total without options". On the customer page each optional line has an "Add …" checkbox and the total updates live. Approving records the chosen lines on the response as indexes into the issued revision's snapshot, with the accepted total worked out on the server from that snapshot; a choice that is not an optional line of that revision is rejected (422). The quote's own totals stay the base totals, so revisions and reports are unchanged. Converting the quote to a job copies the required lines plus the chosen options only. Choices can only be sent with an approval.
+
+Automated tests after QUO-006: 934 unit/integration (domain 106, contracts 9, database 38, worker 25, API 756) and 55 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |
