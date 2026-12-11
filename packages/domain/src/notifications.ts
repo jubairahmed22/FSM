@@ -10,6 +10,7 @@ export const NOTIFICATION_TEMPLATES = [
   'visit_staff',
   'visit_customer',
   'quote_response',
+  'request_acknowledgement',
   'test',
 ] as const;
 export type NotificationTemplate = (typeof NOTIFICATION_TEMPLATES)[number];
@@ -22,6 +23,7 @@ export const NOTIFICATION_TEMPLATE_LABELS: Record<NotificationTemplate, string> 
   visit_staff: 'Visit change for a technician',
   visit_customer: 'Visit confirmation for a customer',
   quote_response: 'Customer responded to a quote',
+  request_acknowledgement: 'Web request received, to the customer',
   test: 'Test email',
 };
 

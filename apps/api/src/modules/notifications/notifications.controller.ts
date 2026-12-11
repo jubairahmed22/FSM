@@ -2,7 +2,7 @@ import { Controller, Inject } from '@nestjs/common';
 import {
   notificationRoutes,
   type NotificationListQuery,
-  type NotificationSettings,
+  type UpdateNotificationSettingsInput,
 } from '@fsm/contracts';
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
@@ -32,7 +32,7 @@ export class NotificationsController {
   }
 
   @Contract(notificationRoutes.updateSettings)
-  updateSettings(@Tenant() t: TenantContext, @Input('body') body: NotificationSettings) {
+  updateSettings(@Tenant() t: TenantContext, @Input('body') body: UpdateNotificationSettingsInput) {
     return this.notifications.updateSettings(t, body);
   }
 

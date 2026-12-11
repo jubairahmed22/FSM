@@ -126,7 +126,7 @@ test.describe('[REQ-005] lead source and follow-up', () => {
   });
 });
 
-test.describe('[REQ-004] public request form', () => {
+test.describe('[REQ-004][REQ-006] public request form', () => {
   test('an owner publishes a form; an anonymous visitor submits; the request arrives', async ({
     page,
     browser,
@@ -161,6 +161,26 @@ test.describe('[REQ-004] public request form', () => {
     const row = page.getByTestId('request-row');
     await expect(row).toContainText('REQ-0001 · Blocked drain in the garden');
     await expect(row).toContainText('Vera Visitor');
+    // REQ-006: the worker emails the visitor a receipt, and the request shows it went.
+    await row.getByRole('link').first().click();
+    await page.waitForURL(/\/app\/requests\/[\w-]{36}$/);
+    await expect(async () => {
+      await page.reload();
+      await expect(page.getByTestId('request-acknowledgement')).toContainText('Sent', {
+        timeout: 1_000,
+      });
+    }).toPass({ timeout: 20_000 });
+
+    await page.goto('/app/settings/notifications');
+    const receipts = page.getByRole('checkbox', { name: /Send a receipt for web requests/ });
+    await expect(receipts).toBeChecked();
+    await receipts.uncheck();
+    await expect(page.getByText('Customers will no longer get a receipt')).toBeVisible();
+    await page.reload();
+    await expect(receipts).not.toBeChecked();
+    await expect(
+      page.getByRole('checkbox', { name: /Email customers about their visits/ }),
+    ).not.toBeChecked();
 
     await page.goto('/app/settings/request-forms');
     await page.getByRole('button', { name: 'Turn off' }).click();

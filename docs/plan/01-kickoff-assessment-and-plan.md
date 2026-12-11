@@ -615,6 +615,10 @@ Automated tests after REQ-005: 928 unit/integration (domain 103, contracts 9, da
 
 Automated tests after QUO-006: 934 unit/integration (domain 106, contracts 9, database 38, worker 25, API 756) and 55 Playwright E2E.
 
+**REQ-006 request acknowledgement (migration 0029).** When someone sends the public request form, a receipt with the request number, the first line of what they asked for and any preferred time is queued to the address they typed, in the same transaction as the request. It is recorded in the delivery log against the request and sent by the worker after commit; the worker's per-event claim means a redelivered or retried event sends it once. A customer who turned service emails off (an existing customer matched by email or phone) gets a "Not sent: recipient turned these emails off" entry instead, and an organization can turn receipts off under Settings → Notifications ("Send a receipt for web requests", on by default; the settings update now takes only the switches it changes). The request page shows the receipt's delivery state. Requests the team types in get no receipt.
+
+Automated tests after REQ-006: 937 unit/integration (domain 106, contracts 9, database 38, worker 26, API 758) and 55 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

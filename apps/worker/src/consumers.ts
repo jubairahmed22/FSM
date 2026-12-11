@@ -8,6 +8,7 @@ import {
   invoiceEmail,
   quoteEmail,
   quoteResponseEmail,
+  requestAcknowledgementEmail,
   shareEmail,
   testEmail,
   visitCustomerEmail,
@@ -85,6 +86,16 @@ const TestEmailPayload = z.object({
   to: z.email(),
   organizationDisplayName: z.string(),
   recipientName: z.string(),
+});
+
+const RequestAcknowledgementPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  customerName: z.string(),
+  requestNumber: z.string(),
+  title: z.string(),
+  preferredDate: z.string().nullable(),
+  preferredWindow: z.string().nullable(),
 });
 
 const MessageRef = z.object({ messageId: z.uuid().optional() });
@@ -196,6 +207,13 @@ export function createHandlers({
         log,
         visitCustomerEmail(VisitEmailPayload.parse(event.payload)),
         'customer visit',
+      ),
+    'request.acknowledgement_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        requestAcknowledgementEmail(RequestAcknowledgementPayload.parse(event.payload)),
+        'request acknowledgement',
       ),
     'notification.test_requested': (event, log) =>
       sendOnce(event, log, testEmail(TestEmailPayload.parse(event.payload)), 'test'),

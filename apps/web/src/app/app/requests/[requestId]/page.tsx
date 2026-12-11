@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { Briefcase, FileText, Pencil } from 'lucide-react';
 import type { Request } from '@fsm/contracts';
 import { PageHeader } from '@fsm/design-system';
+import { DeliveryStatus } from '@/components/delivery-status';
 import { primaryButton, secondaryButton } from '@/components/ui';
 import { LinkedJobs } from '../../jobs/linked-jobs';
 import { LinkedQuotes } from '../../quotes/linked-quotes';
@@ -143,6 +144,22 @@ export default async function RequestPage({ params }: { params: Promise<{ reques
             {fmt(r.createdAt)}
             {r.createdBy ? ` by ${r.createdBy.name}` : ''}
           </dd>
+          {r.acknowledgement ? (
+            <>
+              <dt className="text-secondary">Receipt email</dt>
+              <dd data-testid="request-acknowledgement">
+                <DeliveryStatus
+                  status={r.acknowledgement.status}
+                  suppressReason={r.acknowledgement.suppressReason}
+                />
+                {r.acknowledgement.sentAt ? (
+                  <span className="block text-label text-secondary">
+                    {fmt(r.acknowledgement.sentAt)}
+                  </span>
+                ) : null}
+              </dd>
+            </>
+          ) : null}
         </dl>
       </div>
       {permissions.includes('quote.read') ? (

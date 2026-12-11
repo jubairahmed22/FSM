@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { REQUEST_STATUSES } from '@fsm/domain';
+import {
+  NOTIFICATION_STATUSES,
+  NOTIFICATION_SUPPRESS_REASONS,
+  REQUEST_STATUSES,
+} from '@fsm/domain';
 import { defineRoute } from './route.js';
 
 export const REQUEST_SOURCES = [
@@ -88,6 +92,15 @@ export const RequestSchema = RequestSummarySchema.extend({
     .object({ id: z.uuid(), label: z.string(), accessInstructions: z.string() })
     .nullable(),
   createdBy: Ref.nullable(),
+  /** REQ-006: the receipt emailed after a web request form, newest attempt; null for others. */
+  acknowledgement: z
+    .object({
+      status: z.enum(NOTIFICATION_STATUSES),
+      suppressReason: z.enum(NOTIFICATION_SUPPRESS_REASONS).nullable(),
+      sentAt: z.iso.datetime({ offset: true }).nullable(),
+      queuedAt: z.iso.datetime({ offset: true }),
+    })
+    .nullable(),
   version: z.int(),
   updatedAt: z.iso.datetime({ offset: true }),
 }).meta({ id: 'Request' });

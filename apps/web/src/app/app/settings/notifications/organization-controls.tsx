@@ -7,7 +7,7 @@ import { useFeedback } from '@/components/feedback';
 import { secondaryButton } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
 
-/** NOT-002: organization switch for customer visit emails, and a delivery check. */
+/** NOT-002 / REQ-006: organization switches for customer emails, and a delivery check. */
 export function OrganizationControls({
   organizationId,
   initial,
@@ -20,26 +20,35 @@ export function OrganizationControls({
   const [settings, setSettings] = useState(initial);
   const [busy, setBusy] = useState(false);
 
-  async function save(customerVisitEmails: boolean) {
+  type Switch = keyof NotificationSettings;
+  const MESSAGES: Record<Switch, [on: string, off: string]> = {
+    customerVisitEmails: [
+      'Customers will be emailed about their visits.',
+      'Customers will no longer be emailed about their visits.',
+    ],
+    customerRequestEmails: [
+      'Customers will get a receipt for web requests.',
+      'Customers will no longer get a receipt for web requests.',
+    ],
+  };
+
+  async function save(key: Switch, value: boolean) {
     // Show the choice at once; put it back if the save fails.
-    setSettings({ customerVisitEmails });
+    const before = settings;
+    setSettings({ ...settings, [key]: value });
     setBusy(true);
     const result = await sendJson<NotificationSettings>(
       '/api/v1/settings/notifications',
-      { customerVisitEmails },
+      { [key]: value },
       { method: 'PUT', organizationId },
     );
     setBusy(false);
     if (!result.ok) {
-      setSettings({ customerVisitEmails: !customerVisitEmails });
+      setSettings(before);
       return toast(result.problem.detail ?? 'Not saved. Try again.', 'error');
     }
     setSettings(result.data);
-    toast(
-      result.data.customerVisitEmails
-        ? 'Customers will be emailed about their visits.'
-        : 'Customers will no longer be emailed about their visits.',
-    );
+    toast(MESSAGES[key][result.data[key] ? 0 : 1]);
   }
 
   async function sendTest() {
@@ -55,22 +64,20 @@ export function OrganizationControls({
 
   return (
     <div className="grid gap-4">
-      <label className="flex items-start gap-3 rounded-md border border-border bg-surface p-4">
-        <input
-          type="checkbox"
-          className="mt-1 size-4"
-          checked={settings.customerVisitEmails}
-          disabled={busy}
-          onChange={(e) => void save(e.currentTarget.checked)}
-        />
-        <span className="grid gap-0.5">
-          <span className="text-body font-medium">Email customers about their visits</span>
-          <span className="text-label text-secondary">
-            When a visit is booked, moved or cancelled. Customers who asked not to get service
-            emails are skipped. Quotes and invoices you send are not affected.
-          </span>
-        </span>
-      </label>
+      <Toggle
+        checked={settings.customerVisitEmails}
+        disabled={busy}
+        onChange={(v) => void save('customerVisitEmails', v)}
+        title="Email customers about their visits"
+        hint="When a visit is booked, moved or cancelled. Customers who asked not to get service emails are skipped. Quotes and invoices you send are not affected."
+      />
+      <Toggle
+        checked={settings.customerRequestEmails}
+        disabled={busy}
+        onChange={(v) => void save('customerRequestEmails', v)}
+        title="Send a receipt for web requests"
+        hint="Emails the request number to whoever sends your request form, once. Customers who asked not to get service emails are skipped."
+      />
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
@@ -85,5 +92,35 @@ export function OrganizationControls({
         </span>
       </div>
     </div>
+  );
+}
+
+function Toggle({
+  checked,
+  disabled,
+  onChange,
+  title,
+  hint,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onChange: (value: boolean) => void;
+  title: string;
+  hint: string;
+}) {
+  return (
+    <label className="flex items-start gap-3 rounded-md border border-border bg-surface p-4">
+      <input
+        type="checkbox"
+        className="mt-1 size-4"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.currentTarget.checked)}
+      />
+      <span className="grid gap-0.5">
+        <span className="text-body font-medium">{title}</span>
+        <span className="text-label text-secondary">{hint}</span>
+      </span>
+    </label>
   );
 }

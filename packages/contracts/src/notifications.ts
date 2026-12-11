@@ -33,8 +33,17 @@ export const NotificationSettingsSchema = z
   .object({
     /** Email customers when a visit is scheduled, moved or cancelled (NOT-002). Off by default. */
     customerVisitEmails: z.boolean(),
+    /** Email customers a receipt after they send a web request form (REQ-006). On by default. */
+    customerRequestEmails: z.boolean(),
   })
   .meta({ id: 'NotificationSettings' });
+
+/** Change only the switches sent; at least one. */
+export const UpdateNotificationSettingsSchema = NotificationSettingsSchema.partial()
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: 'Send at least one setting',
+  })
+  .meta({ id: 'UpdateNotificationSettings' });
 
 export const NotificationMessageSchema = z
   .object({
@@ -68,6 +77,7 @@ export const NotificationListQuerySchema = z.object({
 export type NotificationPreference = z.infer<typeof NotificationPreferenceSchema>;
 export type NotificationMessage = z.infer<typeof NotificationMessageSchema>;
 export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>;
+export type UpdateNotificationSettingsInput = z.infer<typeof UpdateNotificationSettingsSchema>;
 export type NotificationListQuery = z.output<typeof NotificationListQuerySchema>;
 
 export const notificationRoutes = {
@@ -106,7 +116,7 @@ export const notificationRoutes = {
     summary: 'Change organization-wide notification switches',
     tags: ['Notifications'],
     access: { kind: 'organization', permission: 'organization.settings.manage' },
-    request: { body: NotificationSettingsSchema },
+    request: { body: UpdateNotificationSettingsSchema },
     responses: { 200: NotificationSettingsSchema },
   }),
   list: defineRoute({

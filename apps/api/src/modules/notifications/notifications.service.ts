@@ -4,6 +4,7 @@ import type {
   NotificationMessage,
   NotificationPreference,
   NotificationSettings,
+  UpdateNotificationSettingsInput,
 } from '@fsm/contracts';
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_LABELS } from '@fsm/domain';
 import {
@@ -104,15 +105,24 @@ export class NotificationsService {
 
   updateSettings(
     tenant: TenantContext,
-    input: NotificationSettings,
+    patch: UpdateNotificationSettingsInput,
   ): Promise<NotificationSettings> {
     return this.tx(tenant, async (tx) => {
       const before = await this.settings(tx, tenant);
-      if (before.customerVisitEmails === input.customerVisitEmails) return before;
+      const input: NotificationSettings = {
+        customerVisitEmails: patch.customerVisitEmails ?? before.customerVisitEmails,
+        customerRequestEmails: patch.customerRequestEmails ?? before.customerRequestEmails,
+      };
+      if (
+        before.customerVisitEmails === input.customerVisitEmails &&
+        before.customerRequestEmails === input.customerRequestEmails
+      )
+        return before;
       await tx
         .update(organizationSettings)
         .set({
           customerVisitEmails: input.customerVisitEmails,
+          customerRequestEmails: input.customerRequestEmails,
           version: sql`${organizationSettings.version} + 1`,
         })
         .where(eq(organizationSettings.organizationId, tenant.organizationId));
@@ -131,10 +141,16 @@ export class NotificationsService {
 
   private async settings(tx: Transaction, tenant: TenantContext): Promise<NotificationSettings> {
     const [row] = await tx
-      .select({ customerVisitEmails: organizationSettings.customerVisitEmails })
+      .select({
+        customerVisitEmails: organizationSettings.customerVisitEmails,
+        customerRequestEmails: organizationSettings.customerRequestEmails,
+      })
       .from(organizationSettings)
       .where(eq(organizationSettings.organizationId, tenant.organizationId));
-    return { customerVisitEmails: row?.customerVisitEmails ?? false };
+    return {
+      customerVisitEmails: row?.customerVisitEmails ?? false,
+      customerRequestEmails: row?.customerRequestEmails ?? true,
+    };
   }
 
   // ---- Delivery log ----------------------------------------------------------------------------

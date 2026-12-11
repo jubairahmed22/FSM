@@ -315,3 +315,50 @@ export function testEmail(input: TestEmailInput): OutgoingEmail {
     ),
   };
 }
+
+export interface RequestAcknowledgementEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  customerName: string;
+  requestNumber: string;
+  title: string;
+  /** Formatted in the organization's language and calendar, or null when none was given. */
+  preferredDate: string | null;
+  preferredWindow: string | null;
+}
+
+/** REQ-006: confirms to a customer that the organization received their web request. */
+export function requestAcknowledgementEmail(
+  input: RequestAcknowledgementEmailInput,
+): OutgoingEmail {
+  const headline = `We received your request ${input.requestNumber}.`;
+  const preferred = [input.preferredDate, input.preferredWindow].filter(Boolean).join(', ');
+  const details = [
+    `Request: ${input.title}`,
+    ...(preferred ? [`Preferred time: ${preferred}`] : []),
+  ];
+  const next = `${input.organizationDisplayName} will be in touch to confirm the next steps. Keep the number above if you contact them about it.`;
+  return {
+    to: input.to,
+    subject: `${input.organizationDisplayName}: we received your request ${input.requestNumber}`,
+    text: [
+      `Hi ${input.customerName},`,
+      '',
+      headline,
+      ...details,
+      '',
+      next,
+      '',
+      `Questions? Reply to this email or contact ${input.organizationDisplayName}.`,
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.customerName)},</p>`,
+        `<p><strong>${escapeHtml(headline)}</strong></p>`,
+        `<p>${details.map(escapeHtml).join('<br>')}</p>`,
+        `<p>${escapeHtml(next)}</p>`,
+        `<p style="color:#555">Questions? Reply to this email or contact ${escapeHtml(input.organizationDisplayName)}.</p>`,
+      ].join('\n'),
+    ),
+  };
+}

@@ -245,6 +245,8 @@ export const organizationSettings = pgTable(
     invoiceDueDays: integer().notNull().default(14),
     /** NOT-002: email customers when a visit is booked, moved or cancelled (off until enabled). */
     customerVisitEmails: boolean().notNull().default(false),
+    /** REQ-006: email the customer a receipt after a web request form submission (on until turned off). */
+    customerRequestEmails: boolean().notNull().default(true),
     /** Printed at the bottom of quotes and invoices (ORG-004); snapshotted when a document is issued. */
     documentFooter: text(),
     /** Object-storage key of the current logo (ORG-004), under organizations/<id>/. */

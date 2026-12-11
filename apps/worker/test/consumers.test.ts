@@ -265,3 +265,50 @@ describe('[NOT-001] staff notifications and the delivery log', () => {
     expect(sent[1]!.text).not.toContain('Park on the drive');
   });
 });
+
+describe('[REQ-006] request acknowledgement consumer', () => {
+  const ackEvent = (eventId: string): DomainEventJob => ({
+    eventId,
+    eventType: 'request.acknowledgement_requested',
+    organizationId: '0190a0a0-0000-7000-8000-000000000001',
+    aggregateType: 'request',
+    aggregateId: '0190a0a0-0000-7000-8000-000000000003',
+    occurredAt: new Date().toISOString(),
+    schemaVersion: 1,
+    payload: {
+      to: 'casey@example.test',
+      organizationDisplayName: 'Acme',
+      customerName: 'Casey <Customer>',
+      requestNumber: 'R-0007',
+      title: 'Leaking tap',
+      preferredDate: 'Monday, 4 May 2026',
+      preferredWindow: 'Morning',
+      messageId: '0190a0a0-0000-7000-8000-000000000010',
+    },
+  });
+
+  it('sends one escaped acknowledgement per event, even when the event is redelivered', async () => {
+    const sent: OutgoingEmail[] = [];
+    const outcomes: unknown[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({
+        mailer: { send: async (m) => void sent.push(m) },
+        redis,
+        recordDelivery: async (_e, id, outcome) => void outcomes.push({ id, ...outcome }),
+      }),
+    );
+    const event = ackEvent(`evt-${Date.now()}-${Math.random()}`);
+    await process({ data: event } as unknown as Job<DomainEventJob>);
+    await process({ data: event } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toBe('Acme: we received your request R-0007');
+    expect(sent[0]!.text).toContain('Preferred time: Monday, 4 May 2026, Morning');
+    expect(sent[0]!.html).toContain('Casey &#60;Customer&#62;');
+    expect(sent[0]!.text).not.toContain('/app/');
+    expect(outcomes).toEqual([
+      { id: '0190a0a0-0000-7000-8000-000000000010', status: 'sent' },
+      { id: '0190a0a0-0000-7000-8000-000000000010', status: 'sent' },
+    ]);
+  });
+});

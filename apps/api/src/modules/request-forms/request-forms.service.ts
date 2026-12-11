@@ -17,6 +17,7 @@ import {
   or,
   organizations,
   organizationSettings,
+  queueNotification,
   recordAuditEvent,
   requestForms,
   requests,
@@ -28,6 +29,7 @@ import {
   type Transaction,
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
+import { organizationFormatter } from '../../common/display-format.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
@@ -332,6 +334,13 @@ export class RequestFormsService {
           preferredWindow: input.preferredWindow,
         })
         .returning({ id: requests.id });
+      await this.acknowledge(tx, organizationId, {
+        requestId: request!.id,
+        number,
+        title: firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine,
+        customerId,
+        input,
+      });
       await recordAuditEvent(tx, {
         organizationId,
         actor: { type: 'system' },
@@ -344,7 +353,60 @@ export class RequestFormsService {
     });
     return { received: true };
   }
+
+  /**
+   * REQ-006: a receipt to the address the customer typed, queued in the same transaction as the
+   * request so it goes once, after commit. A customer who turned service emails off, or an
+   * organization that turned receipts off, gets a suppressed entry in the delivery log instead.
+   */
+  private async acknowledge(
+    tx: Transaction,
+    organizationId: string,
+    r: {
+      requestId: string;
+      number: string;
+      title: string;
+      customerId: string;
+      input: PublicRequestSubmission;
+    },
+  ) {
+    const [settings] = await tx
+      .select({
+        name: organizations.displayName,
+        enabled: organizationSettings.customerRequestEmails,
+      })
+      .from(organizations)
+      .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
+      .where(eq(organizations.id, organizationId));
+    const format = await organizationFormatter(tx, organizationId);
+    await queueNotification(tx, {
+      organizationId,
+      template: 'request_acknowledgement',
+      eventType: 'request.acknowledgement_requested',
+      aggregateType: 'request',
+      aggregateId: r.requestId,
+      recipient: { email: r.input.email, customerId: r.customerId },
+      customerConsent: true,
+      disabledByOrganization: !settings!.enabled,
+      entity: { type: 'request', id: r.requestId },
+      payload: {
+        organizationDisplayName: settings!.name,
+        customerName: r.input.name.trim(),
+        requestNumber: r.number,
+        title: r.title,
+        preferredDate: r.input.preferredDate ? format.day(r.input.preferredDate, 'full') : null,
+        preferredWindow: WINDOW_WORDS[r.input.preferredWindow],
+      },
+    });
+  }
 }
+
+const WINDOW_WORDS: Record<PublicRequestSubmission['preferredWindow'], string | null> = {
+  any: null,
+  morning: 'Morning',
+  afternoon: 'Afternoon',
+  evening: 'Evening',
+};
 
 function present(row: FormRow): RequestForm {
   return {

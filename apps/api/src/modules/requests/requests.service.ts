@@ -26,6 +26,7 @@ import {
   isNull,
   lt,
   memberships,
+  notificationMessages,
   or,
   recordAuditEvent,
   requests,
@@ -211,7 +212,35 @@ export class RequestsService {
       and(eq(requests.organizationId, tenant.organizationId), eq(requests.id, id)),
     );
     if (!row) throw notFound();
-    return detail(row);
+    const [ack] = await tx
+      .select({
+        status: notificationMessages.status,
+        suppressReason: notificationMessages.suppressReason,
+        sentAt: notificationMessages.sentAt,
+        createdAt: notificationMessages.createdAt,
+      })
+      .from(notificationMessages)
+      .where(
+        and(
+          eq(notificationMessages.organizationId, tenant.organizationId),
+          eq(notificationMessages.entityType, 'request'),
+          eq(notificationMessages.entityId, id),
+          eq(notificationMessages.template, 'request_acknowledgement'),
+        ),
+      )
+      .orderBy(desc(notificationMessages.createdAt))
+      .limit(1);
+    return {
+      ...detail(row),
+      acknowledgement: ack
+        ? {
+            status: ack.status,
+            suppressReason: ack.suppressReason,
+            sentAt: ack.sentAt?.toISOString() ?? null,
+            queuedAt: ack.createdAt.toISOString(),
+          }
+        : null,
+    };
   }
 
   get(tenant: TenantContext, id: string) {
@@ -456,7 +485,7 @@ function summary({
   };
 }
 
-function detail(row: Row): Request {
+function detail(row: Row): Omit<Request, 'acknowledgement'> {
   const r = row.request;
   return {
     ...summary(row),
