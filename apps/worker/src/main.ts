@@ -9,6 +9,7 @@ import { createRedactionProcessor } from './media/redact-media.js';
 import { createDeliveryRecorder } from './email/delivery-log.js';
 import { createReportRenderer } from './reports/render-report.js';
 import { createS3MediaStore } from './media/storage.js';
+import { startHealthServer } from './health.js';
 import { runOutboxRelay } from './outbox-relay.js';
 import {
   createDomainEventPublisher,
@@ -55,7 +56,14 @@ const relay = runOutboxRelay({
   logger,
   signal: shutdown.signal,
 });
-logger.info('worker started');
+const health =
+  config.healthPort > 0
+    ? startHealthServer(
+        { database, redis, queue, outboxStaleSeconds: config.outboxStaleSeconds },
+        config.healthPort,
+      )
+    : null;
+logger.info({ healthPort: config.healthPort || null }, 'worker started');
 
 let stopping = false;
 async function stop(signal: string) {
@@ -63,6 +71,7 @@ async function stop(signal: string) {
   stopping = true;
   logger.info({ signal }, 'worker stopping');
   shutdown.abort();
+  health?.close();
   await relay;
   await worker.close();
   await queue.close();

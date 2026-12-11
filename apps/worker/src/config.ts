@@ -17,6 +17,10 @@ const EnvSchema = z
       .default('info'),
     OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(100).default(1000),
     OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(100),
+    /** Port for /health/live and /health/ready; 0 turns the health server off. */
+    WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65535).default(9091),
+    /** Due outbox events older than this make the worker report not ready. */
+    OUTBOX_STALE_SECONDS: z.coerce.number().int().min(10).default(300),
     /** SMTP connection URL, e.g. smtp://user:pass@smtp.example.com:587. Mailpit locally. */
     SMTP_URL: z.url().optional(),
     MAIL_FROM: z.string().min(3).default('FSM <no-reply@fsm.test>'),
@@ -53,6 +57,8 @@ const EnvSchema = z
       logLevel: env.LOG_LEVEL,
       outboxPollIntervalMs: env.OUTBOX_POLL_INTERVAL_MS,
       outboxBatchSize: env.OUTBOX_BATCH_SIZE,
+      healthPort: env.WORKER_HEALTH_PORT,
+      outboxStaleSeconds: env.OUTBOX_STALE_SECONDS,
       smtpUrl,
       mailFrom: env.MAIL_FROM,
       storage: {
