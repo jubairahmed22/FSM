@@ -33397,6 +33397,126 @@
           }
         }
       }
+    },
+    "/visits/{visitId}/suggestions": {
+      "get": {
+        "operationId": "suggestTechnicians",
+        "summary": "Advisory technician suggestions for a booked visit (SCH-007): ranked by availability, required skills, workload that day and distance from the previous visit, each with its reasons; nothing is assigned",
+        "tags": [
+          "Jobs"
+        ],
+        "parameters": [
+          {
+            "name": "visitId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitSuggestions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "job.assign"
+      }
     }
   },
   "components": {
@@ -39464,6 +39584,15 @@
               "signatureRequired": {
                 "default": false,
                 "type": "boolean"
+              },
+              "requiredSkills": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
               },
               "taxRate": {
                 "$ref": "#/$defs/TaxRate"
@@ -47484,6 +47613,12 @@
               "signatureRequired": {
                 "type": "boolean"
               },
+              "requiredSkills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "statusReason": {
                 "type": [
                   "string",
@@ -47600,6 +47735,7 @@
               "instructions",
               "instructionsShareable",
               "signatureRequired",
+              "requiredSkills",
               "statusReason",
               "taxRate",
               "terms",
@@ -58716,6 +58852,15 @@
               "signatureRequired": {
                 "type": "boolean"
               },
+              "requiredSkills": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              },
               "taxRate": {
                 "$ref": "#/$defs/TaxRate"
               },
@@ -60461,6 +60606,177 @@
               "startAt",
               "endAt",
               "assignees"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "VisitSuggestions": {
+        "$ref": "#/$defs/VisitSuggestions",
+        "$defs": {
+          "VisitSuggestions": {
+            "type": "object",
+            "properties": {
+              "visitId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "requiredSkills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "rules": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "suggestions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/TechnicianSuggestion"
+                }
+              }
+            },
+            "required": [
+              "visitId",
+              "requiredSkills",
+              "rules",
+              "suggestions"
+            ],
+            "additionalProperties": false
+          },
+          "TechnicianSuggestion": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "jobTitle": {
+                "type": "string"
+              },
+              "available": {
+                "type": "boolean"
+              },
+              "matchedSkills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "missingSkills": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bookedMinutes": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "distanceKm": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "conflicts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ScheduleConflict"
+                }
+              }
+            },
+            "required": [
+              "userId",
+              "name",
+              "jobTitle",
+              "available",
+              "matchedSkills",
+              "missingSkills",
+              "bookedMinutes",
+              "distanceKm",
+              "reasons",
+              "conflicts"
+            ],
+            "additionalProperties": false
+          },
+          "ScheduleConflict": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "overlap",
+                  "time_off",
+                  "block",
+                  "outside_hours"
+                ]
+              },
+              "blocking": {
+                "type": "boolean"
+              },
+              "startAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "endAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "message": {
+                "type": "string"
+              },
+              "visitId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "blockId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "blocking",
+              "startAt",
+              "endAt",
+              "message",
+              "visitId",
+              "blockId"
             ],
             "additionalProperties": false
           }

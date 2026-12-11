@@ -123,6 +123,11 @@ export class JobsController {
     return this.jobs.endVisitSeries(t, p.seriesId, body);
   }
 
+  @Contract(jobRoutes.suggestTechnicians)
+  suggestTechnicians(@Tenant() t: TenantContext, @Input('params') p: VisitParams) {
+    return this.jobs.suggestTechnicians(t, p.visitId);
+  }
+
   @Contract(jobRoutes.assign)
   assign(
     @Tenant() t: TenantContext,

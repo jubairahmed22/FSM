@@ -85,6 +85,11 @@ export const jobs = pgTable(
     instructionsShareable: boolean().notNull().default(false),
     /** Completion needs a customer signature on the job (JOB-005, TEC-005). */
     signatureRequired: boolean().notNull().default(false),
+    /** Skills the work needs; technician suggestions match them (SCH-007). */
+    requiredSkills: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     currency: text().notNull(),
     taxRate: numeric({ precision: 7, scale: 4 }).notNull().default('0'),
     terms: text().notNull().default(''),
@@ -105,6 +110,7 @@ export const jobs = pgTable(
     ...timestamps(),
   },
   (t) => [
+    check('jobs_required_skills_check', sql`cardinality(${t.requiredSkills}) <= 10`),
     unique('jobs_org_id_unique').on(t.organizationId, t.id),
     unique('jobs_org_number_unique').on(t.organizationId, t.number),
     uniqueIndex('jobs_org_quote_unique')

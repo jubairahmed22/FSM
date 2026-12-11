@@ -11,7 +11,7 @@ import {
 import { TaxRateSchema } from './catalog.js';
 import { DocumentLineInputSchema, DocumentLineSchema, QuoteTotalsSchema } from './quotes.js';
 import { defineRoute } from './route.js';
-import { ConflictOverrideSchema } from './scheduling.js';
+import { ConflictOverrideSchema, ScheduleConflictSchema } from './scheduling.js';
 
 const Instant = z.iso.datetime({ offset: true });
 const Ref = z.object({ id: z.uuid(), name: z.string() });
@@ -31,6 +31,13 @@ const EditableFields = {
   instructionsShareable: z.boolean(),
   /** Completing the job needs a customer signature (JOB-005, TEC-005). */
   signatureRequired: z.boolean(),
+  /** Skills the work needs, matched against team members' skills by suggestions (SCH-007). */
+  requiredSkills: z
+    .array(z.string().trim().min(1).max(40))
+    .max(10, 'Up to 10 skills')
+    .transform((skills) =>
+      skills.filter((s, i) => skills.findIndex((t) => t.toLowerCase() === s.toLowerCase()) === i),
+    ),
   taxRate: TaxRateSchema,
   terms: z.string().trim().max(10000),
   /** The complete, ordered list of lines; it replaces the current lines. */
@@ -51,6 +58,7 @@ export const CreateJobSchema = z
     instructions: EditableFields.instructions.default(''),
     instructionsShareable: EditableFields.instructionsShareable.default(false),
     signatureRequired: EditableFields.signatureRequired.default(false),
+    requiredSkills: EditableFields.requiredSkills.default([]),
     /** Defaults to the organization's tax rate. */
     taxRate: EditableFields.taxRate.optional(),
     terms: EditableFields.terms.default(''),
@@ -237,6 +245,33 @@ export const VisitSchema = z
   })
   .meta({ id: 'Visit' });
 
+/** SCH-007: advisory only; the dispatcher assigns. Ranked by the rules in `reasons`. */
+export const TechnicianSuggestionSchema = z
+  .object({
+    userId: z.uuid(),
+    name: z.string(),
+    jobTitle: z.string(),
+    available: z.boolean(),
+    matchedSkills: z.array(z.string()),
+    missingSkills: z.array(z.string()),
+    bookedMinutes: z.int(),
+    /** Straight-line distance from their previous visit that day; null when unknown. */
+    distanceKm: z.number().nullable(),
+    reasons: z.array(z.string()),
+    conflicts: z.array(ScheduleConflictSchema),
+  })
+  .meta({ id: 'TechnicianSuggestion' });
+
+export const VisitSuggestionsSchema = z
+  .object({
+    visitId: z.uuid(),
+    requiredSkills: z.array(z.string()),
+    /** Who is ranked first and why, in plain words. */
+    rules: z.array(z.string()),
+    suggestions: z.array(TechnicianSuggestionSchema),
+  })
+  .meta({ id: 'VisitSuggestions' });
+
 export const JobSummarySchema = z
   .object({
     id: z.uuid(),
@@ -263,6 +298,7 @@ export const JobSchema = JobSummarySchema.extend({
   instructions: z.string(),
   instructionsShareable: z.boolean(),
   signatureRequired: z.boolean(),
+  requiredSkills: z.array(z.string()),
   /** Why the job is on hold or cancelled. */
   statusReason: z.string().nullable(),
   taxRate: z.string(),
@@ -306,6 +342,8 @@ export type CreateVisitSeriesInput = z.output<typeof CreateVisitSeriesSchema>;
 export type UpdateVisitSeriesInput = z.output<typeof UpdateVisitSeriesSchema>;
 export type EndVisitSeriesInput = z.output<typeof EndVisitSeriesSchema>;
 export type VisitSeries = z.infer<typeof VisitSeriesSchema>;
+export type VisitSuggestions = z.infer<typeof VisitSuggestionsSchema>;
+export type TechnicianSuggestion = z.infer<typeof TechnicianSuggestionSchema>;
 export type JobListQuery = z.output<typeof JobListQuerySchema>;
 export type Job = z.infer<typeof JobSchema>;
 export type JobSummary = z.infer<typeof JobSummarySchema>;
@@ -460,6 +498,18 @@ export const jobRoutes = {
     access: { kind: 'organization', permission: 'schedule.manage' },
     request: { params: seriesParams, body: EndVisitSeriesSchema },
     responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  suggestTechnicians: defineRoute({
+    operationId: 'suggestTechnicians',
+    method: 'get',
+    path: '/visits/{visitId}/suggestions',
+    summary:
+      'Advisory technician suggestions for a booked visit (SCH-007): ranked by availability, required skills, workload that day and distance from the previous visit, each with its reasons; nothing is assigned',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'job.assign' },
+    request: { params: visitParams },
+    responses: { 200: VisitSuggestionsSchema },
     errors: [404, 409],
   }),
   assign: defineRoute({

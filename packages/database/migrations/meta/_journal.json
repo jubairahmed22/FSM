@@ -274,6 +274,13 @@
       "when": 1797024644271,
       "tag": "0038_visit_series",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797025366581,
+      "tag": "0039_job_required_skills",
+      "breakpoints": true
     }
   ]
 }

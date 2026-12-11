@@ -100,6 +100,10 @@ export function JobEditor({
       instructions: text('instructions'),
       instructionsShareable: data.get('instructionsShareable') === 'on',
       signatureRequired: data.get('signatureRequired') === 'on',
+      requiredSkills: text('requiredSkills')
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
       terms: text('terms'),
       taxRate: taxRate.trim(),
       lines: toLineInputs(lines),
@@ -254,6 +258,18 @@ export function JobEditor({
             />
           </Field>
         </div>
+        <Field
+          id="requiredSkills"
+          label="Required skills"
+          hint="Comma-separated, e.g. Gas safe, Boilers. Technician suggestions match these."
+          error={e('requiredSkills')}
+        >
+          <TextInput
+            id="requiredSkills"
+            name="requiredSkills"
+            defaultValue={job?.requiredSkills.join(', ')}
+          />
+        </Field>
         <Field
           id="instructions"
           label="Instructions for the team"

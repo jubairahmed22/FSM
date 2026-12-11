@@ -21,3 +21,4 @@ export * from './display-format.js';
 export * from './csv-import.js';
 export * from './progress-billing.js';
 export * from './recurrence.js';
+export * from './suggestions.js';

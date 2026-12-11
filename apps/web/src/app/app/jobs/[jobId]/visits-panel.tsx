@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { CalendarPlus, Repeat, UserPlus, X } from 'lucide-react';
+import { CalendarPlus, Repeat, Sparkles, UserPlus, X } from 'lucide-react';
 import type { Assignee, Job, PersonConflicts, Visit } from '@fsm/contracts';
 import {
   checkVisitAction,
@@ -19,6 +19,7 @@ import { primaryButton, secondaryButton } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
 import { formatWindow, VisitStatusBadge } from '../status';
 import { CreateSeriesDialog, SeriesList } from './visit-series';
+import { SuggestionsDialog } from './suggestions-dialog';
 
 const inputClass = 'h-10 rounded-md border border-border-strong bg-surface px-3 text-body';
 const timeZones = Intl.supportedValuesOf('timeZone');
@@ -134,6 +135,7 @@ export function VisitsPanel({
           {job.visits.map((v, i) => (
             <VisitCard
               key={v.id}
+              organizationId={organizationId}
               index={i + 1}
               visit={v}
               organizationTimezone={organizationTimezone}
@@ -248,6 +250,7 @@ export function VisitsPanel({
 }
 
 function VisitCard({
+  organizationId,
   index,
   visit: v,
   organizationTimezone,
@@ -261,6 +264,7 @@ function VisitCard({
   onAssign,
   onUnassign,
 }: {
+  organizationId: string;
   index: number;
   visit: Visit;
   organizationTimezone: string;
@@ -276,6 +280,7 @@ function VisitCard({
 }) {
   const dates = useDisplayFormat();
   const [pick, setPick] = useState('');
+  const [suggesting, setSuggesting] = useState(false);
   const assigned = new Set(v.assignments.map((a) => a.userId));
   const available = assignees.filter((a) => !assigned.has(a.userId));
   const label = `Visit ${index}`;
@@ -369,8 +374,19 @@ function VisitCard({
             ))}
           </ul>
         )}
+        {canAssign && v.startAt && available.length > 0 ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setSuggesting(true)}
+            className={`${secondaryButton} ml-auto`}
+          >
+            <Sparkles aria-hidden="true" className="size-4" />
+            Suggest technicians
+          </button>
+        ) : null}
         {canAssign && available.length > 0 ? (
-          <span className="ml-auto flex items-center gap-2">
+          <span className="flex items-center gap-2">
             <select
               aria-label={`Technician for ${label.toLowerCase()}`}
               value={pick}
@@ -396,6 +412,15 @@ function VisitCard({
           </span>
         ) : null}
       </div>
+      {suggesting ? (
+        <SuggestionsDialog
+          organizationId={organizationId}
+          visitId={v.id}
+          label={label}
+          onAssign={onAssign}
+          onClose={() => setSuggesting(false)}
+        />
+      ) : null}
     </li>
   );
 }

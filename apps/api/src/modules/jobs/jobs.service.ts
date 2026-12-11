@@ -9,6 +9,7 @@ import type {
   EndVisitSeriesInput,
   UpdateVisitSeriesInput,
   VisitSeries,
+  VisitSuggestions,
   ConvertQuoteInput,
   CreateJobInput,
   CreateVisitInput,
@@ -43,6 +44,10 @@ import {
   type VisitStatus,
   CUSTOMER_VISIT_NOTICES,
   describeRecurrence,
+  haversineKm,
+  rankSuggestions,
+  type SuggestionCandidate,
+  wallTimeToInstant,
   instantToWallTime,
   occurrenceDates,
   occurrenceWindow,
@@ -98,7 +103,7 @@ import { DATABASE } from '../../database/database.module.js';
 import { likeEscape } from '../customers/customer-rules.js';
 import { createJobProject } from '../projects/project-rules.js';
 import { presentTimeEntry, timeEntriesByVisit } from '../field/time-entries.js';
-import { enforceAvailability } from '../scheduling/availability.js';
+import { enforceAvailability, peopleConflicts } from '../scheduling/availability.js';
 import { catalogCosts, totalsOrThrow, validateServiceLocation } from '../quotes/quotes.service.js';
 
 const notFound = () => new ApiError(404, 'job_not_found', 'Job not found.');
@@ -1113,6 +1118,155 @@ export class JobsService {
     });
   }
 
+  // ---- Technician suggestions (SCH-007) ------------------------------------------------------
+
+  suggestTechnicians(tenant: TenantContext, visitId: string): Promise<VisitSuggestions> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const [visit] = await tx
+        .select()
+        .from(jobVisits)
+        .where(and(eq(jobVisits.organizationId, org), eq(jobVisits.id, visitId)));
+      if (!visit) throw visitNotFound();
+      const job = await this.load(tx, tenant, visit.jobId);
+      if (!visit.startAt || !visit.endAt || !isVisitAssignable(visit.status)) {
+        throw new ApiError(
+          409,
+          'visit_not_scheduled',
+          'Suggestions need a booked visit that can still be assigned.',
+        );
+      }
+      const start = visit.startAt;
+      const end = visit.endAt;
+      const assigned = new Set(await this.activeAssignees(tx, tenant, visitId));
+      const people = (
+        await tx
+          .select({
+            userId: memberships.userId,
+            name: users.name,
+            jobTitle: memberships.jobTitle,
+            skills: memberships.skills,
+          })
+          .from(memberships)
+          .innerJoin(users, eq(users.id, memberships.userId))
+          .where(and(eq(memberships.organizationId, org), eq(memberships.status, 'active')))
+      ).filter((p) => !assigned.has(p.userId));
+      const userIds = people.map((p) => p.userId);
+      const conflicts = await peopleConflicts(tx, org, {
+        userIds,
+        start,
+        end,
+        ignoreVisitId: visitId,
+      });
+
+      // The visit's local day, in the visit's own zone.
+      const day = instantToWallTime(start.getTime(), visit.timezone).date;
+      const nextDay = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const dayStart = wallTimeToInstant(day, '00:00', visit.timezone)!;
+      const dayEnd = wallTimeToInstant(nextDay, '00:00', visit.timezone)!;
+      const booked =
+        userIds.length === 0
+          ? []
+          : await tx
+              .select({
+                userId: visitAssignments.userId,
+                startAt: jobVisits.startAt,
+                endAt: jobVisits.endAt,
+                latitude: serviceLocations.latitude,
+                longitude: serviceLocations.longitude,
+              })
+              .from(visitAssignments)
+              .innerJoin(
+                jobVisits,
+                and(
+                  eq(jobVisits.organizationId, visitAssignments.organizationId),
+                  eq(jobVisits.id, visitAssignments.visitId),
+                ),
+              )
+              .innerJoin(
+                jobs,
+                and(
+                  eq(jobs.organizationId, jobVisits.organizationId),
+                  eq(jobs.id, jobVisits.jobId),
+                ),
+              )
+              .innerJoin(serviceLocations, eq(serviceLocations.id, jobs.serviceLocationId))
+              .where(
+                and(
+                  eq(visitAssignments.organizationId, org),
+                  inArray(visitAssignments.userId, userIds),
+                  ne(visitAssignments.status, 'removed'),
+                  ne(jobVisits.id, visitId),
+                  inArray(jobVisits.status, [...BOOKED_VISIT_STATUSES]),
+                  lt(jobVisits.startAt, new Date(dayEnd)),
+                  sql`${jobVisits.endAt} > ${new Date(dayStart).toISOString()}`,
+                ),
+              );
+      const [here] = await tx
+        .select({ latitude: serviceLocations.latitude, longitude: serviceLocations.longitude })
+        .from(serviceLocations)
+        .where(
+          and(
+            eq(serviceLocations.organizationId, org),
+            eq(serviceLocations.id, job.serviceLocation.id),
+          ),
+        );
+      const point = (lat: string | null | undefined, lon: string | null | undefined) =>
+        lat != null && lon != null ? { latitude: Number(lat), longitude: Number(lon) } : null;
+      const destination = point(here?.latitude, here?.longitude);
+
+      const candidates: SuggestionCandidate[] = people.map((p) => {
+        const mine = booked.filter((b) => b.userId === p.userId);
+        const bookedMinutes = mine.reduce((sum, b) => {
+          const from = Math.max(b.startAt!.getTime(), dayStart);
+          const to = Math.min(b.endAt!.getTime(), dayEnd);
+          return sum + Math.max(0, Math.round((to - from) / 60_000));
+        }, 0);
+        const previous = mine
+          .filter((b) => b.endAt!.getTime() <= start.getTime())
+          .sort((a, b) => b.endAt!.getTime() - a.endAt!.getTime())[0];
+        const from = point(previous?.latitude, previous?.longitude);
+        const personConflicts = conflicts.find((c) => c.userId === p.userId)?.conflicts ?? [];
+        return {
+          userId: p.userId,
+          name: p.name,
+          skills: p.skills,
+          blocking: personConflicts.filter((c) => c.blocking).length,
+          warnings: personConflicts.filter((c) => !c.blocking).length,
+          bookedMinutes,
+          distanceKm:
+            from && destination ? Math.round(haversineKm(from, destination) * 10) / 10 : null,
+        };
+      });
+      const ranked = rankSuggestions(candidates, job.requiredSkills);
+      return {
+        visitId,
+        requiredSkills: job.requiredSkills,
+        rules: [
+          'Free at the visit time first',
+          'Then fewest missing required skills',
+          'Then inside working hours',
+          'Then least booked that day',
+          'Then nearest to their previous visit, where both addresses have coordinates',
+        ],
+        suggestions: ranked.map((r) => ({
+          userId: r.userId,
+          name: r.name,
+          jobTitle: people.find((p) => p.userId === r.userId)!.jobTitle,
+          available: r.available,
+          matchedSkills: r.matchedSkills,
+          missingSkills: r.missingSkills,
+          bookedMinutes: r.bookedMinutes,
+          distanceKm: r.distanceKm,
+          reasons: r.reasons,
+          conflicts: conflicts.find((c) => c.userId === r.userId)?.conflicts ?? [],
+        })),
+      };
+    });
+  }
+
   // ---- Recurring visits (SCH-008) ------------------------------------------------------------
 
   createVisitSeries(
@@ -1814,6 +1968,7 @@ function detail(
     instructions: j.instructions,
     instructionsShareable: j.instructionsShareable,
     signatureRequired: j.signatureRequired,
+    requiredSkills: j.requiredSkills,
     statusReason: j.statusReason,
     taxRate: normalizeDecimal(j.taxRate),
     terms: j.terms,

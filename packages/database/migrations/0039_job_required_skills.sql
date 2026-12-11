@@ -1,0 +1,2 @@
+ALTER TABLE "jobs" ADD COLUMN "required_skills" text[] DEFAULT '{}'::text[] NOT NULL;--> statement-breakpoint
+ALTER TABLE "jobs" ADD CONSTRAINT "jobs_required_skills_check" CHECK (cardinality("jobs"."required_skills") <= 10);
