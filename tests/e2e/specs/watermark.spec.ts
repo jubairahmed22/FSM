@@ -25,7 +25,8 @@ test.describe('[VIS-010] logo watermark', () => {
     await page
       .locator('input[type="file"]')
       .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png(120, 40) });
-    await expect(page.getByRole('img', { name: 'Current logo' })).toBeVisible();
+    // The upload goes through object storage; allow for a slow round trip under full-suite load.
+    await expect(page.getByRole('img', { name: 'Current logo' })).toBeVisible({ timeout: 15_000 });
     await page.reload();
     const section = page.getByRole('region', { name: 'Logo watermark' });
     await expect(section.getByTestId('watermark-no-logo')).toHaveCount(0);

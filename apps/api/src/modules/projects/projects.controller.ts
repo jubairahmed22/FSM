@@ -16,6 +16,9 @@ import {
   type TagMediaInput,
   type CreateProjectInput,
   type CreateProjectGroupInput,
+  type CreateProjectBoardInput,
+  type PlaceBoardCardInput,
+  type UpdateProjectBoardInput,
   type ProjectGroupListQuery,
   type ProjectViewQuery,
   type SetProjectGroupsInput,
@@ -33,6 +36,7 @@ import { Tenant, type TenantContext } from '../../common/request-auth.js';
 import { LibraryService } from './library.service.js';
 import { MarkupService } from './markup.service.js';
 import { ProjectsService } from './projects.service.js';
+import { ProjectBoardsService } from './project-boards.service.js';
 import { ProjectGroupsService } from './project-groups.service.js';
 import { QrCodesService } from './qr-codes.service.js';
 
@@ -50,7 +54,67 @@ export class ProjectsController {
     @Inject(LibraryService) private readonly library: LibraryService,
     @Inject(QrCodesService) private readonly qr: QrCodesService,
     @Inject(ProjectGroupsService) private readonly groupsService: ProjectGroupsService,
+    @Inject(ProjectBoardsService) private readonly boardsService: ProjectBoardsService,
   ) {}
+
+  @Contract(projectRoutes.boards)
+  boards(@Tenant() t: TenantContext, @Input('query') q: ProjectGroupListQuery) {
+    return this.boardsService.list(t, q);
+  }
+
+  @Contract(projectRoutes.createBoard)
+  createBoard(@Tenant() t: TenantContext, @Input('body') body: CreateProjectBoardInput) {
+    return this.boardsService.create(t, body);
+  }
+
+  @Contract(projectRoutes.getBoard)
+  getBoard(@Tenant() t: TenantContext, @Input('params') p: { boardId: string }) {
+    return this.boardsService.get(t, p.boardId);
+  }
+
+  @Contract(projectRoutes.updateBoard)
+  updateBoard(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { boardId: string },
+    @Input('body') body: UpdateProjectBoardInput,
+  ) {
+    return this.boardsService.update(t, p.boardId, body);
+  }
+
+  @Contract(projectRoutes.archiveBoard)
+  archiveBoard(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { boardId: string },
+    @Input('body') body: { version: number },
+  ) {
+    return this.boardsService.setArchived(t, p.boardId, true, body.version);
+  }
+
+  @Contract(projectRoutes.restoreBoard)
+  restoreBoard(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { boardId: string },
+    @Input('body') body: { version: number },
+  ) {
+    return this.boardsService.setArchived(t, p.boardId, false, body.version);
+  }
+
+  @Contract(projectRoutes.placeCard)
+  placeCard(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { boardId: string },
+    @Input('body') body: PlaceBoardCardInput,
+  ) {
+    return this.boardsService.place(t, p.boardId, body);
+  }
+
+  @Contract(projectRoutes.removeCard)
+  removeCard(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { boardId: string; projectId: string },
+  ) {
+    return this.boardsService.remove(t, p.boardId, p.projectId);
+  }
 
   @Contract(projectRoutes.groups)
   groups(@Tenant() t: TenantContext, @Input('query') q: ProjectGroupListQuery) {

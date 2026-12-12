@@ -44,6 +44,11 @@ function activityDetail(action: string, metadata: Record<string, unknown>) {
   if (action === 'comment.created' && typeof metadata.excerpt === 'string') {
     return `“${metadata.excerpt}”`;
   }
+  if (action.startsWith('project.board_card_') && typeof metadata.board === 'string') {
+    const to = typeof metadata.to === 'string' ? metadata.to : null;
+    const from = typeof metadata.from === 'string' ? metadata.from : null;
+    return `${metadata.board}${from && to ? `: ${from} → ${to}` : to ? `: ${to}` : ''}`;
+  }
   if (action === 'project.groups_changed') {
     const added = names(metadata.added);
     const removed = names(metadata.removed);

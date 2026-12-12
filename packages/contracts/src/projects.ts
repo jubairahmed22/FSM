@@ -641,6 +641,68 @@ export type SetProjectGroupsInput = z.output<typeof SetProjectGroupsSchema>;
 export type ProjectViewQuery = z.output<typeof ProjectViewQuerySchema>;
 export type ProjectView = z.infer<typeof ProjectViewSchema>;
 
+// ---- Project boards (VIS-014) -----------------------------------------------------------------
+
+const BoardName = z.string().trim().min(1, 'Give the board a name').max(100);
+const ColumnName = z.string().trim().min(1, 'Name every column').max(60);
+
+export const ProjectBoardSummarySchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    columns: z.array(z.object({ id: z.uuid(), name: z.string(), count: z.int() })),
+    archivedAt: Instant.nullable(),
+    version: z.int(),
+    createdAt: Instant,
+  })
+  .meta({ id: 'ProjectBoardSummary' });
+
+/** A board with its cards in order. Cards for projects the caller cannot see are left out. */
+export const ProjectBoardSchema = ProjectBoardSummarySchema.extend({
+  cards: z.array(
+    z.object({ columnId: z.uuid(), position: z.int(), project: ProjectSummarySchema }),
+  ),
+}).meta({ id: 'ProjectBoard' });
+
+export const CreateProjectBoardSchema = z
+  .object({
+    name: BoardName,
+    columns: z
+      .array(ColumnName)
+      .min(1, 'Add at least one column')
+      .max(12, 'Up to 12 columns')
+      .default(['To do', 'In progress', 'Done']),
+  })
+  .meta({ id: 'CreateProjectBoard' });
+
+export const UpdateProjectBoardSchema = z
+  .object({
+    name: BoardName.optional(),
+    /** The complete, ordered column list; keep `id` to keep a column and its cards. */
+    columns: z
+      .array(z.object({ id: z.uuid().optional(), name: ColumnName }))
+      .min(1, 'Add at least one column')
+      .max(12, 'Up to 12 columns')
+      .optional(),
+    version: Version,
+  })
+  .meta({ id: 'UpdateProjectBoard' });
+
+export const PlaceBoardCardSchema = z
+  .object({
+    projectId: z.uuid(),
+    columnId: z.uuid(),
+    /** 0-based place in the column; past the end means last. */
+    position: z.int().min(0).optional(),
+  })
+  .meta({ id: 'PlaceBoardCard' });
+
+export type ProjectBoardSummary = z.infer<typeof ProjectBoardSummarySchema>;
+export type ProjectBoard = z.infer<typeof ProjectBoardSchema>;
+export type CreateProjectBoardInput = z.output<typeof CreateProjectBoardSchema>;
+export type UpdateProjectBoardInput = z.output<typeof UpdateProjectBoardSchema>;
+export type PlaceBoardCardInput = z.output<typeof PlaceBoardCardSchema>;
+
 /** VIS-026: the live QR code of a project; `url` is what the code encodes. */
 export const ProjectQrCodeSchema = z.object({
   token: z.string(),
@@ -686,6 +748,7 @@ const commentParams = z.object({ commentId: z.uuid() });
 const comparisonParams = z.object({ comparisonId: z.uuid() });
 const albumParams = z.object({ albumId: z.uuid() });
 const groupParams = z.object({ groupId: z.uuid() });
+const boardParams = z.object({ boardId: z.uuid() });
 
 export const projectRoutes = {
   list: defineRoute({
@@ -851,6 +914,93 @@ export const projectRoutes = {
     access: read,
     request: { query: ProjectViewQuerySchema },
     responses: { 200: ProjectViewSchema },
+  }),
+  boards: defineRoute({
+    operationId: 'listProjectBoards',
+    method: 'get',
+    path: '/project-boards',
+    summary: 'Project boards with their columns and visible card counts (VIS-014)',
+    tags: ['Projects'],
+    access: read,
+    request: { query: ProjectGroupListQuerySchema },
+    responses: { 200: z.object({ data: z.array(ProjectBoardSummarySchema) }) },
+  }),
+  createBoard: defineRoute({
+    operationId: 'createProjectBoard',
+    method: 'post',
+    path: '/project-boards',
+    summary: 'A board with named columns; 409 if a live board already has the name',
+    tags: ['Projects'],
+    access: manage,
+    request: { body: CreateProjectBoardSchema },
+    responses: { 201: ProjectBoardSchema },
+    errors: [409],
+  }),
+  getBoard: defineRoute({
+    operationId: 'getProjectBoard',
+    method: 'get',
+    path: '/project-boards/{boardId}',
+    summary: 'A board with its cards in column order',
+    tags: ['Projects'],
+    access: read,
+    request: { params: boardParams },
+    responses: { 200: ProjectBoardSchema },
+    errors: [404],
+  }),
+  updateBoard: defineRoute({
+    operationId: 'updateProjectBoard',
+    method: 'patch',
+    path: '/project-boards/{boardId}',
+    summary: 'Rename a board or change its columns; a column that still has cards cannot go',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: boardParams, body: UpdateProjectBoardSchema },
+    responses: { 200: ProjectBoardSchema },
+    errors: [404, 409],
+  }),
+  archiveBoard: defineRoute({
+    operationId: 'archiveProjectBoard',
+    method: 'post',
+    path: '/project-boards/{boardId}/archive',
+    summary: 'Archive a board; its cards are kept for a restore',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: boardParams, body: VersionOnlySchema },
+    responses: { 200: ProjectBoardSchema },
+    errors: [404, 409],
+  }),
+  restoreBoard: defineRoute({
+    operationId: 'restoreProjectBoard',
+    method: 'post',
+    path: '/project-boards/{boardId}/restore',
+    summary: 'Restore an archived board; 409 if a live board took its name meanwhile',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: boardParams, body: VersionOnlySchema },
+    responses: { 200: ProjectBoardSchema },
+    errors: [404, 409],
+  }),
+  placeCard: defineRoute({
+    operationId: 'placeBoardCard',
+    method: 'post',
+    path: '/project-boards/{boardId}/cards',
+    summary: 'Put a project on the board, or move it to a column and place',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: boardParams, body: PlaceBoardCardSchema },
+    responses: { 200: ProjectBoardSchema },
+    errors: [404, 409],
+  }),
+  removeCard: defineRoute({
+    operationId: 'removeBoardCard',
+    method: 'delete',
+    path: '/project-boards/{boardId}/cards/{projectId}',
+    summary: 'Take a project off the board; the project itself is unchanged',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: z.object({ boardId: z.uuid(), projectId: z.uuid() }) },
+    responses: { 200: ProjectBoardSchema },
+    errors: [404, 409],
   }),
   qrCode: defineRoute({
     operationId: 'getProjectQrCode',
