@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { NotificationMessage, NotificationSettings } from '@fsm/contracts';
 import { useFeedback } from '@/components/feedback';
+import { Field, TextInput } from '@/components/form';
 import { secondaryButton } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
 
@@ -23,7 +24,7 @@ export function OrganizationControls({
   const [settings, setSettings] = useState(initial);
   const [busy, setBusy] = useState(false);
 
-  type Switch = keyof NotificationSettings;
+  type Switch = Exclude<keyof NotificationSettings, 'reviewUrl'>;
   const MESSAGES: Record<Switch, [on: string, off: string]> = {
     customerVisitEmails: [
       'Customers will be emailed about their visits.',
@@ -56,6 +57,34 @@ export function OrganizationControls({
     }
     setSettings(result.data);
     toast(MESSAGES[key][result.data[key] ? 0 : 1]);
+  }
+
+  const [reviewUrl, setReviewUrl] = useState(initial.reviewUrl ?? '');
+  const [reviewError, setReviewError] = useState<string | undefined>();
+
+  async function saveReviewUrl(e: React.FormEvent) {
+    e.preventDefault();
+    const value = reviewUrl.trim() || null;
+    setBusy(true);
+    setReviewError(undefined);
+    const result = await sendJson<NotificationSettings>(
+      '/api/v1/settings/notifications',
+      { reviewUrl: value },
+      { method: 'PUT', organizationId },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      const detail = result.problem.errors?.[0]?.message ?? result.problem.detail;
+      setReviewError(detail ?? 'Not saved. Try again.');
+      return;
+    }
+    setSettings(result.data);
+    setReviewUrl(result.data.reviewUrl ?? '');
+    toast(
+      result.data.reviewUrl
+        ? 'Review link saved. Completed jobs can now ask for a review.'
+        : 'Review link removed. Review requests are off.',
+    );
   }
 
   async function sendTest() {
@@ -100,6 +129,43 @@ export function OrganizationControls({
           </a>
         </p>
       ) : null}
+      <form
+        onSubmit={(e) => void saveReviewUrl(e)}
+        className="grid gap-3 rounded-md border border-border bg-surface p-4"
+        aria-labelledby="review-link-title"
+      >
+        <span className="grid gap-0.5">
+          <span id="review-link-title" className="text-body font-medium">
+            Review requests
+          </span>
+          <span className="text-label text-secondary">
+            After a completed job, staff can email the customer this link once. Every customer gets
+            the same link, whatever their experience; customers who turned service emails off are
+            skipped. Leave it empty to turn review requests off.
+          </span>
+        </span>
+        <Field id="review-url" label="Review page link" error={reviewError}>
+          <TextInput
+            id="review-url"
+            type="url"
+            inputMode="url"
+            placeholder="https://"
+            maxLength={500}
+            value={reviewUrl}
+            error={reviewError}
+            onChange={(e) => setReviewUrl(e.currentTarget.value)}
+          />
+        </Field>
+        <div>
+          <button
+            type="submit"
+            className={secondaryButton}
+            disabled={busy || reviewUrl.trim() === (settings.reviewUrl ?? '')}
+          >
+            Save review link
+          </button>
+        </div>
+      </form>
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"

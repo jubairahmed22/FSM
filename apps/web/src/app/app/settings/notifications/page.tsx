@@ -27,6 +27,7 @@ const TEMPLATE_LABELS: Record<NotificationMessage['template'], string> = {
   collaborator_invitation: 'Project collaborator invitation',
   quote_response: 'Quote response',
   request_acknowledgement: 'Request received (customer)',
+  review_request: 'Review request (customer)',
   test: 'Test email',
 };
 

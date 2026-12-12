@@ -130,6 +130,7 @@ describe('[REQ-006] request acknowledgement email', () => {
         customerVisitEmails: false,
         customerRequestEmails: false,
         customerPortal: false,
+        reviewUrl: null,
       });
     await s.submit({ email: 'someone.new@example.test', description: 'Boiler service' });
     const third = await s.latest();

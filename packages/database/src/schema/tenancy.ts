@@ -278,6 +278,8 @@ export const organizationSettings = pgTable(
     customerRequestEmails: boolean().notNull().default(true),
     /** CUS-005: customers can sign in to the portal with a link sent to their email (off until enabled). */
     customerPortal: boolean().notNull().default(false),
+    /** VIS-030: where customers leave a review (an https link); review requests need one. */
+    reviewUrl: text(),
     /**
      * QUO-007: `advisory` shows the deposit as due; `before_job` also stops a quote with an
      * unpaid deposit becoming a job unless someone records why.

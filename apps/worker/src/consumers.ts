@@ -12,6 +12,7 @@ import {
   portalSignInEmail,
   collaboratorInvitationEmail,
   requestAcknowledgementEmail,
+  reviewRequestEmail,
   shareEmail,
   testEmail,
   visitCustomerEmail,
@@ -100,6 +101,14 @@ const RequestAcknowledgementPayload = z.object({
   title: z.string(),
   preferredDate: z.string().nullable(),
   preferredWindow: z.string().nullable(),
+  preferencesUrl: z.url().optional(),
+});
+
+const ReviewRequestPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  customerName: z.string(),
+  reviewUrl: z.url({ protocol: /^https$/ }),
   preferencesUrl: z.url().optional(),
 });
 
@@ -245,6 +254,13 @@ export function createHandlers({
         log,
         requestAcknowledgementEmail(RequestAcknowledgementPayload.parse(event.payload)),
         'request acknowledgement',
+      ),
+    'review.request_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        reviewRequestEmail(ReviewRequestPayload.parse(event.payload)),
+        'review request',
       ),
     'portal.sign_in_requested': (event, log) =>
       sendOnce(

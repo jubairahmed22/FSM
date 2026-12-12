@@ -37,6 +37,14 @@ export const NotificationSettingsSchema = z
     customerRequestEmails: z.boolean(),
     /** Customers may sign in to the portal with a link sent to their email (CUS-005). Off by default. */
     customerPortal: z.boolean(),
+    /**
+     * The organization's public review page, sent as-is to customers asked for a review after a
+     * completed job (VIS-030). Null turns review requests off.
+     */
+    reviewUrl: z
+      .url({ protocol: /^https$/, error: 'Use a full https:// link' })
+      .max(500)
+      .nullable(),
   })
   .meta({ id: 'NotificationSettings' });
 

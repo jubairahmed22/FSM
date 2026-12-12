@@ -13,6 +13,7 @@ import type {
   CompletionStatus,
   Job,
   JobCustomStatus,
+  ReviewRequestStatus,
   Signature,
 } from '@fsm/contracts';
 import { isJobEditable } from '@fsm/domain';
@@ -29,6 +30,7 @@ import { RequirementsPanel } from './requirements-panel';
 import { VisitsPanel } from './visits-panel';
 import { EquipmentPanel } from './equipment-panel';
 import { ChangeOrdersPanel } from './change-orders-panel';
+import { ReviewRequestPanel } from './review-request-panel';
 import { quoteEditorOptions } from '../../quotes/data';
 import { formatterFor } from '@/lib/format';
 
@@ -83,6 +85,11 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
       : Promise.resolve({ catalog: [] }),
   ]);
   const changeOrderList = changeOrders.body?.data ?? [];
+  // VIS-030: a review request once the job is completed.
+  const review =
+    j.status === 'completed'
+      ? (await apiGet<ReviewRequestStatus>(`/jobs/${j.id}/review-request`, organization.id)).body
+      : null;
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, j.currency, organization.locale, { unitPrice });
   const fmt = (iso: string) => formatterFor(organization).dateTime(iso);
@@ -213,6 +220,16 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
               linked={equipment.linked}
               available={equipment.available}
               canEdit={canUpdate && open}
+            />
+          ) : null}
+          {review ? (
+            <ReviewRequestPanel
+              organizationId={organization.id}
+              jobId={j.id}
+              status={review}
+              requestedAtLabel={review.request ? fmt(review.request.requestedAt) : null}
+              canSend={canUpdate}
+              canManageSettings={permissions.includes('organization.settings.manage')}
             />
           ) : null}
           {j.description ? (

@@ -13,6 +13,7 @@ export const NOTIFICATION_TEMPLATES = [
   'request_acknowledgement',
   'portal_sign_in',
   'collaborator_invitation',
+  'review_request',
   'test',
 ] as const;
 export type NotificationTemplate = (typeof NOTIFICATION_TEMPLATES)[number];
@@ -28,6 +29,7 @@ export const NOTIFICATION_TEMPLATE_LABELS: Record<NotificationTemplate, string> 
   request_acknowledgement: 'Web request received, to the customer',
   portal_sign_in: 'Customer portal sign-in link',
   collaborator_invitation: 'Project collaborator invitation',
+  review_request: 'Review request to a customer',
   test: 'Test email',
 };
 

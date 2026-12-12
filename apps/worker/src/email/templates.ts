@@ -378,6 +378,50 @@ export function requestAcknowledgementEmail(
   };
 }
 
+export interface ReviewRequestEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  customerName: string;
+  /** The organization's own review page, the same for every customer. */
+  reviewUrl: string;
+  preferencesUrl?: string;
+}
+
+/**
+ * VIS-030: one plain request for a review after a completed job. Everyone gets the same direct
+ * link: no "how did we do?" step that routes only happy customers to the review page, and no
+ * reward for leaving one.
+ */
+export function reviewRequestEmail(input: ReviewRequestEmailInput): OutgoingEmail {
+  const thanks = `Thank you for choosing ${input.organizationDisplayName}.`;
+  const ask = `If you have a moment, we would appreciate an honest review of the work, whatever your experience was.`;
+  return {
+    to: input.to,
+    subject: `${input.organizationDisplayName}: would you review our work?`,
+    text: [
+      `Hi ${input.customerName},`,
+      '',
+      thanks,
+      ask,
+      '',
+      `Leave a review: ${input.reviewUrl}`,
+      '',
+      `Questions? Reply to this email or contact ${input.organizationDisplayName}.`,
+      ...preferencesText(input.preferencesUrl),
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.customerName)},</p>`,
+        `<p>${escapeHtml(thanks)}</p>`,
+        `<p>${escapeHtml(ask)}</p>`,
+        button(input.reviewUrl, 'Leave a review'),
+        `<p style="color:#555">Questions? Reply to this email or contact ${escapeHtml(input.organizationDisplayName)}.</p>`,
+        preferencesHtml(input.preferencesUrl),
+      ].join('\n'),
+    ),
+  };
+}
+
 export interface PortalSignInEmailInput {
   to: string;
   organizationDisplayName: string;

@@ -33,6 +33,7 @@ import { collaboratorRoutes } from './collaborators.js';
 import { textScanRoutes } from './text-scans.js';
 import { jobStatusRoutes } from './job-statuses.js';
 import { showcaseRoutes } from './showcases.js';
+import { reviewRequestRoutes } from './review-requests.js';
 
 /** Every implemented route. The API refuses to boot if a handler or contract is unmatched. */
 export const ROUTES: readonly RouteContract[] = [
@@ -70,4 +71,5 @@ export const ROUTES: readonly RouteContract[] = [
   ...Object.values(textScanRoutes),
   ...Object.values(jobStatusRoutes),
   ...Object.values(showcaseRoutes),
+  ...Object.values(reviewRequestRoutes),
 ];

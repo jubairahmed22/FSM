@@ -559,6 +559,7 @@ const EMAIL_LABELS: Record<string, string> = {
   quote: 'Emailed a quote',
   invoice: 'Emailed an invoice',
   visit_customer: 'Emailed a visit update',
+  review_request: 'Asked for a review',
 };
 
 function EmailEntry({ entry }: { entry: TimelineEntry }) {

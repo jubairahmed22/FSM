@@ -366,3 +366,48 @@ describe('[CUS-005] portal sign-in consumer', () => {
     expect(sent[0]!.html).toContain('Sign in as Casey &#60;Home&#62;');
   });
 });
+
+describe('[VIS-030] review request consumer', () => {
+  it('sends the same direct review link once, with no gating or incentive wording', async () => {
+    const sent: OutgoingEmail[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({
+        mailer: { send: async (m) => void sent.push(m) },
+        redis,
+        recordDelivery: async () => undefined,
+      }),
+    );
+    const event: DomainEventJob = {
+      eventId: `evt-${Date.now()}-${Math.random()}`,
+      eventType: 'review.request_email_requested',
+      organizationId: '0190a0a0-0000-7000-8000-000000000001',
+      aggregateType: 'job',
+      aggregateId: '0190a0a0-0000-7000-8000-000000000003',
+      occurredAt: new Date().toISOString(),
+      schemaVersion: 1,
+      payload: {
+        to: 'casey@example.test',
+        organizationDisplayName: 'Acme',
+        customerName: 'Casey <Customer>',
+        reviewUrl: 'https://reviews.example.test/acme',
+        preferencesUrl: 'http://localhost:3000/portal/email-preferences#tok',
+        messageId: '0190a0a0-0000-7000-8000-000000000011',
+      },
+    };
+    await process({ data: event } as unknown as Job<DomainEventJob>);
+    await process({ data: event } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toBe('Acme: would you review our work?');
+    expect(sent[0]!.text).toContain('Leave a review: https://reviews.example.test/acme');
+    expect(sent[0]!.html).toContain('href="https://reviews.example.test/acme"');
+    expect(sent[0]!.html).toContain('Casey &#60;Customer&#62;');
+    expect(sent[0]!.text).toContain('whatever your experience was');
+    for (const banned of [/happy/i, /satisf/i, /discount/i, /reward/i, /5[- ]star/i, /gift/i]) {
+      expect(sent[0]!.text).not.toMatch(banned);
+    }
+    expect(sent[0]!.text).toContain(
+      'Change your preferences: http://localhost:3000/portal/email-preferences#tok',
+    );
+  });
+});

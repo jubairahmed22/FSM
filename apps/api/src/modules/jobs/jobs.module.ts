@@ -5,9 +5,16 @@ import { JobStatusesController } from './job-statuses.controller.js';
 import { JobStatusesService } from './job-statuses.service.js';
 import { JobsController } from './jobs.controller.js';
 import { JobsService } from './jobs.service.js';
+import { ReviewRequestsController } from './review-requests.controller.js';
+import { ReviewRequestsService } from './review-requests.service.js';
 
 @Module({
-  controllers: [JobsController, ChangeOrdersController, JobStatusesController],
-  providers: [JobsService, ChangeOrdersService, JobStatusesService],
+  controllers: [
+    JobsController,
+    ChangeOrdersController,
+    JobStatusesController,
+    ReviewRequestsController,
+  ],
+  providers: [JobsService, ChangeOrdersService, JobStatusesService, ReviewRequestsService],
 })
 export class JobsModule {}

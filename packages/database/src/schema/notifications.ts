@@ -27,6 +27,7 @@ export const NOTIFICATION_TEMPLATES = [
   'request_acknowledgement',
   'portal_sign_in',
   'collaborator_invitation',
+  'review_request',
   'test',
 ] as const;
 export const NOTIFICATION_CATEGORIES = ['schedule', 'quote_responses'] as const;

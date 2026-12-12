@@ -44,6 +44,7 @@ const ACTION_LABELS: Record<string, string> = {
   'job_status.archived': 'Archived a custom job status',
   'job_status.restored': 'Restored a custom job status',
   'job.custom_status_changed': 'Changed a job’s stage',
+  'job.review_requested': 'Asked a customer for a review',
   'showcase.created': 'Started a showcase',
   'showcase.updated': 'Edited a showcase',
   'showcase.archived': 'Archived a showcase',

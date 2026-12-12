@@ -93,6 +93,7 @@ const MESSAGE_ACCESS: Partial<Record<NotificationTemplate, string>> = {
   quote: 'quote.read',
   invoice: 'invoice.read',
   visit_customer: 'job.read',
+  review_request: 'job.read',
 };
 
 const readable = (access: Record<string, string | undefined>, tenant: TenantContext) =>
