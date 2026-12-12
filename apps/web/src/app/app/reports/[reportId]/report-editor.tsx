@@ -30,6 +30,7 @@ interface Draft {
   title: string;
   summary: string;
   includeJobFacts: boolean;
+  watermark: boolean;
   items: ReportItem[];
 }
 
@@ -38,6 +39,7 @@ const draftOf = (r: Report): Draft => ({
   title: r.title,
   summary: r.summary,
   includeJobFacts: r.includeJobFacts,
+  watermark: r.watermark,
   items: r.items,
 });
 const toInput = (i: ReportItem): ReportItemInput =>
@@ -109,6 +111,7 @@ export function ReportEditor({
         title: draft.title,
         summary: draft.summary,
         includeJobFacts: draft.includeJobFacts,
+        watermark: draft.watermark,
         items: draft.items.map(toInput),
         version: report.version,
       },
@@ -249,6 +252,15 @@ export function ReportEditor({
                 className="size-4"
               />
               Show the job number, title and service location on the cover
+            </label>
+            <label className="flex items-center gap-2 text-label">
+              <input
+                type="checkbox"
+                checked={draft.watermark}
+                onChange={(e) => update({ watermark: e.target.checked })}
+                className="size-4"
+              />
+              Put the company logo on every photo in the PDF (set under Settings → Business)
             </label>
 
             <div className="flex flex-wrap items-center justify-between gap-2">

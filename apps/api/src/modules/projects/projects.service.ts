@@ -76,6 +76,8 @@ import { eventEntry, timelineEventColumns } from '../../common/timeline.js';
 import { DATABASE } from '../../database/database.module.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
 import { likeEscape } from '../customers/customer-rules.js';
+import { loadWatermarkProfile, watermarkedJpeg } from '../settings/watermark.js';
+import { exportMarkup } from './export-markup.js';
 
 const projectNotFound = () => new ApiError(404, 'project_not_found', 'Project not found.');
 const mediaNotFound = () => new ApiError(404, 'media_not_found', 'Photo or file not found.');
@@ -1230,6 +1232,79 @@ export class ProjectsService {
       { projectId: asset.projectId, fileName: asset.originalFilename, ...extra },
     );
     return { url, fileName: asset.originalFilename };
+  }
+
+  /**
+   * VIS-010: a JPEG copy of a photo with the company logo on it, made from the preview (or the
+   * blurred copy when the photo has blur areas, VIS-009). The original is never touched, and the
+   * plain download stays available for internal use. Each copy is audited.
+   */
+  watermarked(tenant: TenantContext, id: string): Promise<{ filename: string; body: Buffer }> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const asset = await this.asset(tx, tenant, id);
+      if (asset.kind !== 'photo' || asset.status !== 'ready' || asset.archivedAt) {
+        throw new ApiError(409, 'not_available', 'Only ready photos can be watermarked.');
+      }
+      const profile = await loadWatermarkProfile(tx, org);
+      const logoHead = profile.logoKey ? await this.storage.head(profile.logoKey) : null;
+      if (!profile.logoKey || !logoHead) {
+        throw new ApiError(409, 'no_logo', 'Upload a logo under Settings → Business first.');
+      }
+      const redaction = (await exportMarkup(tx, org, [id])).get(id)?.redaction ?? null;
+      let key: string | null;
+      if (redaction) {
+        if (redaction.status !== 'ready') {
+          throw new ApiError(
+            409,
+            redaction.status === 'pending' ? 'redaction_pending' : 'redaction_failed',
+            redaction.status === 'pending'
+              ? 'The blurred copy is still being made. Try again in a moment.'
+              : 'The blurred copy could not be made, so the photo cannot leave the app.',
+          );
+        }
+        key = redaction.key;
+      } else {
+        const [preview] = await tx
+          .select({ key: mediaVariants.objectKey })
+          .from(mediaVariants)
+          .where(
+            and(
+              eq(mediaVariants.organizationId, org),
+              eq(mediaVariants.assetId, id),
+              eq(mediaVariants.purpose, 'preview'),
+            ),
+          );
+        key = preview?.key ?? null;
+      }
+      const head = key ? await this.storage.head(key) : null;
+      if (!key || !head) {
+        throw new ApiError(409, 'not_available', 'This photo is still being processed.');
+      }
+      const [image, logo] = await Promise.all([
+        this.storage.readPrefix(key, head.size),
+        this.storage.readPrefix(profile.logoKey, logoHead.size),
+      ]);
+      const out = await watermarkedJpeg(Buffer.from(image), Buffer.from(logo), profile);
+      await this.audit(
+        tx,
+        tenant,
+        'media.watermarked_downloaded',
+        { type: 'media', id },
+        {
+          projectId: asset.projectId,
+          fileName: asset.originalFilename,
+          blurred: !!redaction,
+          watermark: {
+            position: profile.position,
+            scalePercent: profile.scalePercent,
+            opacityPercent: profile.opacityPercent,
+          },
+        },
+      );
+      const stem = asset.originalFilename.replace(/\.[^.]*$/, '').replace(/[^\w-]+/g, '-');
+      return { filename: `${stem || 'photo'}-watermarked.jpg`, body: out.data };
+    });
   }
 
   /** VIS-034: the asset's own audit trail, including comments made on it. */

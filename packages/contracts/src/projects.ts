@@ -766,6 +766,19 @@ export const projectRoutes = {
     responses: { 200: MediaDownloadSchema },
     errors: [404, 409],
   }),
+  downloadWatermarked: defineRoute({
+    operationId: 'downloadWatermarkedMedia',
+    method: 'post',
+    path: '/media/{mediaId}/watermarked',
+    summary:
+      'A JPEG copy of a photo with the company logo drawn on it; the original is untouched (VIS-010)',
+    tags: ['Media'],
+    access: read,
+    request: { params: mediaParams },
+    produces: 'image/jpeg',
+    responses: { 200: z.string().meta({ format: 'binary' }) },
+    errors: [404, 409],
+  }),
   mediaHistory: defineRoute({
     operationId: 'mediaHistory',
     method: 'get',

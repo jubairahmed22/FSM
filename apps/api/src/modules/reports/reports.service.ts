@@ -54,6 +54,7 @@ import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
+import { loadWatermarkProfile } from '../settings/watermark.js';
 import { exportMarkup, type ExportMarkup } from '../projects/export-markup.js';
 import { ProjectsService } from '../projects/projects.service.js';
 
@@ -74,8 +75,10 @@ export type StoredPhoto = Omit<ReportPhoto, 'imageUrl'> & { imageKey: string | n
  */
 export type StoredReportContent = Omit<
   ReportContent,
-  'business' | 'items' | 'dateFormat' | 'timeFormat'
+  'business' | 'items' | 'dateFormat' | 'timeFormat' | 'watermark'
 > & {
+  /** Missing on revisions generated before watermarks (VIS-010). */
+  watermark?: ReportContent['watermark'];
   dateFormat?: ReportContent['dateFormat'];
   timeFormat?: ReportContent['timeFormat'];
   business: Omit<ReportContent['business'], 'logoUrl'> & { logoKey: string | null };
@@ -101,6 +104,7 @@ export async function presentReportContent(
     ...content,
     dateFormat: content.dateFormat ?? 'locale',
     timeFormat: content.timeFormat ?? 'locale',
+    watermark: content.watermark ?? null,
     business: {
       ...business,
       logoUrl: logoKey && (await storage.head(logoKey)) ? await sign(logoKey) : null,
@@ -260,6 +264,7 @@ export class ReportsService {
           title: input.title,
           summary: input.summary,
           includeJobFacts: input.includeJobFacts,
+          watermark: input.watermark,
           createdByUserId: tenant.userId,
         })
         .returning();
@@ -551,6 +556,7 @@ export class ReportsService {
       title: report.title,
       summary: report.summary,
       includeJobFacts: report.includeJobFacts,
+      watermark: report.watermark,
       items: await Promise.all(
         items.map(async (i) => {
           if (i.kind === 'photo') {
@@ -850,8 +856,22 @@ export class ReportsService {
         location: report.includeJobFacts ? label : null,
       },
       job: report.includeJobFacts && job ? { number: job.number, title: job.title } : null,
+      watermark: report.watermark ? await this.watermarkFor(tx, org, facts!.logoKey) : null,
       items: frozen,
     };
+  }
+
+  /** VIS-010: the placement frozen into a revision whose PDF carries the logo. */
+  private async watermarkFor(tx: Transaction, org: string, logoKey: string | null) {
+    if (!logoKey || !(await this.storage.head(logoKey))) {
+      throw new ApiError(
+        409,
+        'watermark_needs_logo',
+        'Upload a logo under Settings → Business, or turn off the watermark for this report.',
+      );
+    }
+    const { position, scalePercent, opacityPercent } = await loadWatermarkProfile(tx, org);
+    return { position, scalePercent, opacityPercent };
   }
 
   async revisionRow(

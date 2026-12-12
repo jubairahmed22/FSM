@@ -15,6 +15,7 @@ const ACTION_LABELS: Record<string, string> = {
   'organization.settings_updated': 'Changed business settings',
   'organization.logo_updated': 'Changed the logo',
   'organization.logo_removed': 'Removed the logo',
+  'organization.watermark_updated': 'Changed the logo watermark',
   'request_form.created': 'Created the online request form',
   'request_form.updated': 'Changed the online request form',
   'request_form.token_rotated': 'Replaced the online form link',

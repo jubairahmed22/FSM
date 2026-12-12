@@ -9,7 +9,7 @@ import {
 } from '@fsm/domain';
 import { AnnotationObjectSchema } from './projects.js';
 import { defineRoute } from './route.js';
-import { PostalAddressSchema } from './settings.js';
+import { PostalAddressSchema, WatermarkSettingsSchema } from './settings.js';
 
 const Instant = z.iso.datetime({ offset: true });
 const IsoDate = z.iso.date();
@@ -39,6 +39,8 @@ const EditableFields = {
   title: z.string().trim().min(1, 'Give the report a title').max(200),
   summary: z.string().trim().max(10000),
   includeJobFacts: z.boolean(),
+  /** VIS-010: draw the company logo on every photo in the PDF. Needs a logo. */
+  watermark: z.boolean(),
   /** The complete, ordered list of items; it replaces the current items. */
   items: Items,
 };
@@ -49,6 +51,7 @@ export const CreateReportSchema = z
     ...EditableFields,
     summary: EditableFields.summary.default(''),
     includeJobFacts: EditableFields.includeJobFacts.default(true),
+    watermark: EditableFields.watermark.default(false),
     items: Items.default([]),
   })
   .meta({ id: 'CreateReport' });
@@ -137,6 +140,7 @@ export const ReportSchema = z
     title: z.string(),
     summary: z.string(),
     includeJobFacts: z.boolean(),
+    watermark: z.boolean(),
     items: z.array(ReportItemSchema),
     /** Newest first. */
     revisions: z.array(ReportRevisionSummarySchema),
@@ -195,6 +199,8 @@ export const ReportContentSchema = z
     }),
     customer: z.object({ name: z.string(), location: z.string().nullable() }),
     job: z.object({ number: z.string(), title: z.string() }).nullable(),
+    /** VIS-010: the logo placement frozen at generation; null when the PDF has no watermark. */
+    watermark: WatermarkSettingsSchema.nullable().default(null),
     items: z.array(
       z.discriminatedUnion('kind', [
         z.object({ kind: z.literal('photo'), caption: z.string(), photo: ReportPhotoSchema }),

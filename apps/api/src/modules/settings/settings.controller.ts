@@ -4,6 +4,8 @@ import {
   settingsRoutes,
   type BusinessSettings,
   type UpdateBusinessSettingsInput,
+  type UpdateWatermarkProfileInput,
+  type WatermarkProfile,
 } from '@fsm/contracts';
 import {
   and,
@@ -12,6 +14,7 @@ import {
   eq,
   formatDocumentNumber,
   invoices,
+  mediaWatermarkProfiles,
   newId,
   organizationSettings,
   organizations,
@@ -32,6 +35,7 @@ import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
 import { isOwnUploadKey, sniffImageType, uploadPrefix } from './branding-rules.js';
+import { loadWatermarkProfile } from './watermark.js';
 
 type Settings = Omit<BusinessSettings, 'logoUrl'> & { logoKey: string | null };
 
@@ -216,6 +220,64 @@ export class SettingsController {
     });
     if (previous) await this.storage.delete(previous).catch(() => undefined);
     return { logoUrl: await this.storage.presignDownload(key) };
+  }
+
+  // ---- Watermark (VIS-010) --------------------------------------------------------------------
+
+  @Contract(settingsRoutes.getWatermark)
+  getWatermark(@Tenant() tenant: TenantContext): Promise<WatermarkProfile> {
+    return withTenant(this.database.db, tenant, async (tx) => {
+      const { logoKey, ...profile } = await loadWatermarkProfile(tx, tenant.organizationId);
+      return { ...profile, logoReady: !!logoKey };
+    });
+  }
+
+  @Contract(settingsRoutes.updateWatermark)
+  updateWatermark(
+    @Tenant() tenant: TenantContext,
+    @Input('body') input: UpdateWatermarkProfileInput,
+  ): Promise<WatermarkProfile> {
+    return withTenant(this.database.db, tenant, async (tx) => {
+      const org = tenant.organizationId;
+      // Serialises the first save, when there is no row to lock yet.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('watermark:' || ${org}))`);
+      const before = await loadWatermarkProfile(tx, org, true);
+      if (before.version !== input.version) {
+        throw new ApiError(
+          409,
+          'version_conflict',
+          'Someone else changed this. Reload and try again.',
+        );
+      }
+      const values = {
+        position: input.position,
+        scalePercent: input.scalePercent,
+        opacityPercent: input.opacityPercent,
+      };
+      if (before.version === 0) {
+        await tx.insert(mediaWatermarkProfiles).values({ organizationId: org, ...values });
+      } else {
+        await tx
+          .update(mediaWatermarkProfiles)
+          .set({ ...values, version: before.version + 1 })
+          .where(eq(mediaWatermarkProfiles.organizationId, org));
+      }
+      const changes = Object.fromEntries(
+        (Object.keys(values) as (keyof typeof values)[])
+          .filter((k) => before[k] !== values[k])
+          .map((k) => [k, { from: before[k], to: values[k] }]),
+      );
+      await recordAuditEvent(tx, {
+        organizationId: org,
+        actor: { type: 'user', userId: tenant.userId },
+        action: 'organization.watermark_updated',
+        entityType: 'organization',
+        entityId: org,
+        request: currentRequestContext(),
+        metadata: { changes },
+      });
+      return { ...values, version: before.version + 1, logoReady: !!before.logoKey };
+    });
   }
 
   @Contract(settingsRoutes.removeLogo)

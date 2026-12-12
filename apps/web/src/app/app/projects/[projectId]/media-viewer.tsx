@@ -204,6 +204,38 @@ export function MediaViewer({
     setHistoryVersion((v) => v + 1);
   }
 
+  /** VIS-010: a JPEG with the company logo on it, for sending to customers. */
+  async function downloadWatermarked() {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/v1/media/${m.id}/watermarked`, {
+        method: 'POST',
+        headers: { 'x-organization-id': organizationId },
+      });
+      if (!res.ok) {
+        const problem = (await res.json().catch(() => ({}))) as { detail?: string };
+        return toast(problem.detail ?? 'The copy could not be made.', 'error');
+      }
+      const name =
+        /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ??
+        'photo-watermarked.jpg';
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      toast('Copy with logo downloaded. It is recorded in the item’s history.');
+      setHistoryVersion((v) => v + 1);
+    } catch {
+      toast('Network error. Check your connection and try again.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function restore() {
     setBusy(true);
     const result = await sendJson<Media>(
@@ -618,6 +650,17 @@ export function MediaViewer({
               >
                 <Download aria-hidden="true" className="size-4" />
                 Download original
+              </button>
+            ) : null}
+            {m.kind === 'photo' && m.status === 'ready' && !archived ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void downloadWatermarked()}
+                className={secondaryButton}
+              >
+                <Download aria-hidden="true" className="size-4" />
+                Download with logo
               </button>
             ) : null}
             {archived && canArchive ? (

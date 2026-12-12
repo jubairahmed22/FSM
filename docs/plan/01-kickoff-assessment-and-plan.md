@@ -684,6 +684,10 @@ Automated tests after CRM-006: 1094 unit/integration (domain 141, API 879) and 6
 
 Automated tests after VIS-017: 1098 unit/integration (domain 141, API 883) and 69 Playwright E2E.
 
+**VIS-010 logo watermark (ADR-0005, migration 0044).** Settings → Business has a "Logo watermark" section with position, logo width and opacity, plus a live preview drawn with the same placement rule the server uses (`watermarkPlacement` in `@fsm/domain`). The profile is one row per organization in `media_watermark_profiles` (tenant RLS, never deleted, optimistic version, audited with before and after values). The photo viewer gains "Download with logo": the API makes a JPEG from the preview with sharp, or from the blurred copy for photos with blur areas, refuses while that copy is not ready, and audits each copy. Photo reports gain a watermark switch. The profile in force at generation is frozen into the revision, the worker draws the logo on every photo in the PDF, and a revision whose logo has disappeared fails to render instead of going out unmarked. Originals are never read or written for this. The app, plain and bulk downloads, and checklist PDFs stay unmarked. Share-link galleries are not watermarked yet: that needs stored derivatives, and the traceability row stays at Partly.
+
+Automated tests after VIS-010: 1115 unit/integration (domain 145, worker 28, API 895) and 70 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

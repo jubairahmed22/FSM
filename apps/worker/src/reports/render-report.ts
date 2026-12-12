@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import sharp from 'sharp';
 import { z } from 'zod';
-import { REPORT_TEMPLATE_LABELS, type ReportTemplate } from '@fsm/domain';
+import { REPORT_TEMPLATE_LABELS, type ReportTemplate, type WatermarkProfile } from '@fsm/domain';
 import {
   and,
   eq,
@@ -13,6 +13,7 @@ import {
 } from '@fsm/database';
 import type { DomainEventJob } from '../queues.js';
 import type { MediaStore } from '../media/storage.js';
+import { drawWatermark } from '../media/watermark.js';
 import {
   renderReportPdf,
   type PrintImage,
@@ -31,6 +32,8 @@ type StoredPhoto = PrintPhoto & {
 type StoredContent = Omit<PrintableReport, 'templateLabel' | 'items'> & {
   template: ReportTemplate;
   business: PrintableReport['business'] & { logoKey: string | null };
+  /** VIS-010: logo placement frozen at generation; absent or null for no watermark. */
+  watermark?: WatermarkProfile | null;
   items: (
     | { kind: 'photo'; caption: string; photo: StoredPhoto }
     | { kind: 'comparison'; caption: string; before: StoredPhoto; after: StoredPhoto }
@@ -71,10 +74,18 @@ export function createReportRenderer(deps: { db: Database; store: MediaStore }) 
       const photos = content.items.flatMap((i) =>
         i.kind === 'photo' ? [i.photo] : [i.before, i.after],
       );
+      // A watermarked report never goes out without its logo: a missing logo fails the render.
+      let watermarkLogo: Buffer | null = null;
+      if (content.watermark) {
+        watermarkLogo = content.business.logoKey
+          ? await store.read(content.business.logoKey).catch(() => null)
+          : null;
+        if (!watermarkLogo?.length) throw new Error('watermark logo unavailable');
+      }
       for (const p of photos) {
         if (images.has(p.mediaId)) continue;
         if (!p.imageKey) throw new Error(`photo ${p.mediaId} has no preview`);
-        const { data, info } = await sharp(await store.read(p.imageKey))
+        const printed = await sharp(await store.read(p.imageKey))
           .resize({
             width: PRINT_WIDTH,
             height: PRINT_WIDTH,
@@ -84,7 +95,17 @@ export function createReportRenderer(deps: { db: Database; store: MediaStore }) 
           .flatten({ background: '#ffffff' })
           .jpeg({ quality: 82 })
           .toBuffer({ resolveWithObject: true });
-        images.set(p.mediaId, { data, width: info.width, height: info.height });
+        const image: PrintImage = {
+          data: printed.data,
+          width: printed.info.width,
+          height: printed.info.height,
+        };
+        images.set(
+          p.mediaId,
+          content.watermark && watermarkLogo
+            ? await drawWatermark(image.data, watermarkLogo, content.watermark)
+            : image,
+        );
       }
       let logo: PrintImage | null = null;
       if (content.business.logoKey) {

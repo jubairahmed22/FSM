@@ -19,7 +19,7 @@ test.describe('[ORG-002][CFG-001][PLAT-008] business settings and audit log', ()
 
     await page.getByLabel('Billing email').fill('billing@settings.test');
     await page.getByLabel('Address line 1').fill('1 Main St');
-    await page.getByLabel('City').fill('Springfield');
+    await page.getByLabel('City', { exact: true }).fill('Springfield');
     await page.getByLabel('Time format').selectOption('24h');
     await page.getByLabel('Date format').selectOption('ymd');
     await expect(page.getByTestId('format-preview')).toContainText('2026-03-14');

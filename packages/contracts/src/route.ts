@@ -32,7 +32,7 @@ export interface RouteContract {
    * Media type of the success body. Defaults to JSON; `text/csv` and `application/pdf` routes
    * return `{ filename, body }` and are served as a download.
    */
-  produces?: 'application/json' | 'text/csv' | 'application/pdf';
+  produces?: 'application/json' | 'text/csv' | 'application/pdf' | 'image/jpeg';
   /** Requires an Idempotency-Key header (PRD 9.1). */
   idempotent?: boolean;
   responses: Partial<Record<200 | 201 | 202 | 204, z.ZodType | null>>;

@@ -20300,6 +20300,131 @@
         }
       }
     },
+    "/media/{mediaId}/watermarked": {
+      "post": {
+        "operationId": "downloadWatermarkedMedia",
+        "summary": "A JPEG copy of a photo with the company logo drawn on it; the original is untouched (VIS-010)",
+        "tags": [
+          "Media"
+        ],
+        "parameters": [
+          {
+            "name": "mediaId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": null,
+        "x-any-permission": [
+          "project.read",
+          "project.read_assigned"
+        ]
+      }
+    },
     "/media/bulk-actions": {
       "post": {
         "operationId": "bulkMediaAction",
@@ -33453,6 +33578,214 @@
         }
       }
     },
+    "/settings/branding/watermark": {
+      "get": {
+        "operationId": "getWatermarkProfile",
+        "summary": "How the logo is placed on watermarked photo copies (VIS-010)",
+        "tags": [
+          "Settings"
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatermarkProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": null
+      },
+      "put": {
+        "operationId": "updateWatermarkProfile",
+        "summary": "Change the logo position, size and opacity; 409 if someone else saved since `version`",
+        "tags": [
+          "Settings"
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatermarkProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "organization.settings.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWatermarkProfile"
+              }
+            }
+          }
+        }
+      }
+    },
     "/settings/business": {
       "get": {
         "operationId": "getBusinessSettings",
@@ -35798,6 +36131,9 @@
               "includeJobFacts": {
                 "type": "boolean"
               },
+              "watermark": {
+                "type": "boolean"
+              },
               "items": {
                 "type": "array",
                 "items": {
@@ -35858,6 +36194,7 @@
               "title",
               "summary",
               "includeJobFacts",
+              "watermark",
               "items",
               "revisions",
               "createdBy",
@@ -42728,6 +43065,10 @@
               },
               "includeJobFacts": {
                 "default": true,
+                "type": "boolean"
+              },
+              "watermark": {
+                "default": false,
                 "type": "boolean"
               },
               "items": {
@@ -54610,6 +54951,17 @@
                   }
                 ]
               },
+              "watermark": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WatermarkSettings"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "items": {
                 "type": "array",
                 "items": {
@@ -54870,6 +55222,7 @@
               "business",
               "customer",
               "job",
+              "watermark",
               "items"
             ],
             "additionalProperties": false
@@ -54908,6 +55261,37 @@
               "line1",
               "city",
               "countryCode"
+            ],
+            "additionalProperties": false
+          },
+          "WatermarkSettings": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "string",
+                "enum": [
+                  "top_left",
+                  "top_right",
+                  "center",
+                  "bottom_left",
+                  "bottom_right"
+                ]
+              },
+              "scalePercent": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 50
+              },
+              "opacityPercent": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "position",
+              "scalePercent",
+              "opacityPercent"
             ],
             "additionalProperties": false
           },
@@ -57411,6 +57795,9 @@
               "includeJobFacts": {
                 "type": "boolean"
               },
+              "watermark": {
+                "type": "boolean"
+              },
               "items": {
                 "type": "array",
                 "items": {
@@ -57471,6 +57858,7 @@
               "title",
               "summary",
               "includeJobFacts",
+              "watermark",
               "items",
               "revisions",
               "createdBy",
@@ -58010,6 +58398,17 @@
                   }
                 ]
               },
+              "watermark": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/WatermarkSettings"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "items": {
                 "type": "array",
                 "items": {
@@ -58270,6 +58669,7 @@
               "business",
               "customer",
               "job",
+              "watermark",
               "items"
             ],
             "additionalProperties": false
@@ -58308,6 +58708,37 @@
               "line1",
               "city",
               "countryCode"
+            ],
+            "additionalProperties": false
+          },
+          "WatermarkSettings": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "string",
+                "enum": [
+                  "top_left",
+                  "top_right",
+                  "center",
+                  "bottom_left",
+                  "bottom_right"
+                ]
+              },
+              "scalePercent": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 50
+              },
+              "opacityPercent": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "position",
+              "scalePercent",
+              "opacityPercent"
             ],
             "additionalProperties": false
           },
@@ -63380,6 +63811,9 @@
               "includeJobFacts": {
                 "type": "boolean"
               },
+              "watermark": {
+                "type": "boolean"
+              },
               "items": {
                 "maxItems": 60,
                 "type": "array",
@@ -63969,6 +64403,47 @@
             },
             "required": [
               "reason"
+            ]
+          }
+        }
+      },
+      "UpdateWatermarkProfile": {
+        "$ref": "#/$defs/UpdateWatermarkProfile",
+        "$defs": {
+          "UpdateWatermarkProfile": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "string",
+                "enum": [
+                  "top_left",
+                  "top_right",
+                  "center",
+                  "bottom_left",
+                  "bottom_right"
+                ]
+              },
+              "scalePercent": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 50
+              },
+              "opacityPercent": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 100
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "position",
+              "scalePercent",
+              "opacityPercent",
+              "version"
             ]
           }
         }
@@ -64769,6 +65244,52 @@
               "version",
               "reason"
             ]
+          }
+        }
+      },
+      "WatermarkProfile": {
+        "$ref": "#/$defs/WatermarkProfile",
+        "$defs": {
+          "WatermarkProfile": {
+            "type": "object",
+            "properties": {
+              "position": {
+                "type": "string",
+                "enum": [
+                  "top_left",
+                  "top_right",
+                  "center",
+                  "bottom_left",
+                  "bottom_right"
+                ]
+              },
+              "scalePercent": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 50
+              },
+              "opacityPercent": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 100
+              },
+              "logoReady": {
+                "type": "boolean"
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "position",
+              "scalePercent",
+              "opacityPercent",
+              "logoReady",
+              "version"
+            ],
+            "additionalProperties": false
           }
         }
       }

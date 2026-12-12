@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 import { createDatabase, type DatabaseHandle } from '@fsm/database';
+import { drawWatermark } from '../src/media/watermark.js';
 import { createReportRenderer, reportPdfKey } from '../src/reports/render-report.js';
 import type { MediaStore } from '../src/media/storage.js';
 import type { DomainEventJob } from '../src/queues.js';
@@ -94,7 +95,11 @@ describe('[VIS-021] report PDF rendering', () => {
     annotations,
   });
 
-  async function revision(items: unknown[], logoKey: string | null = null) {
+  async function revision(
+    items: unknown[],
+    logoKey: string | null = null,
+    extra: Record<string, unknown> = {},
+  ) {
     const reportId = uuidv7();
     const revisionId = uuidv7();
     await sql.query(
@@ -121,6 +126,7 @@ describe('[VIS-021] report PDF rendering', () => {
       customer: { name: 'Pat Media', location: '9 Elm St, Springfield' },
       job: { number: 'J-0001', title: 'Kitchen remodel' },
       items,
+      ...extra,
     };
     await sql.query(
       `insert into report_revisions (id, organization_id, report_id, revision, content, created_by_user_id)
@@ -285,5 +291,61 @@ describe('[VIS-021] report PDF rendering', () => {
       [orgId, bad.reportId],
     );
     expect(audit.rows.map((x) => x.action)).toEqual(['report.render_failed']);
+  });
+
+  it('[VIS-010] draws the logo where the frozen profile says, and fails without the logo', async () => {
+    const logo = await sharp({
+      create: { width: 200, height: 100, channels: 4, background: '#ff0000' },
+    })
+      .png()
+      .toBuffer();
+    const base = await sharp({
+      create: { width: 1000, height: 500, channels: 3, background: '#0000ff' },
+    })
+      .jpeg()
+      .toBuffer();
+    const pixel = async (img: Buffer, x: number, y: number) => {
+      const { data, info } = await sharp(img).raw().toBuffer({ resolveWithObject: true });
+      const i = (y * info.width + x) * info.channels;
+      return [data[i]!, data[i + 1]!, data[i + 2]!];
+    };
+    const marked = await drawWatermark(base, logo, {
+      position: 'bottom_right',
+      scalePercent: 20,
+      opacityPercent: 100,
+    });
+    expect([marked.width, marked.height]).toEqual([1000, 500]);
+    // 20% of 1000 wide = 200 x 100, 15 px in from the bottom-right corner.
+    const [r1, , b1] = await pixel(marked.data, 1000 - 15 - 100, 500 - 15 - 50);
+    expect(r1).toBeGreaterThan(200);
+    expect(b1).toBeLessThan(60);
+    const [r2, , b2] = await pixel(marked.data, 100, 100);
+    expect(r2).toBeLessThan(60);
+    expect(b2).toBeGreaterThan(200);
+    // Half opacity mixes the logo with the photo.
+    const faded = await drawWatermark(base, logo, {
+      position: 'bottom_right',
+      scalePercent: 20,
+      opacityPercent: 50,
+    });
+    const [r3, , b3] = await pixel(faded.data, 1000 - 15 - 100, 500 - 15 - 50);
+    expect(r3).toBeGreaterThan(90);
+    expect(r3).toBeLessThan(170);
+    expect(b3).toBeGreaterThan(90);
+
+    const { objects, store } = memoryStore();
+    const a = uuidv7();
+    objects.set(`preview/${a}`, await webp('#3a7'));
+    objects.set('logo', logo);
+    const watermark = { position: 'top_left', scalePercent: 15, opacityPercent: 60 };
+    const items = [{ kind: 'photo', caption: 'Done', photo: photo(a, `preview/${a}`) }];
+    const render = createReportRenderer({ db: database.db, store });
+    const ok = await revision(items, 'logo', { watermark });
+    await render(event(ok.revisionId), logger);
+    expect((await row(ok.revisionId)).pdf_status).toBe('ready');
+
+    const missing = await revision(items, 'gone', { watermark });
+    await render(event(missing.revisionId), logger);
+    expect(await row(missing.revisionId)).toMatchObject({ pdf_status: 'failed' });
   });
 });

@@ -159,6 +159,11 @@ export class ProjectsController {
     return this.projects.downloadMedia(t, p.mediaId);
   }
 
+  @Contract(projectRoutes.downloadWatermarked)
+  downloadWatermarked(@Tenant() t: TenantContext, @Input('params') p: MediaParams) {
+    return this.projects.watermarked(t, p.mediaId);
+  }
+
   @Contract(projectRoutes.mediaHistory)
   mediaHistory(@Tenant() t: TenantContext, @Input('params') p: MediaParams) {
     return this.projects.mediaHistory(t, p.mediaId);

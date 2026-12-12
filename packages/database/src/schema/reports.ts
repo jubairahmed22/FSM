@@ -52,6 +52,8 @@ export const projectReports = pgTable(
     summary: text().notNull().default(''),
     /** Show job number, title and service location on the cover. */
     includeJobFacts: boolean().notNull().default(true),
+    /** VIS-010: draw the company logo on every photo of the PDF. */
+    watermark: boolean().notNull().default(false),
     createdByUserId: uuid().notNull(),
     archivedAt: timestamp({ withTimezone: true }),
     version: integer().notNull().default(1),

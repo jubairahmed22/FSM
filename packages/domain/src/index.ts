@@ -24,3 +24,4 @@ export * from './recurrence.js';
 export * from './suggestions.js';
 export * from './price-books.js';
 export * from './custom-fields.js';
+export * from './watermark.js';

@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { DATE_FORMATS, DEPOSIT_POLICIES, TIME_FORMATS, businessHoursProblems } from '@fsm/domain';
+import {
+  DATE_FORMATS,
+  DEPOSIT_POLICIES,
+  TIME_FORMATS,
+  WATERMARK_OPACITY,
+  WATERMARK_POSITIONS,
+  WATERMARK_SCALE,
+  businessHoursProblems,
+} from '@fsm/domain';
 import { TaxRateSchema } from './catalog.js';
 import { CreateOrganizationSchema } from './organizations.js';
 import { defineRoute } from './route.js';
@@ -156,6 +164,36 @@ export const ConfirmLogoSchema = z
 
 export const LogoSchema = z.object({ logoUrl: z.string() }).meta({ id: 'Logo' });
 
+// ---- Logo watermark (VIS-010) --------------------------------------------------------------------
+
+const WatermarkFields = {
+  position: z.enum(WATERMARK_POSITIONS),
+  /** Logo width as a percentage of the photo's width. */
+  scalePercent: z.int().min(WATERMARK_SCALE.min).max(WATERMARK_SCALE.max),
+  opacityPercent: z.int().min(WATERMARK_OPACITY.min).max(WATERMARK_OPACITY.max),
+};
+
+/** How the logo is drawn on customer-facing copies of photos, as frozen into an export. */
+export const WatermarkSettingsSchema = z.object(WatermarkFields).meta({ id: 'WatermarkSettings' });
+
+export const WatermarkProfileSchema = z
+  .object({
+    ...WatermarkFields,
+    /** False until a logo is uploaded: nothing can be watermarked without one. */
+    logoReady: z.boolean(),
+    /** 0 until the profile is first saved. */
+    version: z.int().min(0),
+  })
+  .meta({ id: 'WatermarkProfile' });
+
+export const UpdateWatermarkProfileSchema = z
+  .object({ ...WatermarkFields, version: z.int().min(0) })
+  .meta({ id: 'UpdateWatermarkProfile' });
+
+export type WatermarkSettings = z.infer<typeof WatermarkSettingsSchema>;
+export type WatermarkProfile = z.infer<typeof WatermarkProfileSchema>;
+export type UpdateWatermarkProfileInput = z.output<typeof UpdateWatermarkProfileSchema>;
+
 export type BusinessSettings = z.infer<typeof BusinessSettingsSchema>;
 export type UpdateBusinessSettingsInput = z.output<typeof UpdateBusinessSettingsSchema>;
 
@@ -200,6 +238,27 @@ export const settingsRoutes = {
     access: { kind: 'organization', permission: 'organization.settings.manage' },
     request: { body: ConfirmLogoSchema },
     responses: { 200: LogoSchema },
+  }),
+  getWatermark: defineRoute({
+    operationId: 'getWatermarkProfile',
+    method: 'get',
+    path: '/settings/branding/watermark',
+    summary: 'How the logo is placed on watermarked photo copies (VIS-010)',
+    tags: ['Settings'],
+    access: { kind: 'organization' },
+    responses: { 200: WatermarkProfileSchema },
+  }),
+  updateWatermark: defineRoute({
+    operationId: 'updateWatermarkProfile',
+    method: 'put',
+    path: '/settings/branding/watermark',
+    summary:
+      'Change the logo position, size and opacity; 409 if someone else saved since `version`',
+    tags: ['Settings'],
+    access: { kind: 'organization', permission: 'organization.settings.manage' },
+    request: { body: UpdateWatermarkProfileSchema },
+    responses: { 200: WatermarkProfileSchema },
+    errors: [409],
   }),
   removeLogo: defineRoute({
     operationId: 'removeLogo',
