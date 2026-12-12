@@ -27457,11 +27457,35 @@
                                 },
                                 "label": {
                                   "type": "string"
+                                },
+                                "coordinates": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "latitude": {
+                                          "type": "number"
+                                        },
+                                        "longitude": {
+                                          "type": "number"
+                                        }
+                                      },
+                                      "required": [
+                                        "latitude",
+                                        "longitude"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
                                 }
                               },
                               "required": [
                                 "id",
-                                "label"
+                                "label",
+                                "coordinates"
                               ],
                               "additionalProperties": false
                             },
@@ -46250,6 +46274,29 @@
               "location": {
                 "type": "string"
               },
+              "coordinates": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number"
+                      },
+                      "longitude": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "assignments": {
                 "type": "array",
                 "items": {
@@ -46298,6 +46345,7 @@
               "job",
               "customer",
               "location",
+              "coordinates",
               "assignments",
               "version"
             ],
@@ -55037,6 +55085,29 @@
               "location": {
                 "type": "string"
               },
+              "coordinates": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number"
+                      },
+                      "longitude": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "assignments": {
                 "type": "array",
                 "items": {
@@ -55085,6 +55156,7 @@
               "job",
               "customer",
               "location",
+              "coordinates",
               "assignments",
               "version"
             ],
@@ -63122,11 +63194,35 @@
                       },
                       "label": {
                         "type": "string"
+                      },
+                      "coordinates": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "latitude": {
+                                "type": "number"
+                              },
+                              "longitude": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "latitude",
+                              "longitude"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
                       "id",
-                      "label"
+                      "label",
+                      "coordinates"
                     ],
                     "additionalProperties": false
                   },
@@ -63526,11 +63622,35 @@
                       },
                       "label": {
                         "type": "string"
+                      },
+                      "coordinates": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "latitude": {
+                                "type": "number"
+                              },
+                              "longitude": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "latitude",
+                              "longitude"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
                       "id",
-                      "label"
+                      "label",
+                      "coordinates"
                     ],
                     "additionalProperties": false
                   },
@@ -63838,11 +63958,35 @@
                       },
                       "label": {
                         "type": "string"
+                      },
+                      "coordinates": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "latitude": {
+                                "type": "number"
+                              },
+                              "longitude": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "latitude",
+                              "longitude"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
                       "id",
-                      "label"
+                      "label",
+                      "coordinates"
                     ],
                     "additionalProperties": false
                   },
@@ -71269,6 +71413,29 @@
               "location": {
                 "type": "string"
               },
+              "coordinates": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "latitude": {
+                        "type": "number"
+                      },
+                      "longitude": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "latitude",
+                      "longitude"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "assignments": {
                 "type": "array",
                 "items": {
@@ -71317,6 +71484,7 @@
               "job",
               "customer",
               "location",
+              "coordinates",
               "assignments",
               "version"
             ],

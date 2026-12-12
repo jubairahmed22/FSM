@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
-import { ShieldAlert } from 'lucide-react';
+import Link from 'next/link';
+import { Map as MapIcon, ShieldAlert } from 'lucide-react';
 import type { DispatchQueue, Schedule } from '@fsm/contracts';
 import { instantToWallTime, wallTimeToInstant } from '@fsm/domain';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
+import { secondaryButton } from '@/components/ui';
 import { ScheduleBoard } from './schedule-board';
 
 export const metadata: Metadata = { title: 'Schedule' };
@@ -70,6 +72,12 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
       <PageHeader
         title="Schedule"
         description="Book visits, assign technicians and see who is away. Times are in the organization’s time zone."
+        actions={
+          <Link href={`/app/schedule/map?date=${date}`} className={secondaryButton}>
+            <MapIcon aria-hidden="true" className="size-4" />
+            Map
+          </Link>
+        }
       />
       {schedule && queue ? (
         <ScheduleBoard

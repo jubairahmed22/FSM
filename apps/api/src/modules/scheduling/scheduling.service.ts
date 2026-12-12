@@ -81,6 +81,8 @@ export class SchedulingService {
           name: serviceLocations.name,
           line1: serviceLocations.line1,
           city: serviceLocations.city,
+          latitude: serviceLocations.latitude,
+          longitude: serviceLocations.longitude,
         },
       })
       .from(jobVisits)
@@ -131,6 +133,10 @@ export class SchedulingService {
       job: r.job,
       customer: r.customer,
       location: [r.location.name, r.location.line1, r.location.city].filter(Boolean).join(', '),
+      coordinates:
+        r.location.latitude !== null && r.location.longitude !== null
+          ? { latitude: Number(r.location.latitude), longitude: Number(r.location.longitude) }
+          : null,
       assignments: assignments
         .filter((a) => a.visitId === r.visit.id)
         .map((a) => ({ userId: a.userId, name: a.name, status: a.status })),

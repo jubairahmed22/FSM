@@ -23,6 +23,7 @@ import {
   AddLocationForm,
   ArchiveButton,
   ContactActions,
+  LocationCoordinatesForm,
   LocationStatusButton,
   NoteForm,
 } from './profile-client';
@@ -389,11 +390,19 @@ export default async function CustomerPage({
                         .join(', ')}
                     </address>
                     <p className="text-caption text-secondary">Time zone: {l.timezone}</p>
+                    <p className="text-caption text-secondary" data-testid="location-coordinates">
+                      {l.latitude !== null && l.longitude !== null
+                        ? `Map position: ${l.latitude}, ${l.longitude}`
+                        : 'No map position'}
+                    </p>
                     {l.accessInstructions ? (
                       <p className="mt-1 text-label">Access: {l.accessInstructions}</p>
                     ) : null}
                     {can('customer.update') ? (
-                      <LocationStatusButton organizationId={organization.id} location={l} />
+                      <>
+                        <LocationStatusButton organizationId={organization.id} location={l} />
+                        <LocationCoordinatesForm organizationId={organization.id} location={l} />
+                      </>
                     ) : null}
                   </li>
                 ))}

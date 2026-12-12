@@ -52,7 +52,14 @@ export const ProjectSummarySchema = z
     name: z.string(),
     status: z.enum(['active', 'completed']),
     customer: Ref,
-    serviceLocation: z.object({ id: z.uuid(), label: z.string() }).nullable(),
+    serviceLocation: z
+      .object({
+        id: z.uuid(),
+        label: z.string(),
+        /** SCH-006 / VIS-014: where the location is on a map, when recorded. */
+        coordinates: z.object({ latitude: z.number(), longitude: z.number() }).nullable(),
+      })
+      .nullable(),
     /** The job this is the primary project of (C.1), if any. */
     job: z
       .object({ id: z.uuid(), number: z.string(), title: z.string(), status: z.enum(JOB_STATUSES) })

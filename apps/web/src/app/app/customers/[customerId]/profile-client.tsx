@@ -197,6 +197,14 @@ function useForm() {
 const value = (form: HTMLFormElement, name: string) =>
   String(new FormData(form).get(name) ?? '').trim();
 
+/** A blank box means "not recorded"; anything else goes to the API to be checked. */
+function coordinate(form: HTMLFormElement, name: string): number | string | null {
+  const raw = value(form, name);
+  if (raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : raw;
+}
+
 export function AddContactForm({
   organizationId,
   customerId,
@@ -294,6 +302,8 @@ export function AddLocationForm({
             postalCode: value(f, 'locPostal'),
             countryCode: value(f, 'locCountry').toUpperCase(),
             accessInstructions: value(f, 'locAccess'),
+            latitude: coordinate(f, 'locLat'),
+            longitude: coordinate(f, 'locLng'),
           },
           organizationId,
         );
@@ -332,6 +342,32 @@ export function AddLocationForm({
             <TextInput id="locAccess" />
           </Field>
         </div>
+        <Field
+          id="locLat"
+          label="Latitude (optional)"
+          hint="Decimal degrees, for the map"
+          error={errors.latitude}
+        >
+          <TextInput
+            id="locLat"
+            inputMode="decimal"
+            hint="Decimal degrees, for the map"
+            error={errors.latitude}
+          />
+        </Field>
+        <Field
+          id="locLng"
+          label="Longitude (optional)"
+          hint="Decimal degrees, for the map"
+          error={errors.longitude}
+        >
+          <TextInput
+            id="locLng"
+            inputMode="decimal"
+            hint="Decimal degrees, for the map"
+            error={errors.longitude}
+          />
+        </Field>
       </div>
       <div className="flex gap-2">
         <PrimaryButton pending={pending}>Save location</PrimaryButton>
@@ -376,6 +412,93 @@ export function NoteForm({
       </Field>
       <div>
         <PrimaryButton pending={pending}>Add note</PrimaryButton>
+      </div>
+    </form>
+  );
+}
+
+/** SCH-006 / VIS-014: record or clear where an existing location sits on the map. */
+export function LocationCoordinatesForm({
+  organizationId,
+  location,
+}: {
+  organizationId: string;
+  location: ServiceLocation;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [alert, setAlert] = useState<string | null>(null);
+  const label = location.name ?? location.line1;
+  if (!open) {
+    return (
+      <button type="button" className={`${secondary} mt-2`} onClick={() => setOpen(true)}>
+        {location.latitude === null ? 'Set map position' : 'Change map position'}
+        <span className="sr-only"> for {label}</span>
+      </button>
+    );
+  }
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const f = event.currentTarget;
+    setPending(true);
+    setErrors({});
+    setAlert(null);
+    const result = await sendJson(
+      `/api/v1/locations/${location.id}`,
+      {
+        version: location.version,
+        latitude: coordinate(f, 'lat'),
+        longitude: coordinate(f, 'lng'),
+      },
+      { method: 'PATCH', organizationId },
+    );
+    setPending(false);
+    if (result.ok) {
+      setOpen(false);
+      router.refresh();
+    } else if (result.status === 422) {
+      setErrors(fieldErrors(result.problem));
+    } else {
+      setAlert(result.problem.detail ?? 'That was not saved. Try again.');
+    }
+  }
+  const latId = `lat-${location.id}`;
+  const lngId = `lng-${location.id}`;
+  return (
+    <form
+      className="mt-2 grid gap-2 rounded-md border border-border p-2"
+      aria-label={`Map position for ${label}`}
+      onSubmit={save}
+    >
+      {alert ? <FormAlert>{alert}</FormAlert> : null}
+      <p className="text-caption text-secondary">Leave both blank to remove it from the map.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field id={latId} label="Latitude" error={errors.latitude}>
+          <TextInput
+            id={latId}
+            name="lat"
+            inputMode="decimal"
+            defaultValue={location.latitude ?? ''}
+            error={errors.latitude}
+          />
+        </Field>
+        <Field id={lngId} label="Longitude" error={errors.longitude}>
+          <TextInput
+            id={lngId}
+            name="lng"
+            inputMode="decimal"
+            defaultValue={location.longitude ?? ''}
+            error={errors.longitude}
+          />
+        </Field>
+      </div>
+      <div className="flex gap-2">
+        <PrimaryButton pending={pending}>Save position</PrimaryButton>
+        <button type="button" className={secondary} onClick={() => setOpen(false)}>
+          Cancel
+        </button>
       </div>
     </form>
   );

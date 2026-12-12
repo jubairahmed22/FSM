@@ -730,6 +730,10 @@ Automated tests after VIS-008: 1292 unit/integration (domain 158, contracts 9, d
 
 Automated tests after CFG-002 custom statuses: 1307 unit/integration (domain 159, contracts 9, database 38, worker 36, API 1065) and 80 Playwright E2E.
 
+**SCH-006 schedule map and VIS-014 project map (ADR-0006, no migration).** Service locations already had latitude/longitude columns; the location form now takes them, and an existing location's position can be set, changed or cleared. Schedule → Map shows a day's visits pinned with who is assigned and a technician filter, and Projects → Map pins active projects; both pages list everything beside the map, including what has no position. They read the existing schedule and project endpoints, so the same permissions apply. ASSUMPTION: positions are entered by hand until a geocoding provider is chosen, and no live technician location is tracked, so "location privacy" is met by showing only customer service locations. The base map is a deployment setting (`MAP_TILES_URL`, `MAP_ATTRIBUTION`); without it the points are drawn on a plain grid. No map library was added.
+
+Automated tests after the maps: 1309 unit/integration (domain 159, contracts 9, database 38, worker 36, API 1067) and 81 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

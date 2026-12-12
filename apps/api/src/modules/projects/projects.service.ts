@@ -112,6 +112,8 @@ export type ProjectRow = {
   locationName: string | null;
   locationLine1: string | null;
   locationCity: string | null;
+  locationLatitude: string | null;
+  locationLongitude: string | null;
   jobNumber: string | null;
   jobTitle: string | null;
   jobStatus: string | null;
@@ -212,6 +214,8 @@ export class ProjectsService {
         locationName: serviceLocations.name,
         locationLine1: serviceLocations.line1,
         locationCity: serviceLocations.city,
+        locationLatitude: serviceLocations.latitude,
+        locationLongitude: serviceLocations.longitude,
         jobNumber: jobs.number,
         jobTitle: jobs.title,
         jobStatus: jobs.status,
@@ -263,6 +267,13 @@ export class ProjectsService {
               label: [row.locationName, row.locationLine1, row.locationCity]
                 .filter(Boolean)
                 .join(', '),
+              coordinates:
+                row.locationLatitude !== null && row.locationLongitude !== null
+                  ? {
+                      latitude: Number(row.locationLatitude),
+                      longitude: Number(row.locationLongitude),
+                    }
+                  : null,
             }
           : null,
       job:

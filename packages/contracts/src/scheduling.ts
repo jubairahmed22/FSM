@@ -70,6 +70,8 @@ export const ScheduleVisitSchema = z
     }),
     customer: z.object({ id: z.uuid(), name: z.string() }),
     location: z.string(),
+    /** SCH-006: the service location on a map, when its coordinates are recorded. */
+    coordinates: z.object({ latitude: z.number(), longitude: z.number() }).nullable(),
     assignments: z.array(
       z.object({ userId: z.uuid(), name: z.string(), status: z.enum(ASSIGNMENT_STATUSES) }),
     ),

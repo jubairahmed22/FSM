@@ -1,6 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Camera, Columns3, FolderKanban, Images, Plus, ShieldAlert } from 'lucide-react';
+import {
+  Camera,
+  Columns3,
+  FolderKanban,
+  Images,
+  Map as MapIcon,
+  Plus,
+  ShieldAlert,
+} from 'lucide-react';
 import type { MediaTagSummary, ProjectGroup, ProjectSummary, ProjectView } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
@@ -105,6 +113,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         }
         actions={
           <div className="flex flex-wrap gap-2">
+            <Link href="/app/projects/map" className={secondaryButton}>
+              <MapIcon aria-hidden="true" className="size-4" />
+              Map
+            </Link>
             <Link href="/app/projects/boards" className={secondaryButton}>
               <Columns3 aria-hidden="true" className="size-4" />
               Boards
