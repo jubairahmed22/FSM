@@ -11,6 +11,7 @@ import type {
 } from '@fsm/contracts';
 import { useFeedback } from '@/components/feedback';
 import { useDisplayFormat } from '@/components/display-format';
+import { PdfDownload } from '@/components/pdf-download';
 import { ReasonDialog } from '@/components/reason-dialog';
 import { Field, Select } from '@/components/form';
 import { primaryButton, secondaryButton } from '@/components/ui';
@@ -265,6 +266,13 @@ export function RequirementsPanel({
                   ) : null}
                 </div>
               ) : null}
+              <div className="flex justify-end">
+                <PdfDownload
+                  path={`/api/v1/checklist-runs/${run.id}/pdf`}
+                  organizationId={organizationId}
+                  label="Download checklist PDF"
+                />
+              </div>
             </article>
           );
         })}

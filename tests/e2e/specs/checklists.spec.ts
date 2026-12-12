@@ -19,7 +19,7 @@ async function get<T>(page: Page, organizationId: string, path: string) {
   return (await res.json()) as T;
 }
 
-test.describe('[VIS-016][JOB-004][JOB-005] checklists and completion requirements', () => {
+test.describe('[VIS-016][VIS-017][JOB-004][JOB-005] checklists and completion requirements', () => {
   test('a required checklist blocks completion until evidence or an audited exception', async ({
     page,
   }) => {
@@ -96,6 +96,12 @@ test.describe('[VIS-016][JOB-004][JOB-005] checklists and completion requirement
     await expect(page.getByText('Nothing is blocking completion.')).toBeVisible();
     await page.getByRole('button', { name: 'Complete job' }).click();
     await expect(page.getByTestId('job-status')).toHaveText('Completed');
+
+    // VIS-017: the submitted checklist downloads as a PDF with its answers and exceptions.
+    const downloading = page.waitForEvent('download');
+    await run.getByRole('button', { name: 'Download checklist PDF' }).click();
+    const pdf = await downloading;
+    expect(pdf.suggestedFilename()).toMatch(/-boiler-safety\.pdf$/);
 
     const audit = await get<{ data: { action: string; metadata: Record<string, unknown> }[] }>(
       page,

@@ -680,6 +680,10 @@ Automated tests after CUS-005: 1077 unit/integration (worker 27, API 868) and 68
 
 Automated tests after CRM-006: 1094 unit/integration (domain 141, API 879) and 69 Playwright E2E.
 
+**VIS-017 checklist PDF.** Each checklist on a job has a "Download checklist PDF" button. The API renders the PDF on request with pdfkit from the checklist's current state, so an open checklist prints as "In progress — not yet submitted" and a submitted one shows who submitted it and when. The PDF lists every field with its answer, exception or gap; evidence photos re-encoded to JPEG from their thumbnails with sharp; the signatures of the same visit, or of the whole job for a job-wide checklist, with their consent statement and image hash; and a footer on every page naming the job, project and checklist. Blur is honoured as in every other export (VIS-009): a photo with blur areas prints only from its blurred copy and is otherwise left out with a note. Access follows the job (office readers and assigned technicians), and every export is audited.
+
+Automated tests after VIS-017: 1098 unit/integration (domain 141, API 883) and 69 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

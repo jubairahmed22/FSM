@@ -130,6 +130,11 @@ export class ChecklistsController {
     return this.checklists.cancel(t, p.runId, b);
   }
 
+  @Contract(checklistRoutes.pdf)
+  pdf(@Tenant() t: TenantContext, @Input('params') p: RunParams) {
+    return this.checklists.pdf(t, p.runId);
+  }
+
   @Contract(checklistRoutes.signatures)
   signatures(@Tenant() t: TenantContext, @Input('params') p: JobParams) {
     return this.checklists.signatures(t, p.jobId);

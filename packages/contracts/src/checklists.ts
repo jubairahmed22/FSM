@@ -411,6 +411,19 @@ export const checklistRoutes = {
     responses: { 200: ChecklistRunSchema },
     errors: [404, 409],
   }),
+  pdf: defineRoute({
+    operationId: 'getChecklistPdf',
+    method: 'get',
+    path: '/checklist-runs/{runId}/pdf',
+    summary:
+      'PDF of a checklist with its answers, evidence photos, signatures and job and project (VIS-017)',
+    tags: ['Checklists'],
+    access: jobRead,
+    request: { params: runParams },
+    produces: 'application/pdf',
+    responses: { 200: z.string().meta({ format: 'binary' }) },
+    errors: [404],
+  }),
   signatures: defineRoute({
     operationId: 'listJobSignatures',
     method: 'get',

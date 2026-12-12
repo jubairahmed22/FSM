@@ -22,10 +22,18 @@ import {
   type ChecklistField,
   type JobStatus,
 } from '@fsm/domain';
+import sharp from 'sharp';
 import {
   and,
   asc,
   checklistRuns,
+  customers,
+  inArray,
+  mediaAssets,
+  mediaVariants,
+  organizations,
+  serviceLocations,
+  users,
   checklistTemplates,
   checklistTemplateVersions,
   desc,
@@ -45,6 +53,10 @@ import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
+import { ObjectStorage, STORAGE } from '../../storage/storage.js';
+import { exportMarkup } from '../projects/export-markup.js';
+import { organizationCalendar } from '../scheduling/availability.js';
+import { renderChecklistPdf, type PrintPhoto } from './checklist-pdf.js';
 import {
   applyAnswer,
   applyException,
@@ -78,7 +90,10 @@ function sameFields(a: unknown, b: unknown) {
  */
 @Injectable()
 export class ChecklistsService {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: DatabaseHandle,
+    @Inject(STORAGE) private readonly storage: ObjectStorage,
+  ) {}
 
   private tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
     return withTenant(this.database.db, tenant, fn);
@@ -413,7 +428,13 @@ export class ChecklistsService {
     return job;
   }
 
-  private async runJob(tx: Transaction, tenant: TenantContext, runId: string, access: Access) {
+  private async runJob(
+    tx: Transaction,
+    tenant: TenantContext,
+    runId: string,
+    access: Access,
+    lock = true,
+  ) {
     const [ref] = await tx
       .select({ jobId: checklistRuns.jobId })
       .from(checklistRuns)
@@ -422,7 +443,7 @@ export class ChecklistsService {
       );
     if (!ref) throw new ApiError(404, 'checklist_not_found', 'Checklist not found.');
     try {
-      return await this.job(tx, tenant, ref.jobId, access, true);
+      return await this.job(tx, tenant, ref.jobId, access, lock);
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {
         throw new ApiError(404, 'checklist_not_found', 'Checklist not found.');
@@ -578,6 +599,181 @@ export class ChecklistsService {
       });
       return loadRun(tx, tenant.organizationId, runId);
     });
+  }
+
+  // ---- PDF (VIS-017) ---------------------------------------------------------------------------
+
+  /**
+   * The checklist as a PDF, drawn on request from its current answers. Evidence photos print from
+   * their thumbnails; a photo with blurred areas prints only from its blurred copy (VIS-009), and
+   * is left out while that copy is not ready. Every export is audited.
+   */
+  pdf(tenant: TenantContext, runId: string): Promise<{ filename: string; body: Buffer }> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const job = await this.runJob(tx, tenant, runId, 'read', false);
+      const run = await loadRun(tx, org, runId);
+      const [place] = await tx
+        .select({
+          customer: customers.displayName,
+          name: serviceLocations.name,
+          line1: serviceLocations.line1,
+          line2: serviceLocations.line2,
+          city: serviceLocations.city,
+          region: serviceLocations.region,
+          postalCode: serviceLocations.postalCode,
+        })
+        .from(customers)
+        .innerJoin(
+          serviceLocations,
+          and(
+            eq(serviceLocations.organizationId, customers.organizationId),
+            eq(serviceLocations.id, job.serviceLocationId),
+          ),
+        )
+        .where(and(eq(customers.organizationId, org), eq(customers.id, job.customerId)));
+      const [project] = await tx
+        .select({ id: workProjects.id, name: workProjects.name })
+        .from(workProjects)
+        .where(and(eq(workProjects.organizationId, org), eq(workProjects.id, run.projectId)));
+      const [business] = await tx
+        .select({ name: organizations.displayName })
+        .from(organizations)
+        .where(eq(organizations.id, org));
+      const [me] = await tx
+        .select({ name: users.name })
+        .from(users)
+        .where(eq(users.id, tenant.userId));
+      const { dates } = await organizationCalendar(tx, org);
+
+      let visit: string | null = null;
+      if (run.visitId) {
+        const [v] = await tx
+          .select({ startAt: jobVisits.startAt, endAt: jobVisits.endAt })
+          .from(jobVisits)
+          .where(and(eq(jobVisits.organizationId, org), eq(jobVisits.id, run.visitId)));
+        visit =
+          v?.startAt && v.endAt
+            ? dates.window(v.startAt.toISOString(), v.endAt.toISOString(), 'long')
+            : 'Not scheduled';
+      }
+
+      const signatures = (await loadSignatures(tx, org, job.id))
+        .filter((s) => !run.visitId || s.visitId === run.visitId)
+        .map((s) => ({
+          ...s,
+          png: Buffer.from(s.image.slice(s.image.indexOf(',') + 1), 'base64'),
+        }));
+
+      const ids = [...new Set(run.responses.flatMap((r) => r.mediaIds))];
+      const photos = await this.printPhotos(tx, org, ids);
+
+      await this.audit(
+        tx,
+        tenant,
+        'checklist.exported',
+        { type: 'checklist_run', id: run.id },
+        {
+          jobId: job.id,
+          name: run.template.name,
+          status: run.status,
+          photos: ids.length,
+          withheldPhotos: [...photos.values()].filter((p) => !p.image).length,
+          signatures: signatures.length,
+        },
+      );
+
+      const body = await renderChecklistPdf({
+        businessName: business?.name ?? '',
+        run,
+        job: { number: job.number, title: job.title, status: job.status },
+        customer: place?.customer ?? '',
+        location: place
+          ? [place.name, place.line1, place.line2, place.city, place.region, place.postalCode]
+              .filter(Boolean)
+              .join(', ')
+          : '',
+        project: project ?? { id: run.projectId, name: '' },
+        visit,
+        photos,
+        signatures,
+        generatedAt: new Date(),
+        generatedBy: me?.name ?? '',
+        dates,
+      });
+      const slug = run.template.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 60);
+      return {
+        filename: `${job.number.replace(/[^\w-]/g, '')}-${slug || 'checklist'}.pdf`,
+        body,
+      };
+    });
+  }
+
+  /** Evidence photos as JPEG thumbnails, honouring blur (VIS-009). */
+  private async printPhotos(tx: Transaction, org: string, ids: string[]) {
+    const result = new Map<string, PrintPhoto>();
+    if (ids.length === 0) return result;
+    const assets = await tx
+      .select()
+      .from(mediaAssets)
+      .where(and(eq(mediaAssets.organizationId, org), inArray(mediaAssets.id, ids)));
+    const thumbs = await tx
+      .select({ assetId: mediaVariants.assetId, key: mediaVariants.objectKey })
+      .from(mediaVariants)
+      .where(
+        and(
+          eq(mediaVariants.organizationId, org),
+          inArray(mediaVariants.assetId, ids),
+          eq(mediaVariants.purpose, 'thumbnail'),
+        ),
+      );
+    const markup = await exportMarkup(tx, org, ids);
+    for (const a of assets) {
+      const redaction = markup.get(a.id)?.redaction ?? null;
+      let key: string | null = thumbs.find((t) => t.assetId === a.id)?.key ?? null;
+      let withheld: string | null = null;
+      if (a.archivedAt) {
+        key = null;
+        withheld = 'Photo archived';
+      } else if (redaction) {
+        key = redaction.status === 'ready' ? redaction.key : null;
+        if (!key) {
+          withheld =
+            redaction.status === 'pending'
+              ? 'Left out: the blurred copy is still being made'
+              : 'Left out: the blurred copy could not be made';
+        }
+      } else if (!key) {
+        withheld = 'Photo still processing';
+      }
+      let image: PrintPhoto['image'] = null;
+      if (key) {
+        try {
+          const head = await this.storage.head(key);
+          if (!head) throw new Error('missing');
+          const stored = Buffer.from(await this.storage.readPrefix(key, head.size));
+          const { data, info } = await sharp(stored)
+            .resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true })
+            .flatten({ background: '#ffffff' })
+            .jpeg({ quality: 80 })
+            .toBuffer({ resolveWithObject: true });
+          image = { data, width: info.width, height: info.height };
+        } catch {
+          withheld = 'Photo unavailable';
+        }
+      }
+      result.set(a.id, {
+        fileName: a.originalFilename,
+        capturedAt: a.capturedAt?.toISOString() ?? null,
+        image,
+        withheld,
+      });
+    }
+    return result;
   }
 
   signatures(tenant: TenantContext, jobId: string): Promise<{ data: Signature[] }> {
