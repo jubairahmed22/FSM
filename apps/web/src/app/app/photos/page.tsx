@@ -11,7 +11,21 @@ import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Photos' };
 
-const KEYS = ['q', 'kind', 'category', 'tagId', 'uploadedBy', 'from', 'to', 'cursor'] as const;
+const KEYS = [
+  'q',
+  'kind',
+  'category',
+  'tagId',
+  'uploadedBy',
+  'from',
+  'to',
+  'projectId',
+  'branchId',
+  'projectStatus',
+  'cursor',
+] as const;
+/** Scope set by the documentation dashboard (VIS-027); kept as the other filters change. */
+const SCOPE_KEYS = ['projectId', 'branchId', 'projectStatus'] as const;
 type Search = Partial<Record<(typeof KEYS)[number], string>>;
 
 const field = 'h-10 rounded-md border border-border-strong bg-surface px-2 text-body font-normal';
@@ -69,6 +83,9 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
         action="/app/photos"
         className="mb-4 flex flex-wrap items-end gap-3"
       >
+        {SCOPE_KEYS.map((key) =>
+          search[key] ? <input key={key} type="hidden" name={key} value={search[key]} /> : null,
+        )}
         <label className="flex min-w-48 flex-1 flex-col gap-1 text-label font-medium">
           Search
           <input
@@ -140,6 +157,25 @@ export default async function PhotosPage({ searchParams }: { searchParams: Promi
           <Link href="/app/photos" className={`h-10 content-center ${textLink}`}>
             Clear filters
           </Link>
+        ) : null}
+        {SCOPE_KEYS.some((key) => search[key]) ? (
+          <p className="basis-full text-label text-secondary" data-testid="feed-scope">
+            Narrowed from the documentation dashboard
+            {search.projectId ? ' to one project' : ''}
+            {search.branchId ? ' to one branch' : ''}
+            {search.projectStatus === 'completed'
+              ? ' to completed projects'
+              : search.projectStatus === 'active'
+                ? ' to active projects'
+                : ''}
+            .{' '}
+            <Link
+              href={href(search, { projectId: '', branchId: '', projectStatus: '', cursor: '' })}
+              className={textLink}
+            >
+              Show every project
+            </Link>
+          </p>
         ) : null}
       </form>
 

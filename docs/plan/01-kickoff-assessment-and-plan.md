@@ -700,6 +700,10 @@ Automated tests after VIS-014 part 1: 1157 unit/integration (domain 145, contrac
 
 Automated tests after VIS-014 part 2: 1182 unit/integration (domain 145, contracts 9, database 38, worker 28, API 962) and 73 Playwright E2E. The watermark spec sometimes chose the logo file before the settings page had hydrated, so the upload never started (seen once locally and on CI for the VIS-014 part 1 commit); it now re-chooses the file until the logo appears, and the full suite passed 73/73.
 
+**VIS-027 documentation dashboard (no migration).** Reports gained a Documentation tab. For the chosen dates (this month when empty) it counts photos, videos and files uploaded (processing or ready, not archived), projects with at least one upload, checklists submitted and visits completed, and flags completed visits that have no photo or video tagged to them. Filters are branch, project, person and project status; the same filters apply to every figure, so each tile links to exactly the rows it counts: media to the photo feed (which now accepts `branchId` and `projectStatus` and keeps them while other filters change), checklists and visits to their own lists, with a "without photos" view whose rows link to the project to add some. It needs `reports.view` and `project.read`, so technicians do not see it.
+
+Automated tests after VIS-027: 1192 unit/integration (domain 145, contracts 9, database 38, worker 28, API 972) and 74 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

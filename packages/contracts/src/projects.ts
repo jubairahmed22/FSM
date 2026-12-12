@@ -249,6 +249,8 @@ export const MediaFeedQuerySchema = z.object({
   projectId: z.uuid().optional(),
   customerId: z.uuid().optional(),
   uploadedBy: z.uuid().optional(),
+  branchId: z.uuid().optional().describe('Media of projects whose job is in this branch'),
+  projectStatus: z.enum(['active', 'completed']).optional(),
   kind: z.enum(MEDIA_KINDS).optional(),
   category: z.enum(MEDIA_CATEGORIES).optional(),
   tagId: z.uuid().optional(),

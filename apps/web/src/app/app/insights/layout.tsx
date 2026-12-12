@@ -7,7 +7,7 @@ export default function InsightsLayout({ children }: { children: React.ReactNode
     <div className="grid gap-6">
       <PageHeader
         title="Reports"
-        description="Visits, jobs, quotes and invoices for the dates you choose, in your organization's timezone."
+        description="Visits, jobs, quotes, invoices and job documentation for the dates you choose, in your organization's timezone."
       />
       <Suspense>
         <InsightsNav />

@@ -373,6 +373,122 @@ export type RequestReportQuery = z.output<typeof RequestReportQuerySchema>;
 export type InvoiceReport = z.infer<typeof InvoiceReportSchema>;
 export type InvoiceReportQuery = z.output<typeof InvoiceReportQuerySchema>;
 
+// ---- Documentation dashboard (VIS-027) ----------------------------------------------------------
+
+const DocumentationFilterFields = {
+  ...RangeFields,
+  branchId: z
+    .uuid()
+    .optional()
+    .describe('Projects of jobs in this branch (standalone projects have none)'),
+  projectId: z.uuid().optional(),
+  userId: z.uuid().optional().describe('Uploaded, submitted or assigned by this member'),
+  projectStatus: z.enum(['active', 'completed']).optional(),
+};
+
+export const DocumentationQuerySchema = rangeChecked(z.object(DocumentationFilterFields)).describe(
+  'Without dates, the current calendar month in the organization timezone',
+);
+
+const MediaCounts = { photos: z.int(), videos: z.int(), documents: z.int() };
+
+/**
+ * Every figure counts the same rows as the list it links to: media opens the photo feed with the
+ * same filters; checklists and visits open their own lists below.
+ */
+export const DocumentationSchema = z
+  .object({
+    range: DateRangeSchema,
+    timezone: z.string(),
+    asOf: z.iso.datetime({ offset: true }),
+    totals: z.object({
+      ...MediaCounts,
+      /** Projects with at least one upload in the range. */
+      projectsDocumented: z.int(),
+      /** Checklist runs submitted in the range. */
+      checklistsSubmitted: z.int(),
+      /** Visits marked completed in the range. */
+      visitsCompleted: z.int(),
+      /** Of those, visits with no photo or video tagged to them. */
+      visitsWithoutMedia: z.int(),
+    }),
+    byDay: z.array(z.object({ date: z.iso.date(), ...MediaCounts })),
+    byUser: z.array(
+      z.object({
+        user: z.object({ id: z.uuid(), name: z.string() }),
+        ...MediaCounts,
+        checklistsSubmitted: z.int(),
+      }),
+    ),
+    /** The 20 projects with the most uploads in the range. */
+    byProject: z.array(
+      z.object({
+        project: z.object({ id: z.uuid(), name: z.string() }),
+        status: z.enum(['active', 'completed']),
+        ...MediaCounts,
+        lastUploadAt: z.iso.datetime({ offset: true }),
+      }),
+    ),
+  })
+  .meta({ id: 'DocumentationDashboard' });
+
+const DrillFrame = {
+  range: DateRangeSchema,
+  timezone: z.string(),
+  total: z.int(),
+  truncated: z.boolean(),
+};
+const JobRef = z.object({ id: z.uuid(), number: z.string(), title: z.string() });
+
+export const DocumentationChecklistsSchema = z
+  .object({
+    ...DrillFrame,
+    rows: z.array(
+      z.object({
+        runId: z.uuid(),
+        name: z.string(),
+        submittedAt: z.iso.datetime({ offset: true }),
+        submittedBy: z.string().nullable(),
+        job: JobRef,
+        projectId: z.uuid(),
+      }),
+    ),
+  })
+  .meta({ id: 'DocumentationChecklists' });
+
+export const DocumentationVisitsSchema = z
+  .object({
+    ...DrillFrame,
+    rows: z.array(
+      z.object({
+        visitId: z.uuid(),
+        completedAt: z.iso.datetime({ offset: true }),
+        job: JobRef,
+        projectId: z.uuid(),
+        assignees: z.array(z.string()),
+        mediaCount: z.int(),
+      }),
+    ),
+  })
+  .meta({ id: 'DocumentationVisits' });
+
+export const DocumentationVisitQuerySchema = rangeChecked(
+  z.object({
+    ...DocumentationFilterFields,
+    withoutMedia: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true')
+      .describe('Only completed visits with no photo or video'),
+  }),
+);
+
+export type DocumentationQuery = z.output<typeof DocumentationQuerySchema>;
+export type DocumentationVisitQuery = z.output<typeof DocumentationVisitQuerySchema>;
+export type Documentation = z.infer<typeof DocumentationSchema>;
+export type DocumentationChecklists = z.infer<typeof DocumentationChecklistsSchema>;
+export type DocumentationVisits = z.infer<typeof DocumentationVisitsSchema>;
+
 const view = { kind: 'organization', permission: 'reports.view' } as const;
 // Exports also need reports.view and read access to the records, checked in the handler.
 const exportAccess = { kind: 'organization', permission: 'data.export' } as const;
@@ -435,4 +551,35 @@ export const insightRoutes = {
   exportRequests: requestReport.export,
   invoices: invoiceReport.list,
   exportInvoices: invoiceReport.export,
+  documentation: defineRoute({
+    operationId: 'getDocumentationDashboard',
+    method: 'get',
+    path: '/insights/documentation',
+    summary:
+      'Photos, videos, files, checklists and visit coverage by day, member and project (VIS-027)',
+    tags: ['Insights'],
+    access: view,
+    request: { query: DocumentationQuerySchema },
+    responses: { 200: DocumentationSchema },
+  }),
+  documentationChecklists: defineRoute({
+    operationId: 'getDocumentationChecklists',
+    method: 'get',
+    path: '/insights/documentation/checklists',
+    summary: `Checklists submitted with the dashboard's filters, newest first, first ${REPORT_ROW_LIMIT}`,
+    tags: ['Insights'],
+    access: view,
+    request: { query: DocumentationQuerySchema },
+    responses: { 200: DocumentationChecklistsSchema },
+  }),
+  documentationVisits: defineRoute({
+    operationId: 'getDocumentationVisits',
+    method: 'get',
+    path: '/insights/documentation/visits',
+    summary: `Visits completed with the dashboard's filters, optionally only those without media`,
+    tags: ['Insights'],
+    access: view,
+    request: { query: DocumentationVisitQuerySchema },
+    responses: { 200: DocumentationVisitsSchema },
+  }),
 } as const;

@@ -9,6 +9,7 @@ const TABS = [
   { href: '/app/insights/quotes', label: 'Quotes' },
   { href: '/app/insights/invoices', label: 'Invoices' },
   { href: '/app/insights/requests', label: 'Requests' },
+  { href: '/app/insights/documentation', label: 'Documentation' },
 ];
 
 /** Report tabs; the chosen dates carry over from one report to the next. */
@@ -24,7 +25,7 @@ export function InsightsNav() {
   return (
     <nav aria-label="Reports" className="flex gap-1 overflow-x-auto border-b border-border">
       {TABS.map((tab) => {
-        const current = pathname === tab.href;
+        const current = pathname === tab.href || pathname.startsWith(`${tab.href}/`);
         return (
           <Link
             key={tab.href}

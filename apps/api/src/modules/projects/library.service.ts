@@ -32,7 +32,7 @@ import {
 } from '@fsm/database';
 import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
-import { ProjectsService } from './projects.service.js';
+import { projectScope, ProjectsService } from './projects.service.js';
 
 const albumNotFound = () => new ApiError(404, 'album_not_found', 'Album not found.');
 const invalid = (path: string, code: string, message: string) =>
@@ -61,6 +61,7 @@ export class LibraryService {
         isNull(mediaAssets.archivedAt),
         this.projects.visibility(tenant),
         ...this.projects.mediaFilters(query),
+        ...projectScope(query),
       ];
       if (query.projectId) conditions.push(eq(mediaAssets.projectId, query.projectId));
       if (query.customerId) conditions.push(eq(workProjects.customerId, query.customerId));

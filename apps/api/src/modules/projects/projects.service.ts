@@ -122,6 +122,19 @@ export type ProjectRow = {
   groups: { id: string; name: string }[];
 };
 
+/**
+ * Project-level filters shared by the photo feed and the documentation dashboard (VIS-027), so a
+ * dashboard figure and the feed it opens count the same media. Branch comes from the project's
+ * job; standalone projects belong to no branch.
+ */
+export const projectScope = (q: { branchId?: string; projectStatus?: 'active' | 'completed' }) => [
+  q.projectStatus ? sql`"work_projects"."status" = ${q.projectStatus}` : undefined,
+  q.branchId
+    ? sql`exists (select 1 from jobs j where j.organization_id = "work_projects"."organization_id"
+        and j.id = "work_projects"."job_id" and j.branch_id = ${q.branchId})`
+    : undefined,
+];
+
 /** Projects that are members of a group (VIS-014). */
 export const inGroup = (groupId: string) =>
   sql`exists (select 1 from project_group_members gm
