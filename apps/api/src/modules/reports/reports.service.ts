@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   AddReportPhotosInput,
@@ -9,11 +10,14 @@ import type {
   ReportItemInput,
   ReportRevision,
   ReportRevisionSummary,
+  ReportSignature,
   ReportSummary,
+  SignReportRevisionInput,
   UpdateReportInput,
 } from '@fsm/contracts';
 import {
   REPORT_MAX_ITEMS,
+  REPORT_SIGNATURE_CONSENT,
   reportRevisionActions,
   type ReportPdfStatus,
   type ReportRevisionState,
@@ -39,6 +43,7 @@ import {
   reportItems,
   reportRevisionMedia,
   reportRevisions,
+  reportSignatures,
   serviceLocations,
   shareLinks,
   sql,
@@ -134,6 +139,8 @@ const conflict = () =>
   );
 
 /** Photo reports of work projects (VIS-021, C.5.7). */
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
 @Injectable()
 export class ReportsService {
   constructor(
@@ -497,25 +504,114 @@ export class ReportsService {
         ),
       )
       .groupBy(shareLinks.reportRevisionId);
+    const signed = await tx
+      .select({
+        id: reportSignatures.id,
+        revisionId: reportSignatures.revisionId,
+        signerName: reportSignatures.signerName,
+        signerRole: reportSignatures.signerRole,
+        intent: reportSignatures.intent,
+        signedAt: reportSignatures.signedAt,
+      })
+      .from(reportSignatures)
+      .where(
+        and(
+          eq(reportSignatures.organizationId, tenant.organizationId),
+          inArray(
+            reportSignatures.revisionId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      )
+      .orderBy(asc(reportSignatures.signedAt));
     const ref = (id: string | null) => (id ? { id, name: names.get(id) ?? '' } : null);
+    return rows.map((r) => {
+      const signatures = signed
+        .filter((x) => x.revisionId === r.id)
+        .map((x) => ({
+          id: x.id,
+          signerName: x.signerName,
+          signerRole: x.signerRole,
+          intent: x.intent,
+          signedAt: x.signedAt.toISOString(),
+        }));
+      return {
+        id: r.id,
+        revision: r.revision,
+        state: r.state,
+        pdfStatus: r.pdfStatus,
+        pdfFailure: r.pdfFailure,
+        itemCount: (r.content as StoredReportContent).items.length,
+        createdBy: ref(r.createdByUserId),
+        createdAt: r.createdAt.toISOString(),
+        reviewedBy: ref(r.reviewedByUserId),
+        reviewedAt: r.reviewedAt?.toISOString() ?? null,
+        revokedReason: r.revokedReason,
+        activeLinks: links.find((l) => l.revisionId === r.id)?.n ?? 0,
+        allowedActions: reportRevisionActions(
+          r.state as ReportRevisionState,
+          r.pdfStatus as ReportPdfStatus,
+          signatures.length > 0,
+        ),
+        signatures,
+      };
+    });
+  }
+
+  /** VIS-025: the full evidence of each signature on a revision, oldest first. */
+  private async signatureEvidence(
+    tx: Transaction,
+    tenant: TenantContext,
+    revisionId: string,
+  ): Promise<ReportSignature[]> {
+    const rows = await tx
+      .select()
+      .from(reportSignatures)
+      .where(
+        and(
+          eq(reportSignatures.organizationId, tenant.organizationId),
+          eq(reportSignatures.revisionId, revisionId),
+        ),
+      )
+      .orderBy(asc(reportSignatures.signedAt));
+    const names = await this.names(
+      tx,
+      rows.map((r) => r.capturedByUserId),
+    );
     return rows.map((r) => ({
       id: r.id,
       revision: r.revision,
-      state: r.state,
-      pdfStatus: r.pdfStatus,
-      pdfFailure: r.pdfFailure,
-      itemCount: (r.content as StoredReportContent).items.length,
-      createdBy: ref(r.createdByUserId),
-      createdAt: r.createdAt.toISOString(),
-      reviewedBy: ref(r.reviewedByUserId),
-      reviewedAt: r.reviewedAt?.toISOString() ?? null,
-      revokedReason: r.revokedReason,
-      activeLinks: links.find((l) => l.revisionId === r.id)?.n ?? 0,
-      allowedActions: reportRevisionActions(
-        r.state as ReportRevisionState,
-        r.pdfStatus as ReportPdfStatus,
-      ),
+      signerName: r.signerName,
+      signerRole: r.signerRole,
+      intent: r.intent,
+      signedAt: r.signedAt.toISOString(),
+      documentSha256: r.documentSha256,
+      statement: r.statement,
+      consentText: r.consentText,
+      image: `data:image/png;base64,${r.imagePng.toString('base64')}`,
+      imageSha256: r.imageSha256,
+      capturedBy: r.capturedByUserId
+        ? { id: r.capturedByUserId, name: names.get(r.capturedByUserId) ?? '' }
+        : null,
+      ipAddress: r.ipAddress,
+      userAgent: r.userAgent,
     }));
+  }
+
+  private async presentRevision(
+    tx: Transaction,
+    tenant: TenantContext,
+    reportId: string,
+    row: ReportRevisionRow,
+  ): Promise<ReportRevision> {
+    const [summary] = await this.revisionSummaries(tx, tenant, [row]);
+    return {
+      ...summary!,
+      reportId,
+      content: await presentReportContent(this.storage, row.content as StoredReportContent),
+      pdfSha256: row.pdfSha256,
+      signatureEvidence: await this.signatureEvidence(tx, tenant, row.id),
+    };
   }
 
   async load(tx: Transaction, tenant: TenantContext, id: string): Promise<Report> {
@@ -902,12 +998,70 @@ export class ReportsService {
     return this.tx(tenant, async (tx) => {
       await this.report(tx, tenant, reportId);
       const row = await this.revisionRow(tx, tenant, reportId, revision);
-      const [summary] = await this.revisionSummaries(tx, tenant, [row]);
-      return {
-        ...summary!,
-        reportId,
-        content: await presentReportContent(this.storage, row.content as StoredReportContent),
-      };
+      return this.presentRevision(tx, tenant, reportId, row);
+    });
+  }
+
+  /**
+   * VIS-025: record a signature on the approved revision. The signer's consent wording, the
+   * revision number and the SHA-256 of the exact PDF are stored with it; rows never change.
+   */
+  sign(
+    tenant: TenantContext,
+    reportId: string,
+    revision: number,
+    input: SignReportRevisionInput,
+  ): Promise<ReportRevision> {
+    return this.tx(tenant, async (tx) => {
+      const report = await this.report(tx, tenant, reportId, true);
+      const row = await this.revisionRow(tx, tenant, reportId, revision, true);
+      if (row.state !== 'approved' || row.pdfStatus !== 'ready' || !row.pdfSha256) {
+        throw new ApiError(
+          409,
+          'revision_not_signable',
+          row.state === 'pending_review'
+            ? 'Approve this revision before asking for a signature.'
+            : `Revision ${revision} is ${row.state.replace('_', ' ')}. Only the approved revision can be signed.`,
+        );
+      }
+      const image = Buffer.from(input.imagePng, 'base64');
+      if (image.length < 64 || image.length > 300_000 || !image.subarray(0, 8).equals(PNG_MAGIC)) {
+        throw new RequestValidationError([
+          { path: 'body.imagePng', code: 'invalid_image', message: 'Send the signature as a PNG' },
+        ]);
+      }
+      const imageSha256 = createHash('sha256').update(image).digest('hex');
+      const request = currentRequestContext();
+      const [signature] = await tx
+        .insert(reportSignatures)
+        .values({
+          organizationId: tenant.organizationId,
+          reportId,
+          revisionId: row.id,
+          revision,
+          documentSha256: row.pdfSha256,
+          signerName: input.signerName,
+          signerRole: input.signerRole,
+          intent: input.intent,
+          statement: input.statement,
+          consentText: REPORT_SIGNATURE_CONSENT,
+          imagePng: image,
+          imageSha256,
+          capturedByUserId: tenant.userId,
+          ipAddress: request?.ipAddress ?? null,
+          userAgent: request?.userAgent?.slice(0, 500) ?? null,
+        })
+        .returning({ id: reportSignatures.id });
+      await this.audit(tx, tenant, 'report.signed', report, {
+        revision,
+        signatureId: signature!.id,
+        signerName: input.signerName,
+        signerRole: input.signerRole,
+        intent: input.intent,
+        documentSha256: row.pdfSha256,
+        imageSha256,
+      });
+      return this.presentRevision(tx, tenant, reportId, row);
     });
   }
 
@@ -995,6 +1149,23 @@ export class ReportsService {
       const row = await this.revisionRow(tx, tenant, reportId, revision, true);
       if (row.state === 'revoked') {
         throw new ApiError(409, 'invalid_transition', `Revision ${revision} is already revoked.`);
+      }
+      const [signed] = await tx
+        .select({ id: reportSignatures.id })
+        .from(reportSignatures)
+        .where(
+          and(
+            eq(reportSignatures.organizationId, tenant.organizationId),
+            eq(reportSignatures.revisionId, row.id),
+          ),
+        )
+        .limit(1);
+      if (signed) {
+        throw new ApiError(
+          409,
+          'revision_signed',
+          `Revision ${revision} has been signed, so it stays on record. Generate and approve a new revision to replace it.`,
+        );
       }
       const org = tenant.organizationId;
       await tx

@@ -34855,7 +34855,7 @@
     "/reports/{reportId}/revisions/{revision}/revoke": {
       "post": {
         "operationId": "revokeReportRevision",
-        "summary": "Withdraw a revision with a reason; its share links stop working",
+        "summary": "Withdraw a revision with a reason; its share links stop working. A signed revision cannot be revoked",
         "tags": [
           "Reports"
         ],
@@ -34986,6 +34986,146 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RevokeReportRevision"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reports/{reportId}/revisions/{revision}/signatures": {
+      "post": {
+        "operationId": "signReportRevision",
+        "summary": "Record a signature on the approved revision, with signer, intent, consent and the PDF hash (VIS-025)",
+        "tags": [
+          "Reports"
+        ],
+        "parameters": [
+          {
+            "name": "reportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "report.create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignReportRevision"
               }
             }
           }
@@ -39953,8 +40093,15 @@
                   "enum": [
                     "approve",
                     "revoke",
-                    "share"
+                    "share",
+                    "sign"
                   ]
+                }
+              },
+              "signatures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ReportSignatureSummary"
                 }
               }
             },
@@ -39971,7 +40118,50 @@
               "reviewedAt",
               "revokedReason",
               "activeLinks",
-              "allowedActions"
+              "allowedActions",
+              "signatures"
+            ],
+            "additionalProperties": false
+          },
+          "ReportSignatureSummary": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "signerName": {
+                "type": "string"
+              },
+              "signerRole": {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "site_contact",
+                  "other"
+                ]
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "acknowledge",
+                  "accept_completion"
+                ]
+              },
+              "signedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "id",
+              "signerName",
+              "signerRole",
+              "intent",
+              "signedAt"
             ],
             "additionalProperties": false
           }
@@ -62812,8 +63002,15 @@
                   "enum": [
                     "approve",
                     "revoke",
-                    "share"
+                    "share",
+                    "sign"
                   ]
+                }
+              },
+              "signatures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ReportSignatureSummary"
                 }
               }
             },
@@ -62830,7 +63027,50 @@
               "reviewedAt",
               "revokedReason",
               "activeLinks",
-              "allowedActions"
+              "allowedActions",
+              "signatures"
+            ],
+            "additionalProperties": false
+          },
+          "ReportSignatureSummary": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "signerName": {
+                "type": "string"
+              },
+              "signerRole": {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "site_contact",
+                  "other"
+                ]
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "acknowledge",
+                  "accept_completion"
+                ]
+              },
+              "signedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "id",
+              "signerName",
+              "signerRole",
+              "intent",
+              "signedAt"
             ],
             "additionalProperties": false
           }
@@ -62965,8 +63205,15 @@
                   "enum": [
                     "approve",
                     "revoke",
-                    "share"
+                    "share",
+                    "sign"
                   ]
+                }
+              },
+              "signatures": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ReportSignatureSummary"
                 }
               },
               "reportId": {
@@ -62976,6 +63223,18 @@
               },
               "content": {
                 "$ref": "#/$defs/ReportContent"
+              },
+              "pdfSha256": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "signatureEvidence": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ReportSignature"
+                }
               }
             },
             "required": [
@@ -62992,8 +63251,53 @@
               "revokedReason",
               "activeLinks",
               "allowedActions",
+              "signatures",
               "reportId",
-              "content"
+              "content",
+              "pdfSha256",
+              "signatureEvidence"
+            ],
+            "additionalProperties": false
+          },
+          "ReportSignatureSummary": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "signerName": {
+                "type": "string"
+              },
+              "signerRole": {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "site_contact",
+                  "other"
+                ]
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "acknowledge",
+                  "accept_completion"
+                ]
+              },
+              "signedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              }
+            },
+            "required": [
+              "id",
+              "signerName",
+              "signerRole",
+              "intent",
+              "signedAt"
             ],
             "additionalProperties": false
           },
@@ -63828,6 +64132,114 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "ReportSignature": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "signerName": {
+                "type": "string"
+              },
+              "signerRole": {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "site_contact",
+                  "other"
+                ]
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "acknowledge",
+                  "accept_completion"
+                ]
+              },
+              "signedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "documentSha256": {
+                "type": "string"
+              },
+              "statement": {
+                "type": "string"
+              },
+              "consentText": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              },
+              "imageSha256": {
+                "type": "string"
+              },
+              "capturedBy": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ipAddress": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "userAgent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "signerName",
+              "signerRole",
+              "intent",
+              "signedAt",
+              "revision",
+              "documentSha256",
+              "statement",
+              "consentText",
+              "image",
+              "imageSha256",
+              "capturedBy",
+              "ipAddress",
+              "userAgent"
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -66092,6 +66504,59 @@
                 ]
               }
             }
+          }
+        }
+      },
+      "SignReportRevision": {
+        "$ref": "#/$defs/SignReportRevision",
+        "$defs": {
+          "SignReportRevision": {
+            "type": "object",
+            "properties": {
+              "signerName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "signerRole": {
+                "type": "string",
+                "enum": [
+                  "customer",
+                  "site_contact",
+                  "other"
+                ]
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "approve",
+                  "acknowledge",
+                  "accept_completion"
+                ]
+              },
+              "statement": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "consent": {
+                "type": "boolean",
+                "const": true
+              },
+              "imagePng": {
+                "type": "string",
+                "maxLength": 400000,
+                "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+              }
+            },
+            "required": [
+              "signerName",
+              "signerRole",
+              "intent",
+              "statement",
+              "consent",
+              "imagePng"
+            ]
           }
         }
       },

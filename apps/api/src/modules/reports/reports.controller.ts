@@ -3,6 +3,7 @@ import {
   reportRoutes,
   type AddReportPhotosInput,
   type CreateReportInput,
+  type SignReportRevisionInput,
   type UpdateReportInput,
 } from '@fsm/contracts';
 import { Contract } from '../../common/contract.js';
@@ -76,6 +77,15 @@ export class ReportsController {
   @Contract(reportRoutes.approve)
   approve(@Tenant() t: TenantContext, @Input('params') p: RevisionParams) {
     return this.reports.approve(t, p.reportId, p.revision);
+  }
+
+  @Contract(reportRoutes.sign)
+  sign(
+    @Tenant() t: TenantContext,
+    @Input('params') p: RevisionParams,
+    @Input('body') body: SignReportRevisionInput,
+  ) {
+    return this.reports.sign(t, p.reportId, p.revision, body);
   }
 
   @Contract(reportRoutes.revoke)

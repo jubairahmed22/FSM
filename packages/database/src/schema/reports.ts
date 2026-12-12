@@ -14,7 +14,8 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { id, organizationId, timestamps } from './columns.js';
+import { bytea, id, organizationId, timestamps } from './columns.js';
+import { users } from './identity.js';
 import { mediaAssets, mediaComparisons, mediaRedactions, workProjects } from './projects.js';
 import { memberships, organizations } from './tenancy.js';
 
@@ -28,6 +29,8 @@ export const REPORT_REVISION_STATES = [
 ] as const;
 export const REPORT_PDF_STATUSES = ['pending', 'ready', 'failed'] as const;
 export const REPORT_ITEM_KINDS = ['photo', 'comparison'] as const;
+export const REPORT_SIGNATURE_INTENTS = ['approve', 'acknowledge', 'accept_completion'] as const;
+export const REPORT_SIGNER_ROLES = ['customer', 'site_contact', 'other'] as const;
 export const SHARE_LINK_KINDS = ['report', 'gallery'] as const;
 export const SHARE_ACCESS_OUTCOMES = [
   'viewed',
@@ -355,3 +358,62 @@ export const shareAccessEvents = pgTable(
 export type ProjectReport = typeof projectReports.$inferSelect;
 export type ReportRevision = typeof reportRevisions.$inferSelect;
 export type ShareLink = typeof shareLinks.$inferSelect;
+
+/**
+ * A signature on an approved report revision (VIS-025, C.5.7). It records who signed, in what
+ * role, with what intent, the words they were shown, their consent to sign electronically and
+ * the SHA-256 of the exact PDF they signed. Rows never change; a signed revision cannot be
+ * revoked (a correction is a new revision).
+ */
+export const reportSignatures = pgTable(
+  'report_signatures',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    reportId: uuid().notNull(),
+    revisionId: uuid().notNull(),
+    revision: integer().notNull(),
+    /** The PDF hash at signing; equals the revision's `pdf_sha256`. */
+    documentSha256: text().notNull(),
+    signerName: text().notNull(),
+    signerRole: text({ enum: REPORT_SIGNER_ROLES }).notNull(),
+    intent: text({ enum: REPORT_SIGNATURE_INTENTS }).notNull(),
+    statement: text().notNull(),
+    consentText: text().notNull(),
+    imagePng: bytea().notNull(),
+    imageSha256: text().notNull(),
+    capturedByUserId: uuid().references(() => users.id),
+    ipAddress: text(),
+    userAgent: text(),
+    signedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('report_signatures_org_id_unique').on(t.organizationId, t.id),
+    foreignKey({
+      name: 'report_signatures_report_fk',
+      columns: [t.organizationId, t.reportId],
+      foreignColumns: [projectReports.organizationId, projectReports.id],
+    }),
+    foreignKey({
+      name: 'report_signatures_revision_fk',
+      columns: [t.organizationId, t.revisionId],
+      foreignColumns: [reportRevisions.organizationId, reportRevisions.id],
+    }),
+    index('report_signatures_revision_idx').on(t.organizationId, t.revisionId),
+    check('report_signatures_name_check', sql`char_length(${t.signerName}) between 1 and 120`),
+    check(
+      'report_signatures_role_check',
+      sql`${t.signerRole} in ('customer', 'site_contact', 'other')`,
+    ),
+    check(
+      'report_signatures_intent_check',
+      sql`${t.intent} in ('approve', 'acknowledge', 'accept_completion')`,
+    ),
+    check('report_signatures_statement_check', sql`char_length(${t.statement}) between 1 and 2000`),
+    check('report_signatures_consent_check', sql`char_length(${t.consentText}) between 1 and 1000`),
+    check('report_signatures_image_check', sql`octet_length(${t.imagePng}) between 8 and 300000`),
+    check('report_signatures_hash_check', sql`${t.imageSha256} ~ '^[0-9a-f]{64}$'`),
+    check('report_signatures_document_check', sql`${t.documentSha256} ~ '^[0-9a-f]{64}$'`),
+    check('report_signatures_user_agent_check', sql`char_length(${t.userAgent}) <= 500`),
+  ],
+);

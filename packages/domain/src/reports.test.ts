@@ -17,6 +17,13 @@ describe('[VIS-021] report revision rules', () => {
     expect(reportRevisionActions('approved', 'ready')).toContain('share');
     expect(reportRevisionActions('superseded', 'ready')).toEqual(['revoke']);
     expect(reportRevisionActions('revoked', 'ready')).toEqual([]);
+  });
+
+  it('[VIS-025] signs only the approved revision and never revokes a signed one', () => {
+    expect(reportRevisionActions('approved', 'ready')).toEqual(['share', 'sign', 'revoke']);
+    expect(reportRevisionActions('approved', 'ready', true)).toEqual(['share', 'sign']);
+    expect(reportRevisionActions('superseded', 'ready', true)).toEqual([]);
+    expect(reportRevisionActions('pending_review', 'ready')).not.toContain('sign');
     for (const state of REPORT_REVISION_STATES) {
       expect(REPORT_REVISION_TRANSITIONS[state]).not.toContain('pending_review');
     }

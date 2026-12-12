@@ -4,9 +4,11 @@ import {
   REPORT_MAX_ITEMS,
   REPORT_PDF_STATUSES,
   REPORT_REVISION_STATES,
+  REPORT_SIGNATURE_INTENTS,
   REPORT_TEMPLATES,
   TIME_FORMATS,
 } from '@fsm/domain';
+import { SIGNER_ROLES } from './checklists.js';
 import { AnnotationObjectSchema } from './projects.js';
 import { defineRoute } from './route.js';
 import { PostalAddressSchema, WatermarkSettingsSchema } from './settings.js';
@@ -73,6 +75,50 @@ export const RevokeReportRevisionSchema = z
   .object({ reason: z.string().trim().min(1, 'Give a reason').max(1000) })
   .meta({ id: 'RevokeReportRevision' });
 
+// ---- Signatures (VIS-025) ----------------------------------------------------------------------
+
+export const SignReportRevisionSchema = z
+  .object({
+    signerName: z.string().trim().min(1, 'Enter the signer’s name').max(120),
+    signerRole: z.enum(SIGNER_ROLES),
+    intent: z.enum(REPORT_SIGNATURE_INTENTS),
+    /** The words shown to the signer above the signature box. */
+    statement: z.string().trim().min(1, 'Write what the signer is agreeing to').max(2000),
+    /** The signer ticked the consent to sign electronically; its wording is stored with it. */
+    consent: z.literal(true, 'The signer must agree to sign electronically'),
+    /** PNG as base64 (no data: prefix), at most about 300 KB decoded. */
+    imagePng: z
+      .string()
+      .max(400_000)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Send the PNG as base64'),
+  })
+  .meta({ id: 'SignReportRevision' });
+
+export const ReportSignatureSummarySchema = z
+  .object({
+    id: z.uuid(),
+    signerName: z.string(),
+    signerRole: z.enum(SIGNER_ROLES),
+    intent: z.enum(REPORT_SIGNATURE_INTENTS),
+    signedAt: Instant,
+  })
+  .meta({ id: 'ReportSignatureSummary' });
+
+/** The full evidence of one signature. */
+export const ReportSignatureSchema = ReportSignatureSummarySchema.extend({
+  revision: z.int(),
+  /** SHA-256 of the exact PDF that was signed. */
+  documentSha256: z.string(),
+  statement: z.string(),
+  consentText: z.string(),
+  /** `data:image/png;base64,…` */
+  image: z.string(),
+  imageSha256: z.string(),
+  capturedBy: Ref.nullable(),
+  ipAddress: z.string().nullable(),
+  userAgent: z.string().nullable(),
+}).meta({ id: 'ReportSignature' });
+
 export const ReportItemSchema = z
   .discriminatedUnion('kind', [
     z.object({
@@ -109,7 +155,9 @@ export const ReportRevisionSummarySchema = z
     revokedReason: z.string().nullable(),
     /** Share links of this revision that still work. */
     activeLinks: z.int(),
-    allowedActions: z.array(z.enum(['approve', 'revoke', 'share'])),
+    allowedActions: z.array(z.enum(['approve', 'revoke', 'share', 'sign'])),
+    /** VIS-025: who signed this revision, oldest first. */
+    signatures: z.array(ReportSignatureSummarySchema),
   })
   .meta({ id: 'ReportRevisionSummary' });
 
@@ -218,6 +266,9 @@ export const ReportContentSchema = z
 export const ReportRevisionSchema = ReportRevisionSummarySchema.extend({
   reportId: z.uuid(),
   content: ReportContentSchema,
+  /** SHA-256 of the rendered PDF; null until it is ready. */
+  pdfSha256: z.string().nullable(),
+  signatureEvidence: z.array(ReportSignatureSchema),
 }).meta({ id: 'ReportRevision' });
 
 export type CreateReportInput = z.output<typeof CreateReportSchema>;
@@ -231,6 +282,9 @@ export type ReportSummary = z.infer<typeof ReportSummarySchema>;
 export type ReportRevisionSummary = z.infer<typeof ReportRevisionSummarySchema>;
 export type ReportRevision = z.infer<typeof ReportRevisionSchema>;
 export type ReportContent = z.infer<typeof ReportContentSchema>;
+export type SignReportRevisionInput = z.output<typeof SignReportRevisionSchema>;
+export type ReportSignature = z.infer<typeof ReportSignatureSchema>;
+export type ReportSignatureSummary = z.infer<typeof ReportSignatureSummarySchema>;
 
 const readAccess = {
   kind: 'organization',
@@ -343,11 +397,24 @@ export const reportRoutes = {
     responses: { 200: ReportSchema },
     errors: [404, 409],
   }),
+  sign: defineRoute({
+    operationId: 'signReportRevision',
+    method: 'post',
+    path: '/reports/{reportId}/revisions/{revision}/signatures',
+    summary:
+      'Record a signature on the approved revision, with signer, intent, consent and the PDF hash (VIS-025)',
+    tags: ['Reports'],
+    access: create,
+    request: { params: revisionParams, body: SignReportRevisionSchema },
+    responses: { 201: ReportRevisionSchema },
+    errors: [404, 409],
+  }),
   revoke: defineRoute({
     operationId: 'revokeReportRevision',
     method: 'post',
     path: '/reports/{reportId}/revisions/{revision}/revoke',
-    summary: 'Withdraw a revision with a reason; its share links stop working',
+    summary:
+      'Withdraw a revision with a reason; its share links stop working. A signed revision cannot be revoked',
     tags: ['Reports'],
     access: approve,
     request: { params: revisionParams, body: RevokeReportRevisionSchema },

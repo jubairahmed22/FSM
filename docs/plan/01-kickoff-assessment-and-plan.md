@@ -704,6 +704,10 @@ Automated tests after VIS-014 part 2: 1182 unit/integration (domain 145, contrac
 
 Automated tests after VIS-027: 1192 unit/integration (domain 145, contracts 9, database 38, worker 28, API 972) and 74 Playwright E2E.
 
+**VIS-025 signatures on photo reports (migration 0048).** An approved report revision now has "Get signature": the signer gives their name and role, picks the purpose (approve, acknowledge receipt, accept the work as complete), reads the statement, ticks the consent to sign electronically and signs on screen. The signature row stores all of that, plus the SHA-256 of the exact PDF and of the signature image, the revision number, server time, who captured it, IP address and user agent. Rows never change. The database refuses a signature that does not match the approved PDF, and refuses revoking a signed revision; a correction is a new revision, which supersedes the signed one without removing its signature. The revision list shows who signed, and "View signature record" shows the full evidence. Signing remotely through a customer link is the next step.
+
+Automated tests after VIS-025: 1198 unit/integration (domain 146, contracts 9, database 38, worker 28, API 977) and 75 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

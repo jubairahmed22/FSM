@@ -296,7 +296,7 @@ describe('[VIS-021] photo reports (C.5.7)', () => {
     expect(approved.body.revisions[0]).toMatchObject({
       state: 'approved',
       reviewedBy: { name: 'Olive Owner' },
-      allowedActions: ['share', 'revoke'],
+      allowedActions: ['share', 'sign', 'revoke'],
     });
     const pdf = await dispatcher.agent
       .get(`/api/v1/reports/${report.id}/revisions/1/pdf`)

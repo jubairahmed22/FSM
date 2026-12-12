@@ -7,6 +7,7 @@ import type {
   Report,
   ReportItem,
   ReportItemInput,
+  ReportRevision,
   ReportRevisionSummary,
 } from '@fsm/contracts';
 import { REPORT_MAX_ITEMS, REPORT_TEMPLATES, type ReportTemplate } from '@fsm/domain';
@@ -20,6 +21,7 @@ import { primaryButton, secondaryButton } from '@/components/ui';
 import { fieldErrors, getJson, sendJson } from '@/lib/client-api';
 import { PhotoPicker } from '../../projects/[projectId]/photo-picker';
 import { REPORT_TEMPLATE_LABELS, RevisionBadge } from '../status';
+import { SignatureRecord, SignDialog } from './sign-dialog';
 
 const input = 'h-10 rounded-md border border-border-strong bg-surface px-3 text-body';
 const iconButton =
@@ -72,6 +74,8 @@ export function ReportEditor({
   const [pairs, setPairs] = useState<Comparison[] | null>(null);
   const [revoking, setRevoking] = useState<ReportRevisionSummary | null>(null);
   const [sharing, setSharing] = useState<ReportRevisionSummary | null>(null);
+  const [signing, setSigning] = useState<ReportRevisionSummary | null>(null);
+  const [record, setRecord] = useState<ReportRevision | null>(null);
   const dirty = !sameDraft(draft, draftOf(report));
   const projectId = report.project.id;
   const url = `/api/v1/reports/${report.id}`;
@@ -172,6 +176,17 @@ export function ReportEditor({
       setReport((current) => ({ ...current, revisions: r.data.revisions }));
       toast(`Revision ${rev.revision} withdrawn. Its links no longer work.`);
     } else toast(r.problem.detail ?? 'Not withdrawn.', 'error');
+  }
+
+  async function refreshRevisions() {
+    const r = await getJson<Report>(url, organizationId);
+    if (r.ok) setReport((current) => ({ ...current, revisions: r.data.revisions }));
+  }
+
+  async function showRecord(rev: ReportRevisionSummary) {
+    const r = await getJson<ReportRevision>(`${url}/revisions/${rev.revision}`, organizationId);
+    if (r.ok) setRecord(r.data);
+    else toast('The signature record could not be loaded.', 'error');
   }
 
   async function loadPairs() {
@@ -492,6 +507,21 @@ export function ReportEditor({
                   {rev.revokedReason ? (
                     <span className="text-caption">Withdrawn: {rev.revokedReason}</span>
                   ) : null}
+                  {rev.signatures.length > 0 ? (
+                    <span className="text-caption" data-testid="revision-signatures">
+                      Signed by{' '}
+                      {rev.signatures
+                        .map((sig) => `${sig.signerName}, ${fmt(sig.signedAt)}`)
+                        .join('; ')}{' '}
+                      <button
+                        type="button"
+                        className="text-brand underline"
+                        onClick={() => void showRecord(rev)}
+                      >
+                        View signature record
+                      </button>
+                    </span>
+                  ) : null}
                   {rev.pdfFailure ? (
                     <span className="text-caption text-danger">
                       The PDF could not be made. Generate a new revision.
@@ -520,6 +550,15 @@ export function ReportEditor({
                         onClick={() => setSharing(rev)}
                       >
                         Share with customer
+                      </button>
+                    ) : null}
+                    {canEdit && rev.allowedActions.includes('sign') ? (
+                      <button
+                        type="button"
+                        className={secondaryButton}
+                        onClick={() => setSigning(rev)}
+                      >
+                        Get signature
                       </button>
                     ) : null}
                     {canApprove && rev.allowedActions.includes('revoke') ? (
@@ -572,6 +611,22 @@ export function ReportEditor({
           onCancel={() => setRevoking(null)}
           onSubmit={(reason) => void revoke(revoking, reason)}
         />
+      ) : null}
+      {signing ? (
+        <SignDialog
+          organizationId={organizationId}
+          reportId={report.id}
+          revision={signing.revision}
+          onCancel={() => setSigning(null)}
+          onSigned={(signed) => {
+            setSigning(null);
+            toast(`Signature saved on revision ${signed.revision}.`);
+            void refreshRevisions();
+          }}
+        />
+      ) : null}
+      {record ? (
+        <SignatureRecord revision={record} onClose={() => setRecord(null)} formatInstant={fmt} />
       ) : null}
       {sharing ? (
         <ShareDialog
