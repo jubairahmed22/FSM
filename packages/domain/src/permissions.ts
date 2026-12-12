@@ -12,6 +12,7 @@ export const PERMISSIONS = {
   'roles.manage': 'Create and edit roles and their permissions',
   'audit.read': 'View the organization audit log',
   'data.export': 'Export records to CSV',
+  'integrations.manage': 'Manage webhooks and their delivery log',
   // CRM
   'customer.read': 'View all customers',
   'customer.read_assigned': 'View customers of assigned jobs only',

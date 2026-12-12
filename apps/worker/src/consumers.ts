@@ -2,6 +2,7 @@ import type { Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { WEBHOOK_OUTBOX_EVENT } from '@fsm/database';
 import type { Mailer } from './email/mailer.js';
 import {
   invitationEmail,
@@ -138,6 +139,8 @@ export interface HandlerDependencies {
   renderReport?: DomainEventHandler;
   /** Updates `notification_messages` after each attempt (NOT-001). */
   recordDelivery?: RecordDelivery;
+  /** Creates webhook deliveries for subscribed endpoints (VIS-032). */
+  fanOutWebhook?: DomainEventHandler;
 }
 
 /**
@@ -151,6 +154,7 @@ export function createHandlers({
   redactMedia,
   renderReport,
   recordDelivery,
+  fanOutWebhook,
 }: HandlerDependencies) {
   /** Sends at most once per event: claim first, release the claim if sending fails. */
   async function sendOnce(
@@ -237,6 +241,7 @@ export function createHandlers({
     ...(processMedia ? { 'media.uploaded': processMedia } : {}),
     ...(redactMedia ? { 'media.redaction_requested': redactMedia } : {}),
     ...(renderReport ? { 'report.render_requested': renderReport } : {}),
+    ...(fanOutWebhook ? { [WEBHOOK_OUTBOX_EVENT]: fanOutWebhook } : {}),
   };
   return handlers;
 }

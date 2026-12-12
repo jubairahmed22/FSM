@@ -9,15 +9,15 @@ customers is in [onboarding-import.md](onboarding-import.md). Outages and data e
 
 ## Services
 
-| Service         | What it does                                                                                                       | Health                                                                                         |
-| --------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| API (`fsm-api`) | REST API under `/api/v1`, sessions, every write and its audit event, outbox rows                                   | `GET /api/v1/health/live`, `GET /api/v1/health/ready`                                          |
-| Web (`fsm-web`) | Next.js office app, field PWA and public customer pages; calls the API                                             | Any page answers; it holds no state                                                            |
-| Worker          | Relays the outbox to the `domain-events` queue; sends email, processes media, makes blurred copies and report PDFs | `GET /health/live`, `GET /health/ready` on `WORKER_HEALTH_PORT` (default 9091; 0 turns it off) |
-| PostgreSQL      | All records, with row-level security per organization                                                              | Checked by both readiness probes                                                               |
-| Redis (Valkey)  | BullMQ queue and the "already emailed" markers                                                                     | Checked by the worker's readiness probe                                                        |
-| Object storage  | Originals, derivatives, blurred copies, PDFs, logos (S3-compatible)                                                | Uploads and downloads fail visibly in the app                                                  |
-| SMTP provider   | Outgoing email                                                                                                     | Failures show in the delivery log                                                              |
+| Service         | What it does                                                                                                                          | Health                                                                                         |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| API (`fsm-api`) | REST API under `/api/v1`, sessions, every write and its audit event, outbox rows                                                      | `GET /api/v1/health/live`, `GET /api/v1/health/ready`                                          |
+| Web (`fsm-web`) | Next.js office app, field PWA and public customer pages; calls the API                                                                | Any page answers; it holds no state                                                            |
+| Worker          | Relays the outbox to the `domain-events` queue; sends email, processes media, makes blurred copies and report PDFs; delivers webhooks | `GET /health/live`, `GET /health/ready` on `WORKER_HEALTH_PORT` (default 9091; 0 turns it off) |
+| PostgreSQL      | All records, with row-level security per organization                                                                                 | Checked by both readiness probes                                                               |
+| Redis (Valkey)  | BullMQ queue and the "already emailed" markers                                                                                        | Checked by the worker's readiness probe                                                        |
+| Object storage  | Originals, derivatives, blurred copies, PDFs, logos (S3-compatible)                                                                   | Uploads and downloads fail visibly in the app                                                  |
+| SMTP provider   | Outgoing email                                                                                                                        | Failures show in the delivery log                                                              |
 
 The API's readiness checks the database only: it writes outbox rows in the same transaction
 as the change, so it keeps working while Redis or the worker is down, and nothing is lost.
@@ -48,6 +48,7 @@ oldest due outbox event has waited longer than `OUTBOX_STALE_SECONDS` (default 3
 | Worker 503 with an outbox problem                  | Events are not reaching the queue: emails, media and PDFs wait | Check the worker log for `outbox relay pass failed`; restart the worker  |
 | `outbox.retrying` rising                           | Publishing to Redis fails for some events                      | The relay retries with back-off; look at `last_error` in `outbox_events` |
 | `queue.failed` rising                              | Jobs failed after their retries                                | Worker log `domain event job failed` gives the job id and error          |
+| Many `webhook_deliveries` with status `failed`     | Customers' endpoints are down or rejecting events              | Per organization, so not a platform fault; support uses the delivery log |
 | HTTP 5xx rate on the API                           | Unhandled errors                                               | Find the request by its `X-Request-Id` in the API log                    |
 
 ## Logs
@@ -85,6 +86,16 @@ history stays.
 **"Who changed this?"** Settings → Audit log, filtered by kind of event. Customers have an
 activity timeline, and photos and files have their own history in the viewer. Audit events cannot be changed or deleted
 by the application's database role.
+
+**"Our system did not get an event" (webhooks).** Settings → Webhooks → Delivery log shows each
+event per endpoint with every attempt: the HTTP status, time taken and the first kilobyte of
+the answer. Waiting deliveries retry on their own (up to 8 attempts over about a day); failed
+ones can be sent again with **Send again**, which keeps the event id so the receiver can drop a
+duplicate. A paused endpoint fails its deliveries at once. Signature failures on the receiver
+side are usually a stale secret: after **Rotate secret**, the old secret still signs for 24
+hours. Receivers should check `FSM-Signature` (`t=<unix seconds>,v1=<hex>`; HMAC-SHA256 with the
+secret over `<t>.<raw body>`), accept any `v1` that matches, and reject requests whose `t` is
+more than five minutes old.
 
 **"A photo was archived by mistake."** Owners and admins see it under Archived items in the
 project and can restore it; the history records both steps.

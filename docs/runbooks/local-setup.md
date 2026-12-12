@@ -71,6 +71,8 @@ The API uses Valkey (`REDIS_URL`) for shared rate limits, such as the public req
 
 Outside development, set `AUTH_SECRET` (32+ random characters) and `PUBLIC_URL` on the API; the API will not start in production without it.
 
+Webhook signing secrets (VIS-032) are sealed with `DATA_ENCRYPTION_KEY` (32 bytes, base64; `openssl rand -base64 32`). Set the same value on the API and the worker; both refuse to start in production without it, and changing it makes existing secrets unreadable (rotate every endpoint's secret afterwards). In development a fixed key is used, and http:// and localhost endpoints are allowed (`WEBHOOK_ALLOW_INSECURE_URLS` on the API, `WEBHOOK_ALLOW_PRIVATE_NETWORK` on the worker).
+
 ## Checks
 
 | Command              | What it runs                                                                               |

@@ -1,6 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import { pino } from 'pino';
-import { createDatabase } from '@fsm/database';
+import { createDatabase, loadDataKey } from '@fsm/database';
 import { loadConfig } from './config.js';
 import { createDomainEventProcessor, createHandlers } from './consumers.js';
 import { createSmtpMailer } from './email/mailer.js';
@@ -11,6 +11,8 @@ import { createReportRenderer } from './reports/render-report.js';
 import { createS3MediaStore } from './media/storage.js';
 import { startHealthServer } from './health.js';
 import { runOutboxRelay } from './outbox-relay.js';
+import { createWebhookFanOut } from './webhooks/fan-out.js';
+import { runWebhookDispatcher } from './webhooks/dispatcher.js';
 import {
   createDomainEventPublisher,
   createRedis,
@@ -36,6 +38,7 @@ const handlers = createHandlers({
   redactMedia: createRedactionProcessor({ db: database.db, store: mediaStore }),
   renderReport: createReportRenderer({ db: database.db, store: mediaStore }),
   recordDelivery: createDeliveryRecorder(database.db),
+  fanOutWebhook: createWebhookFanOut(database.db),
 });
 const worker = new Worker<DomainEventJob>(
   DOMAIN_EVENTS_QUEUE,
@@ -56,6 +59,13 @@ const relay = runOutboxRelay({
   logger,
   signal: shutdown.signal,
 });
+const dispatcher = runWebhookDispatcher({
+  db: database.db,
+  key: loadDataKey(config.dataEncryptionKey, config.nodeEnv === 'production'),
+  ...config.webhooks,
+  logger,
+  signal: shutdown.signal,
+});
 const health =
   config.healthPort > 0
     ? startHealthServer(
@@ -73,6 +83,7 @@ async function stop(signal: string) {
   shutdown.abort();
   health?.close();
   await relay;
+  await dispatcher;
   await worker.close();
   await queue.close();
   redis.disconnect();

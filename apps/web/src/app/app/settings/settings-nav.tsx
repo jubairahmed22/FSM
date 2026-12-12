@@ -10,6 +10,7 @@ const TABS = [
   { href: '/app/settings/checklists', label: 'Checklists' },
   { href: '/app/settings/custom-fields', label: 'Custom fields' },
   { href: '/app/settings/notifications', label: 'Notifications' },
+  { href: '/app/settings/webhooks', label: 'Webhooks' },
   { href: '/app/settings/audit', label: 'Audit log' },
 ];
 

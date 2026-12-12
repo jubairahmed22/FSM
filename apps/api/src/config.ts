@@ -39,6 +39,10 @@ const EnvSchema = z
     STORAGE_ACCESS_KEY: z.string().min(1).optional(),
     STORAGE_SECRET_KEY: z.string().min(1).optional(),
     STORAGE_FORCE_PATH_STYLE: z.stringbool().default(true),
+    /** VIS-032: base64 32-byte key that seals webhook signing secrets. */
+    DATA_ENCRYPTION_KEY: z.string().min(1).optional(),
+    /** Allow http:// and private-network webhook URLs (defaults on outside production). */
+    WEBHOOK_ALLOW_INSECURE_URLS: z.stringbool().optional(),
   })
   .transform((env, ctx) => {
     const databaseUrl =
@@ -59,6 +63,14 @@ const EnvSchema = z
         ctx.addIssue({ code: 'custom', path: [key], message: 'Required in production' });
         return z.NEVER;
       }
+    }
+    if (production && !env.DATA_ENCRYPTION_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DATA_ENCRYPTION_KEY'],
+        message: 'Required in production',
+      });
+      return z.NEVER;
     }
     const storageEndpoint = env.STORAGE_ENDPOINT ?? LOCAL_STORAGE.endpoint;
     return {
@@ -85,6 +97,8 @@ const EnvSchema = z
       webOrigin: env.WEB_ORIGIN,
       apiDocsEnabled: env.API_DOCS_ENABLED ?? env.NODE_ENV !== 'production',
       trustProxy: env.TRUST_PROXY,
+      dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
+      webhookAllowInsecureUrls: env.WEBHOOK_ALLOW_INSECURE_URLS ?? !production,
     };
   });
 

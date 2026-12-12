@@ -20,3 +20,4 @@ export * from './custom-fields.js';
 export * from './watermarks.js';
 export * from './qr-codes.js';
 export * from './project-groups.js';
+export * from './webhooks.js';

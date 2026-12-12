@@ -31,6 +31,7 @@ import { TeamModule } from './modules/team/team.module.js';
 import { BranchesModule } from './modules/branches/branches.module.js';
 import { PortalModule } from './modules/portal/portal.module.js';
 import { CustomFieldsModule } from './modules/custom-fields/custom-fields.module.js';
+import { WebhooksModule } from './modules/webhooks/webhooks.module.js';
 
 @Module({})
 export class AppModule {
@@ -50,6 +51,7 @@ export class AppModule {
         BranchesModule,
         PortalModule,
         CustomFieldsModule,
+        WebhooksModule,
         SettingsModule,
         AuditModule,
         CustomersModule,

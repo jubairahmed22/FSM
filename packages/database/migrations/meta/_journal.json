@@ -351,6 +351,13 @@
       "when": 1797078158363,
       "tag": "0049_report_remote_signing",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797090467046,
+      "tag": "0050_outbound_webhooks",
+      "breakpoints": true
     }
   ]
 }

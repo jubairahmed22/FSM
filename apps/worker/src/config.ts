@@ -30,6 +30,13 @@ const EnvSchema = z
     STORAGE_ACCESS_KEY: z.string().min(1).optional(),
     STORAGE_SECRET_KEY: z.string().min(1).optional(),
     STORAGE_FORCE_PATH_STYLE: z.stringbool().default(true),
+    /** VIS-032: base64 32-byte key that seals webhook signing secrets (same as the API's). */
+    DATA_ENCRYPTION_KEY: z.string().min(1).optional(),
+    WEBHOOK_POLL_INTERVAL_MS: z.coerce.number().int().min(100).default(1000),
+    WEBHOOK_BATCH_SIZE: z.coerce.number().int().min(1).max(100).default(20),
+    WEBHOOK_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(10000),
+    /** Allow webhook targets on private networks (defaults on outside production). */
+    WEBHOOK_ALLOW_PRIVATE_NETWORK: z.stringbool().optional(),
   })
   .transform((env, ctx) => {
     const dev = env.NODE_ENV !== 'production';
@@ -49,6 +56,13 @@ const EnvSchema = z
         ctx.addIssue({ code: 'custom', path: [key], message: 'Required in production' });
       }
     }
+    if (!dev && !env.DATA_ENCRYPTION_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DATA_ENCRYPTION_KEY'],
+        message: 'Required in production',
+      });
+    }
     if (!databaseUrl || !redisUrl || !smtpUrl) return z.NEVER;
     return {
       nodeEnv: env.NODE_ENV,
@@ -61,6 +75,13 @@ const EnvSchema = z
       outboxStaleSeconds: env.OUTBOX_STALE_SECONDS,
       smtpUrl,
       mailFrom: env.MAIL_FROM,
+      dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
+      webhooks: {
+        pollIntervalMs: env.WEBHOOK_POLL_INTERVAL_MS,
+        batchSize: env.WEBHOOK_BATCH_SIZE,
+        timeoutMs: env.WEBHOOK_TIMEOUT_MS,
+        allowPrivateNetwork: env.WEBHOOK_ALLOW_PRIVATE_NETWORK ?? dev,
+      },
       storage: {
         endpoint: env.STORAGE_ENDPOINT ?? LOCAL_STORAGE.endpoint,
         region: env.STORAGE_REGION,
