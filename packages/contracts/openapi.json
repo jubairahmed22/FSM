@@ -31062,6 +31062,39 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "watermark": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "ready": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "pending": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "failed": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "ready",
+                                "pending",
+                                "failed"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -31082,7 +31115,8 @@
                         "lastAccessedAt",
                         "accessCount",
                         "signatureIntent",
-                        "signedBy"
+                        "signedBy",
+                        "watermark"
                       ],
                       "additionalProperties": false
                     }
@@ -51330,6 +51364,10 @@
                       ]
                     }
                   },
+                  "watermark": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "title": {
                     "type": "string",
                     "minLength": 1,
@@ -63776,6 +63814,11 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "preparing": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -63783,7 +63826,8 @@
                       "timezone",
                       "dateFormat",
                       "timeFormat",
-                      "items"
+                      "items",
+                      "preparing"
                     ],
                     "additionalProperties": false
                   },
@@ -70469,6 +70513,39 @@
                     "type": "null"
                   }
                 ]
+              },
+              "watermark": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ready": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "pending": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "failed": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "ready",
+                      "pending",
+                      "failed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -70489,7 +70566,8 @@
               "lastAccessedAt",
               "accessCount",
               "signatureIntent",
-              "signedBy"
+              "signedBy",
+              "watermark"
             ],
             "additionalProperties": false
           }
@@ -70703,6 +70781,39 @@
                   }
                 ]
               },
+              "watermark": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ready": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "pending": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "failed": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "ready",
+                      "pending",
+                      "failed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "access": {
                 "type": "array",
                 "items": {
@@ -70752,6 +70863,7 @@
               "accessCount",
               "signatureIntent",
               "signedBy",
+              "watermark",
               "access"
             ],
             "additionalProperties": false

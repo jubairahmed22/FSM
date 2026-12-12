@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Ban, Clock, Link2, LockKeyhole, Share2 } from 'lucide-react';
+import { Ban, Clock, Link2, LockKeyhole, Share2, Stamp } from 'lucide-react';
 import type { Media, ShareLink, ShareLinkDetail } from '@fsm/contracts';
 import { StatusBadge } from '@fsm/design-system';
 import { useFeedback } from '@/components/feedback';
@@ -142,6 +142,19 @@ export function ShareLinks({
                       <span className="inline-flex items-center gap-1 text-caption text-secondary">
                         <LockKeyhole aria-hidden="true" className="size-3.5" />
                         Passcode
+                      </span>
+                    ) : null}
+                    {link.watermark ? (
+                      <span
+                        className="inline-flex items-center gap-1 text-caption text-secondary"
+                        data-testid="share-watermark"
+                      >
+                        <Stamp aria-hidden="true" className="size-3.5" />
+                        {link.watermark.pending > 0
+                          ? `Logo copies: ${link.watermark.ready} of ${link.itemCount} made`
+                          : link.watermark.failed > 0
+                            ? `Logo copies: ${link.watermark.failed} could not be made`
+                            : 'With logo'}
                       </span>
                     ) : null}
                   </span>

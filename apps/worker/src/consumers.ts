@@ -148,6 +148,8 @@ export interface HandlerDependencies {
   redactMedia?: DomainEventHandler;
   /** Renders photo report revisions to PDF (VIS-021). */
   renderReport?: DomainEventHandler;
+  /** Makes the logo copies of watermarked gallery links (VIS-010). */
+  watermarkShare?: DomainEventHandler;
   /** Updates `notification_messages` after each attempt (NOT-001). */
   recordDelivery?: RecordDelivery;
   /** Creates webhook deliveries for subscribed endpoints (VIS-032). */
@@ -164,6 +166,7 @@ export function createHandlers({
   processMedia,
   redactMedia,
   renderReport,
+  watermarkShare,
   recordDelivery,
   fanOutWebhook,
 }: HandlerDependencies) {
@@ -259,6 +262,7 @@ export function createHandlers({
     ...(processMedia ? { 'media.uploaded': processMedia } : {}),
     ...(redactMedia ? { 'media.redaction_requested': redactMedia } : {}),
     ...(renderReport ? { 'report.render_requested': renderReport } : {}),
+    ...(watermarkShare ? { 'share_link.watermark_requested': watermarkShare } : {}),
     ...(fanOutWebhook ? { [WEBHOOK_OUTBOX_EVENT]: fanOutWebhook } : {}),
   };
   return handlers;

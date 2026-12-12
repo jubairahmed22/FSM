@@ -718,6 +718,10 @@ Automated tests after VIS-032: 1240 unit/integration (domain 152, contracts 9, d
 
 Automated tests after VIS-020: 1268 unit/integration (domain 154, contracts 9, database 38, worker 32, API 1035) and 78 Playwright E2E. The same change fixed a flaky settings audit: business settings built the document prefix map in storage order, so an update could reorder it and be logged as a prefix change.
 
+**VIS-010 watermarked gallery links (migration 0053).** A gallery link can carry the business logo. ASSUMPTION: the watermark settings and the logo object are frozen when the link is made, like report revisions, so later changes to the profile or logo do not alter what a recipient already has. Copies are made once by the worker (`share_link.watermark_requested`) and stored, rather than drawn on each view, so the public page keeps handing out short-lived URLs to stored objects and no image work happens on an unauthenticated request. Until a copy exists the photo is withheld and counted; there is no fallback to the unmarked preview. Not built: deleting the stored copies when a link is turned off or expires (they are only reachable through the link).
+
+Automated tests after VIS-010 gallery watermarks: 1271 unit/integration (domain 154, contracts 9, database 38, worker 34, API 1036) and 78 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

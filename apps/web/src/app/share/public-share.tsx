@@ -158,6 +158,14 @@ export function PublicShareView() {
           onSigned={(next) => setState({ kind: 'ready', share: next, passcode })}
         />
       ) : null}
+      {share.gallery && share.gallery.preparing > 0 ? (
+        <p role="status" className="rounded-md border border-border bg-surface p-3 text-body">
+          {share.gallery.preparing === 1
+            ? '1 photo is still being prepared.'
+            : `${share.gallery.preparing} photos are still being prepared.`}{' '}
+          Reload this page in a minute to see {share.gallery.preparing === 1 ? 'it' : 'them'}.
+        </p>
+      ) : null}
       {share.gallery ? (
         <ol className="grid gap-6 sm:grid-cols-2">
           {share.gallery.items.map((item, i) => (

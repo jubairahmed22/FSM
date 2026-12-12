@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import pg from 'pg';
 import sharp from 'sharp';
-import type request from 'supertest';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { ObjectStorage, STORAGE } from '../src/storage/storage.js';
 import { fixtures, type Agent } from './fixtures.js';
@@ -324,5 +324,100 @@ describe('[VIS-010] logo watermark derivatives', () => {
     expect(again.body.content.watermark.position).toBe('center');
     const r2 = await owner.agent.get(`/api/v1/reports/${report.id}/revisions/2`).set(h).expect(200);
     expect(r2.body.content.watermark).toBeNull();
+  });
+  it('[VIS-010] shares a gallery with the logo only through worker-made copies', async () => {
+    const { owner, h, projectId } = await setup();
+    const p = await photo(owner.agent, h, projectId);
+    const share = (watermark: boolean) =>
+      owner.agent
+        .post(`/api/v1/projects/${projectId}/share-links`)
+        .set(h)
+        .send({
+          kind: 'gallery',
+          title: watermark ? 'Roof (branded)' : 'Roof',
+          items: [{ mediaId: p.id }],
+          watermark,
+          expiresInDays: 7,
+        });
+    const refused = await share(true);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('no_logo');
+
+    await uploadLogo(owner.agent, h);
+    const created = await share(true);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const link = created.body.link;
+    expect(link.watermark).toEqual({ ready: 0, pending: 1, failed: 0 });
+    const token = (created.body.url as string).split('#')[1]!;
+    const queued = await sql.query(
+      `select payload from outbox_events where aggregate_id = $1 and event_type = 'share_link.watermark_requested'`,
+      [link.id],
+    );
+    expect(queued.rows[0].payload).toEqual({ linkId: link.id });
+    const frozen = await sql.query(`select watermark from share_links where id = $1`, [link.id]);
+    expect(frozen.rows[0].watermark).toMatchObject({
+      position: 'bottom_right',
+      profileVersion: 0,
+      logoKey: (
+        await sql.query(`select logo_key from organization_settings where organization_id = $1`, [
+          owner.organizationId,
+        ])
+      ).rows[0].logo_key,
+    });
+
+    // Until the copy exists the photo is held back, never shown without the logo.
+    const view = () =>
+      request(app.getHttpServer()).post('/api/v1/public/shares/view').send({ token }).expect(200);
+    const waiting = (await view()).body.gallery;
+    expect(waiting).toMatchObject({ items: [], preparing: 1 });
+
+    // The worker makes the copy (simulated here; the worker has its own tests).
+    const { rows } = await sql.query<{ object_key: string }>(
+      `select object_key from share_link_watermarks where link_id = $1`,
+      [link.id],
+    );
+    const key = rows[0]!.object_key;
+    expect(key).toContain(`/shares/${link.id}/${p.id}.jpg`);
+    const copy = await sharp({
+      create: { width: 1000, height: 500, channels: 3, background: '#00ff00' },
+    })
+      .jpeg()
+      .toBuffer();
+    await storage.put(key, copy, 'image/jpeg');
+    await sql.query(
+      `update share_link_watermarks set status = 'ready', width = 1000, height = 500, size_bytes = $2,
+         processed_at = now() where link_id = $1`,
+      [link.id, copy.length],
+    );
+    const shown = (await view()).body.gallery;
+    expect(shown.preparing).toBe(0);
+    expect(shown.items).toHaveLength(1);
+    expect(shown.items[0].photo.imageUrl).toContain(`/shares/${link.id}/`);
+
+    const listed = await owner.agent
+      .get(`/api/v1/projects/${projectId}/share-links`)
+      .set(h)
+      .expect(200);
+    expect(listed.body.data.find((l: { id: string }) => l.id === link.id).watermark).toEqual({
+      ready: 1,
+      pending: 0,
+      failed: 0,
+    });
+
+    // A plain gallery of the same photo is unaffected and has no copies.
+    const plain = await share(false);
+    expect(plain.status).toBe(201);
+    expect(plain.body.link.watermark).toBeNull();
+    const plainView = await request(app.getHttpServer())
+      .post('/api/v1/public/shares/view')
+      .send({ token: (plain.body.url as string).split('#')[1] })
+      .expect(200);
+    expect(plainView.body.gallery.items[0].photo.imageUrl).toContain('/preview');
+
+    const audit = await sql.query(
+      `select metadata from audit_events where entity_id = $1 and action = 'share_link.created'`,
+      [link.id],
+    );
+    expect(audit.rows[0].metadata.watermark).toMatchObject({ position: 'bottom_right' });
   });
 });

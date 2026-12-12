@@ -65,7 +65,7 @@ export function ShareDialog({
         passcode: passcode || null,
         ...(target.kind === 'report'
           ? { signatureIntent: String(form.get('signatureIntent') ?? '') || null }
-          : {}),
+          : { watermark: form.get('watermark') === 'on' }),
       },
       { organizationId },
     );
@@ -212,7 +212,22 @@ export function ShareDialog({
                 ))}
               </select>
             </Labelled>
-          ) : null}
+          ) : (
+            <div className="grid gap-0.5">
+              <label className="flex items-center gap-2 text-body">
+                <input
+                  type="checkbox"
+                  name="watermark"
+                  className="size-4"
+                  aria-describedby="share-watermark-hint"
+                />
+                Show our logo on the photos
+              </label>
+              <p id="share-watermark-hint" className="text-caption text-secondary">
+                Uses the watermark under Settings → Business. Photos appear once their copy is made.
+              </p>
+            </div>
+          )}
           {failure || errors.items ? (
             <p role="alert" className="text-label text-danger">
               {failure ?? errors.items}

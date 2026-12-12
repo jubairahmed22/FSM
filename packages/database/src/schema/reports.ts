@@ -20,6 +20,15 @@ import { users } from './identity.js';
 import { mediaAssets, mediaComparisons, mediaRedactions, workProjects } from './projects.js';
 import { memberships, organizations } from './tenancy.js';
 
+export interface ShareWatermark {
+  position: string;
+  scalePercent: number;
+  opacityPercent: number;
+  /** The logo object at the time of sharing; a later logo change does not alter the link. */
+  logoKey: string;
+  profileVersion: number;
+}
+
 // Mirrors @fsm/domain reports.ts (this package does not depend on the domain package).
 export const REPORT_TEMPLATES = ['completion', 'inspection', 'progress', 'damage'] as const;
 export const REPORT_REVISION_STATES = [
@@ -239,6 +248,11 @@ export const shareLinks = pgTable(
     passcodeHash: text(),
     /** VIS-025: the recipient is asked to sign the report with this intent; null for none. */
     signatureIntent: text({ enum: REPORT_SIGNATURE_INTENTS }),
+    /**
+     * VIS-010: the logo placement frozen when a gallery is shared with a watermark; null for none.
+     * The recipient sees only the worker-made watermarked copies (share_link_watermarks).
+     */
+    watermark: jsonb().$type<ShareWatermark>(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     revokedAt: timestamp({ withTimezone: true }),
     revokedByUserId: uuid(),
@@ -280,6 +294,7 @@ export const shareLinks = pgTable(
       'share_links_signature_check',
       sql`${t.signatureIntent} is null or (${t.kind} = 'report' and ${t.signatureIntent} in ('approve', 'acknowledge', 'accept_completion'))`,
     ),
+    check('share_links_watermark_check', sql`${t.watermark} is null or ${t.kind} = 'gallery'`),
     check('share_links_title_check', sql`length(${t.title}) between 1 and 200`),
     check('share_links_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
     check(
@@ -332,6 +347,55 @@ export const shareLinkMedia = pgTable(
       ],
     }),
     check('share_link_media_position_check', sql`${t.position} between 0 and 99`),
+  ],
+);
+
+export const SHARE_WATERMARK_STATUSES = ['pending', 'ready', 'failed'] as const;
+
+/**
+ * VIS-010: the watermarked copy of each photo of a watermarked gallery link, made by the worker
+ * from the frozen source (preview, or blurred copy) and the link's frozen logo placement.
+ */
+export const shareLinkWatermarks = pgTable(
+  'share_link_watermarks',
+  {
+    organizationId: organizationId().references(() => organizations.id),
+    linkId: uuid().notNull(),
+    assetId: uuid().notNull(),
+    objectKey: text().notNull(),
+    status: text({ enum: SHARE_WATERMARK_STATUSES }).notNull().default('pending'),
+    width: integer(),
+    height: integer(),
+    sizeBytes: bigint({ mode: 'number' }),
+    failureReason: text(),
+    processedAt: timestamp({ withTimezone: true }),
+    ...timestamps(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.linkId, t.assetId] }),
+    unique('share_link_watermarks_key_unique').on(t.objectKey),
+    foreignKey({
+      name: 'share_link_watermarks_item_fk',
+      columns: [t.organizationId, t.linkId, t.assetId],
+      foreignColumns: [
+        shareLinkMedia.organizationId,
+        shareLinkMedia.linkId,
+        shareLinkMedia.assetId,
+      ],
+    }),
+    index('share_link_watermarks_pending_idx')
+      .on(t.organizationId, t.linkId)
+      .where(sql`${t.status} = 'pending'`),
+    check('share_link_watermarks_status_check', sql`${t.status} in ('pending', 'ready', 'failed')`),
+    check(
+      'share_link_watermarks_key_check',
+      sql`${t.objectKey} = 'organizations/' || ${t.organizationId}::text || '/shares/' || ${t.linkId}::text || '/' || ${t.assetId}::text || '.jpg'`,
+    ),
+    check(
+      'share_link_watermarks_result_check',
+      sql`(${t.status} = 'failed') = (${t.failureReason} is not null)
+        and (${t.status} <> 'ready' or (${t.width} is not null and ${t.height} is not null and ${t.sizeBytes} is not null))`,
+    ),
   ],
 );
 

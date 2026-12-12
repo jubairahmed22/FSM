@@ -64,6 +64,11 @@ export const CreateShareLinkSchema = z
         )
         .min(1, 'Choose at least one photo')
         .max(SHARE_GALLERY_MAX_ITEMS, `A gallery can have up to ${SHARE_GALLERY_MAX_ITEMS} photos`),
+      /**
+       * VIS-010: show the photos with the business logo drawn on, using the watermark settings
+       * at the time of sharing. Needs a logo under Settings → Business.
+       */
+      watermark: z.boolean().default(false),
       ...Common,
     }),
   ])
@@ -90,6 +95,8 @@ export const ShareLinkSchema = z
     /** VIS-025: the recipient is asked to sign with this intent; null when not asked. */
     signatureIntent: z.enum(REPORT_SIGNATURE_INTENTS).nullable(),
     signedBy: z.object({ name: z.string(), signedAt: Instant }).nullable(),
+    /** VIS-010: progress of the watermarked copies of a watermarked gallery; null for none. */
+    watermark: z.object({ ready: z.int(), pending: z.int(), failed: z.int() }).nullable(),
   })
   .meta({ id: 'ShareLink' });
 
@@ -134,6 +141,8 @@ export const PublicShareSchema = z
         dateFormat: z.enum(DATE_FORMATS),
         timeFormat: z.enum(TIME_FORMATS),
         items: z.array(z.object({ caption: z.string(), photo: ReportPhotoSchema })),
+        /** Photos of a watermarked gallery whose logo copy is still being made. */
+        preparing: z.int(),
       })
       .nullable(),
     /** VIS-025: present when the business asked the recipient to sign the report. */

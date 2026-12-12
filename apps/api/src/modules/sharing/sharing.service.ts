@@ -21,6 +21,7 @@ import {
   and,
   asc,
   desc,
+  enqueueOutboxEvent,
   queueNotification,
   eq,
   inArray,
@@ -37,7 +38,9 @@ import {
   reportSignatures,
   shareAccessEvents,
   shareLinkMedia,
+  shareLinkWatermarks,
   shareLinks,
+  type ShareWatermark,
   sql,
   users,
   withTenant,
@@ -54,6 +57,7 @@ import { RateLimiter } from '../../rate-limit/rate-limiter.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
 import { drawnShapes, exportMarkup } from '../projects/export-markup.js';
 import { ProjectsService } from '../projects/projects.service.js';
+import { loadWatermarkProfile } from '../settings/watermark.js';
 import {
   presentReportContent,
   ReportsService,
@@ -182,6 +186,25 @@ export class SharingService {
         ),
       )
       .groupBy(shareLinkMedia.linkId);
+    const marked = rows.filter((r) => r.watermark).map((r) => r.id);
+    const marks = marked.length
+      ? await tx
+          .select({
+            linkId: shareLinkWatermarks.linkId,
+            status: shareLinkWatermarks.status,
+            n: sql<number>`count(*)::int`,
+          })
+          .from(shareLinkWatermarks)
+          .where(
+            and(
+              eq(shareLinkWatermarks.organizationId, org),
+              inArray(shareLinkWatermarks.linkId, marked),
+            ),
+          )
+          .groupBy(shareLinkWatermarks.linkId, shareLinkWatermarks.status)
+      : [];
+    const markCount = (linkId: string, status: 'ready' | 'pending' | 'failed') =>
+      marks.find((m) => m.linkId === linkId && m.status === status)?.n ?? 0;
     const signed = await tx
       .select({
         linkId: reportSignatures.shareLinkId,
@@ -220,6 +243,13 @@ export class SharingService {
         accessCount: r.accessCount,
         signatureIntent: r.signatureIntent,
         signedBy: sig ? { name: sig.name, signedAt: sig.signedAt.toISOString() } : null,
+        watermark: r.watermark
+          ? {
+              ready: markCount(r.id, 'ready'),
+              pending: markCount(r.id, 'pending'),
+              failed: markCount(r.id, 'failed'),
+            }
+          : null,
       };
     });
   }
@@ -335,6 +365,8 @@ export class SharingService {
       } else {
         frozen = await this.freezeGallery(tx, org, projectId, input.items);
       }
+      const watermark =
+        input.kind === 'gallery' && input.watermark ? await this.freezeWatermark(tx, org) : null;
 
       const token = randomBytes(32).toString('base64url');
       const passcodeHash = input.passcode ? await hashPasscode(input.passcode) : null;
@@ -350,6 +382,7 @@ export class SharingService {
           tokenHash: hashToken(token),
           passcodeHash,
           signatureIntent: input.kind === 'report' ? input.signatureIntent : null,
+          watermark,
           expiresAt: sql`now() + make_interval(days => ${input.expiresInDays})`,
           createdByUserId: tenant.userId,
         })
@@ -363,6 +396,23 @@ export class SharingService {
             ...f,
           })),
         );
+      }
+      if (watermark) {
+        await tx.insert(shareLinkWatermarks).values(
+          frozen.map((f) => ({
+            organizationId: org,
+            linkId: row!.id,
+            assetId: f.assetId,
+            objectKey: `organizations/${org}/shares/${row!.id}/${f.assetId}.jpg`,
+          })),
+        );
+        await enqueueOutboxEvent(tx, {
+          organizationId: org,
+          eventType: 'share_link.watermark_requested',
+          aggregateType: 'share_link',
+          aggregateId: row!.id,
+          payload: { linkId: row!.id },
+        });
       }
       // The fragment never reaches servers or Referer headers, keeping the token out of logs.
       const url = `${this.config.publicUrl.replace(/\/$/, '')}/share#${token}`;
@@ -400,11 +450,40 @@ export class SharingService {
               revision: input.revision,
               signatureIntent: input.signatureIntent,
             }
-          : { items: frozen.length }),
+          : {
+              items: frozen.length,
+              watermark: watermark
+                ? {
+                    position: watermark.position,
+                    scalePercent: watermark.scalePercent,
+                    opacityPercent: watermark.opacityPercent,
+                    profileVersion: watermark.profileVersion,
+                  }
+                : null,
+            }),
       });
       const [link] = await this.present(tx, org, [row!]);
       return { link: link!, url, emailed: Boolean(input.recipientEmail) };
     });
+  }
+
+  /** VIS-010: the watermark settings and logo a gallery keeps for its whole life. */
+  private async freezeWatermark(tx: Transaction, org: string): Promise<ShareWatermark> {
+    const profile = await loadWatermarkProfile(tx, org);
+    if (!profile.logoKey || !(await this.storage.head(profile.logoKey))) {
+      throw new ApiError(
+        409,
+        'no_logo',
+        'Upload a logo under Settings → Business before sharing with a watermark.',
+      );
+    }
+    return {
+      position: profile.position,
+      scalePercent: profile.scalePercent,
+      opacityPercent: profile.opacityPercent,
+      logoKey: profile.logoKey,
+      profileVersion: profile.version,
+    };
   }
 
   /** Validates gallery photos and freezes caption and shareable markup revision (C.5.8). */
@@ -764,6 +843,10 @@ export class SharingService {
         previewKey: mediaVariants.objectKey,
         redactionKey: mediaRedactions.objectKey,
         redactionStatus: mediaRedactions.status,
+        markKey: shareLinkWatermarks.objectKey,
+        markStatus: shareLinkWatermarks.status,
+        markWidth: shareLinkWatermarks.width,
+        markHeight: shareLinkWatermarks.height,
       })
       .from(shareLinkMedia)
       .innerJoin(
@@ -789,6 +872,14 @@ export class SharingService {
           eq(mediaRedactions.revision, shareLinkMedia.redactionRevision),
         ),
       )
+      .leftJoin(
+        shareLinkWatermarks,
+        and(
+          eq(shareLinkWatermarks.organizationId, shareLinkMedia.organizationId),
+          eq(shareLinkWatermarks.linkId, shareLinkMedia.linkId),
+          eq(shareLinkWatermarks.assetId, shareLinkMedia.assetId),
+        ),
+      )
       .where(
         and(
           eq(shareLinkMedia.organizationId, org),
@@ -801,12 +892,20 @@ export class SharingService {
       .orderBy(asc(shareLinkMedia.position));
     // A blurred photo is shown only as its blurred copy (VIS-009); frozen copies are ready, so
     // this only guards against a copy that is somehow missing.
+    // A watermarked gallery shows only the logo copies (VIS-010): a photo whose copy is not made
+    // yet is held back and counted, never shown without the logo.
+    const marked = link.watermark !== null;
+    const preparing = marked ? rows.filter((r) => r.markStatus === 'pending').length : 0;
     const items = rows.flatMap((r) =>
-      r.redactionRevision === null
-        ? [{ ...r, imageKey: r.previewKey }]
-        : r.redactionStatus === 'ready' && r.redactionKey
-          ? [{ ...r, imageKey: r.redactionKey }]
-          : [],
+      marked
+        ? r.markStatus === 'ready' && r.markKey
+          ? [{ ...r, imageKey: r.markKey, width: r.markWidth, height: r.markHeight }]
+          : []
+        : r.redactionRevision === null
+          ? [{ ...r, imageKey: r.previewKey }]
+          : r.redactionStatus === 'ready' && r.redactionKey
+            ? [{ ...r, imageKey: r.redactionKey }]
+            : [],
     );
     const pinned = items.filter((i) => i.annotationRevision !== null);
     const markup = pinned.length
@@ -859,6 +958,7 @@ export class SharingService {
             },
           })),
         ),
+        preparing,
       },
     };
   }

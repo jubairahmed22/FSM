@@ -14,6 +14,7 @@ async function api<T>(page: Page, organizationId: string, path: string, data: ob
 test.describe('[VIS-010] logo watermark', () => {
   test('a manager places the logo and staff send watermarked copies and reports', async ({
     page,
+    browser,
   }) => {
     test.setTimeout(120_000);
     const user = await signUpWithOrganization(page, 'Mark Roofing');
@@ -98,5 +99,34 @@ test.describe('[VIS-010] logo watermark', () => {
     await page.getByRole('button', { name: 'Generate revision' }).click();
     const revision = page.getByTestId('report-revision').first();
     await expect(revision).toContainText('Awaiting approval', { timeout: 30_000 });
+
+    // A gallery shared with the logo shows the worker-made copies only.
+    await page.goto(`/app/projects/${job.project.id}`);
+    const links = page.getByRole('region', { name: 'Customer links' });
+    await links.getByRole('button', { name: 'Share photos' }).click();
+    const choose = page.getByRole('dialog', { name: 'Choose photos to share' });
+    await choose.getByRole('checkbox', { name: 'slates.png' }).check();
+    await choose.getByRole('button', { name: 'Next' }).click();
+    const share = page.getByRole('dialog', { name: 'Share 1 photo' });
+    await share.getByRole('checkbox', { name: 'Show our logo on the photos' }).check();
+    await share.getByRole('button', { name: 'Create link' }).click();
+    const galleryUrl = new URL(await page.getByTestId('share-url').inputValue());
+    await page.getByRole('button', { name: 'Done' }).click();
+
+    const visitorContext = await browser.newContext();
+    const visitor = await visitorContext.newPage();
+    await expect(async () => {
+      await visitor.goto(galleryUrl.pathname + galleryUrl.hash);
+      await expect(visitor.getByTestId('shared-photo').locator('img')).toBeVisible({
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 30_000 });
+    await expect(visitor.getByText(/still being prepared/)).toHaveCount(0);
+    await visitorContext.close();
+
+    await page.reload();
+    await expect(
+      page.getByRole('region', { name: 'Customer links' }).getByTestId('share-watermark'),
+    ).toHaveText('With logo');
   });
 });
