@@ -726,6 +726,10 @@ Automated tests after VIS-010 gallery watermarks: 1271 unit/integration (domain 
 
 Automated tests after VIS-008: 1292 unit/integration (domain 158, contracts 9, database 38, worker 36, API 1051) and 79 Playwright E2E.
 
+**CFG-002 custom job statuses (migration 0055).** Custom fields were done earlier; custom statuses were held back because job statuses drive scheduling, field and billing rules. ASSUMPTION: a custom status is a named stage _within_ one fixed status (for example "Waiting for parts" under On hold, "Awaiting permit" under Ready to schedule), never a new state of the workflow, so no rule changes meaning and "existing records retain historical meaning" holds by construction. A custom status keeps its fixed status for life, is renamed or archived rather than removed, and audit entries record names as they were. When a job's fixed status moves for any reason (an action, a booked visit, completion) its custom status is cleared, because it described the old stage. ASSUMPTION: custom statuses are for jobs only for now; requests, quotes and invoices keep their fixed statuses. Not built: custom statuses on visits or other records, colours, and reports grouped by custom status.
+
+Automated tests after CFG-002 custom statuses: 1307 unit/integration (domain 159, contracts 9, database 38, worker 36, API 1065) and 80 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

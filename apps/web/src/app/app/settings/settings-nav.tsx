@@ -9,6 +9,7 @@ const TABS = [
   { href: '/app/settings/request-forms', label: 'Online form' },
   { href: '/app/settings/checklists', label: 'Checklists' },
   { href: '/app/settings/custom-fields', label: 'Custom fields' },
+  { href: '/app/settings/job-statuses', label: 'Job statuses' },
   { href: '/app/settings/notifications', label: 'Notifications' },
   { href: '/app/settings/webhooks', label: 'Webhooks' },
   { href: '/app/settings/audit', label: 'Audit log' },

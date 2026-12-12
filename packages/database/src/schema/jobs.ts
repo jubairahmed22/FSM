@@ -54,6 +54,41 @@ export const ASSIGNMENT_STATUSES = [
 ] as const;
 
 /**
+ * CFG-002: an organization's own names for stages of its work, each under one fixed job status.
+ * Rules (scheduling, field work, billing) only ever read the job status; a custom status is a
+ * label within it. Its base status never changes, and it is archived rather than deleted, so a
+ * job keeps the meaning it had.
+ */
+export const jobCustomStatuses = pgTable(
+  'job_custom_statuses',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    baseStatus: text({ enum: JOB_STATUSES }).notNull(),
+    name: text().notNull(),
+    position: integer().notNull().default(0),
+    archivedAt: timestamp({ withTimezone: true }),
+    createdByUserId: uuid().references(() => users.id),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('job_custom_statuses_org_id_unique').on(t.organizationId, t.id),
+    unique('job_custom_statuses_org_id_status_unique').on(t.organizationId, t.id, t.baseStatus),
+    uniqueIndex('job_custom_statuses_name_unique')
+      .on(t.organizationId, sql`lower(${t.name})`)
+      .where(sql`${t.archivedAt} is null`),
+    check(
+      'job_custom_statuses_base_check',
+      sql`${t.baseStatus} in ('draft', 'ready', 'scheduled', 'in_progress', 'on_hold', 'completed', 'cancelled')`,
+    ),
+    check('job_custom_statuses_name_check', sql`length(${t.name}) between 1 and 40`),
+  ],
+);
+
+export type JobCustomStatus = typeof jobCustomStatuses.$inferSelect;
+
+/**
  * Jobs (JOB-001/002, PRD 7.3). The operational record of work for a customer at one service
  * location. A job is created directly, from a request or from an approved quote; source links
  * are optional and explicit. A quote converts to at most one job (QUO-005), enforced by a
@@ -79,6 +114,8 @@ export const jobs = pgTable(
     status: text({ enum: JOB_STATUSES }).notNull().default('draft'),
     statusChangedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     statusReason: text(),
+    /** CFG-002: the organization's own stage within `status`; cleared when the status moves. */
+    customStatusId: uuid(),
     expectedDurationMinutes: integer(),
     /** Hidden from customer-facing views unless shareable (JOB-002). */
     instructions: text().notNull().default(''),
@@ -147,6 +184,18 @@ export const jobs = pgTable(
       columns: [t.organizationId, t.quoteId],
       foreignColumns: [quotes.organizationId, quotes.id],
     }),
+    foreignKey({
+      name: 'jobs_custom_status_fk',
+      columns: [t.organizationId, t.customStatusId, t.status],
+      foreignColumns: [
+        jobCustomStatuses.organizationId,
+        jobCustomStatuses.id,
+        jobCustomStatuses.baseStatus,
+      ],
+    }),
+    index('jobs_org_custom_status_idx')
+      .on(t.organizationId, t.customStatusId)
+      .where(sql`${t.customStatusId} is not null`),
     index('jobs_org_status_idx').on(t.organizationId, t.status, t.id),
     index('jobs_org_customer_idx').on(t.organizationId, t.customerId),
     index('jobs_org_request_idx').on(t.organizationId, t.requestId),

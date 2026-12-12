@@ -12,6 +12,7 @@ import { TaxRateSchema } from './catalog.js';
 import { DocumentLineInputSchema, DocumentLineSchema, QuoteTotalsSchema } from './quotes.js';
 import { CustomFieldInputSchema, CustomFieldValuesSchema } from './custom-fields.js';
 import { defineRoute } from './route.js';
+import { SetJobCustomStatusSchema } from './job-statuses.js';
 import { ConflictOverrideSchema, ScheduleConflictSchema } from './scheduling.js';
 
 const Instant = z.iso.datetime({ offset: true });
@@ -285,6 +286,8 @@ export const JobSummarySchema = z
     number: z.string(),
     title: z.string(),
     status: z.enum(JOB_STATUSES),
+    /** CFG-002: the organization's own stage within `status`, if set. */
+    customStatus: z.object({ id: z.uuid(), name: z.string(), archived: z.boolean() }).nullable(),
     priority: z.enum(JOB_PRIORITIES),
     customer: Ref,
     serviceLocation: z.object({ id: z.uuid(), label: z.string() }),
@@ -332,6 +335,7 @@ export const JobListQuerySchema = z.object({
   customerId: z.uuid().optional(),
   requestId: z.uuid().optional(),
   quoteId: z.uuid().optional(),
+  customStatusId: z.uuid().optional().describe('Jobs showing this custom status (CFG-002)'),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   cursor: z.string().max(100).optional().describe('The `nextCursor` of the previous page'),
 });
@@ -424,6 +428,18 @@ export const jobRoutes = {
     tags: ['Jobs'],
     access: { kind: 'organization', permission: 'job.update' },
     request: { params, body: JobActionSchema },
+    responses: { 200: JobSchema },
+    errors: [404, 409],
+  }),
+  setCustomStatus: defineRoute({
+    operationId: 'setJobCustomStatus',
+    method: 'put',
+    path: '/jobs/{jobId}/custom-status',
+    summary:
+      'Show one of the organization’s custom statuses on a job, or clear it; the job status itself does not change (CFG-002)',
+    tags: ['Jobs'],
+    access: { kind: 'organization', permission: 'job.update' },
+    request: { params, body: SetJobCustomStatusSchema },
     responses: { 200: JobSchema },
     errors: [404, 409],
   }),

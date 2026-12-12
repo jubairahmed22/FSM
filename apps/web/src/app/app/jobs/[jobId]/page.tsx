@@ -12,6 +12,7 @@ import type {
   ChecklistTemplateSummary,
   CompletionStatus,
   Job,
+  JobCustomStatus,
   Signature,
 } from '@fsm/contracts';
 import { isJobEditable } from '@fsm/domain';
@@ -21,6 +22,7 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS } from '../../services/labels';
 import { JobStatusBadge, PRIORITY_LABELS } from '../status';
 import { JobActions } from './job-actions';
+import { CustomStatusPicker } from './custom-status';
 import { LinkedInvoices } from '../../invoices/linked-invoices';
 import { CreateInvoiceAction } from './create-invoice-action';
 import { RequirementsPanel } from './requirements-panel';
@@ -39,21 +41,23 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   const permissions = organization.membership.permissions;
   const canAssign = permissions.includes('job.assign');
   const canUpdate = permissions.includes('job.update');
-  const [{ body: j }, assignees, runs, signatures, completion, templates] = await Promise.all([
-    apiGet<Job>(`/jobs/${jobId}`, organization.id),
-    canAssign
-      ? apiGet<{ data: Assignee[] }>('/assignees', organization.id)
-      : Promise.resolve({ body: null }),
-    apiGet<{ data: ChecklistRun[] }>(`/jobs/${jobId}/checklists`, organization.id),
-    apiGet<{ data: Signature[] }>(`/jobs/${jobId}/signatures`, organization.id),
-    apiGet<CompletionStatus>(`/jobs/${jobId}/completion`, organization.id),
-    canUpdate
-      ? apiGet<{ data: ChecklistTemplateSummary[] }>(
-          '/checklist-templates?published=true',
-          organization.id,
-        )
-      : Promise.resolve({ body: null }),
-  ]);
+  const [{ body: j }, assignees, runs, signatures, completion, templates, customStatuses] =
+    await Promise.all([
+      apiGet<Job>(`/jobs/${jobId}`, organization.id),
+      canAssign
+        ? apiGet<{ data: Assignee[] }>('/assignees', organization.id)
+        : Promise.resolve({ body: null }),
+      apiGet<{ data: ChecklistRun[] }>(`/jobs/${jobId}/checklists`, organization.id),
+      apiGet<{ data: Signature[] }>(`/jobs/${jobId}/signatures`, organization.id),
+      apiGet<CompletionStatus>(`/jobs/${jobId}/completion`, organization.id),
+      canUpdate
+        ? apiGet<{ data: ChecklistTemplateSummary[] }>(
+            '/checklist-templates?published=true',
+            organization.id,
+          )
+        : Promise.resolve({ body: null }),
+      apiGet<{ data: JobCustomStatus[] }>('/job-statuses', organization.id),
+    ]);
   if (!j) notFound();
   const open = isJobEditable(j.status);
   // JOB-008: equipment needs customer access; the picker needs the location's active items.
@@ -125,6 +129,12 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
         <span data-testid="job-status">
           <JobStatusBadge status={j.status} />
         </span>
+        <CustomStatusPicker
+          organizationId={organization.id}
+          job={j}
+          statuses={customStatuses.body?.data ?? []}
+          canUpdate={canUpdate}
+        />
         <span className="text-label text-secondary">since {fmt(j.statusChangedAt)}</span>
       </div>
       {j.statusReason ? (

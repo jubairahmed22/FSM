@@ -53,6 +53,7 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   'job.created': 'Created the job',
   'job.updated': 'Edited the job',
   'job.status_changed': 'Changed the job status',
+  'job.custom_status_changed': 'Changed the job stage',
   'visit.created': 'Added a visit',
   'visit.rescheduled': 'Rescheduled a visit',
   'visit.unscheduled': 'Unscheduled a visit',

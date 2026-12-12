@@ -11,6 +11,7 @@ import {
   type CreateJobInput,
   type CreateVisitInput,
   type JobActionInput,
+  type SetJobCustomStatusInput,
   type JobListQuery,
   type UpdateJobInput,
   type UpdateVisitInput,
@@ -58,6 +59,15 @@ export class JobsController {
     @Input('body') body: JobActionInput,
   ) {
     return this.jobs.action(t, p.jobId, body);
+  }
+
+  @Contract(jobRoutes.setCustomStatus)
+  setCustomStatus(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: SetJobCustomStatusInput,
+  ) {
+    return this.jobs.setCustomStatus(t, p.jobId, body);
   }
 
   @Contract(jobRoutes.convertQuote)

@@ -15,6 +15,7 @@ import type {
   CreateVisitInput,
   Job,
   JobActionInput,
+  SetJobCustomStatusInput,
   JobListQuery,
   JobSummary,
   DocumentLineInput,
@@ -53,6 +54,7 @@ import {
   occurrenceWindow,
   type RecurrenceRule,
   type VisitNoticeKind,
+  customStatusRefusal,
 } from '@fsm/domain';
 import {
   allocateDocumentNumber,
@@ -63,6 +65,7 @@ import {
   desc,
   eq,
   inArray,
+  jobCustomStatuses,
   jobLineItems,
   jobs,
   jobVisits,
@@ -188,12 +191,23 @@ export class JobsService {
           line1: serviceLocations.line1,
           city: serviceLocations.city,
         },
+        customStatus: {
+          name: jobCustomStatuses.name,
+          archivedAt: jobCustomStatuses.archivedAt,
+        },
       })
       .from(jobs)
       .innerJoin(customers, eq(customers.id, jobs.customerId))
       .innerJoin(serviceLocations, eq(serviceLocations.id, jobs.serviceLocationId))
       .leftJoin(requests, eq(requests.id, jobs.requestId))
       .leftJoin(quotes, eq(quotes.id, jobs.quoteId))
+      .leftJoin(
+        jobCustomStatuses,
+        and(
+          eq(jobCustomStatuses.organizationId, jobs.organizationId),
+          eq(jobCustomStatuses.id, jobs.customStatusId),
+        ),
+      )
       .$dynamic();
   }
 
@@ -210,6 +224,7 @@ export class JobsService {
       if (query.customerId) conditions.push(eq(jobs.customerId, query.customerId));
       if (query.requestId) conditions.push(eq(jobs.requestId, query.requestId));
       if (query.quoteId) conditions.push(eq(jobs.quoteId, query.quoteId));
+      if (query.customStatusId) conditions.push(eq(jobs.customStatusId, query.customStatusId));
       if (query.q) {
         const pattern = `%${likeEscape(query.q)}%`;
         conditions.push(
@@ -885,6 +900,76 @@ export class JobsService {
           from: before.status,
           to,
           ...(input.reason ? { reason: input.reason } : {}),
+        },
+      );
+      return this.load(tx, tenant, id);
+    });
+  }
+
+  /**
+   * CFG-002: shows one of the organization's custom statuses on a job, or clears it. Only the
+   * label changes; the job status, and every rule that reads it, stays as it was.
+   */
+  setCustomStatus(tenant: TenantContext, id: string, input: SetJobCustomStatusInput): Promise<Job> {
+    return this.tx(tenant, async (tx) => {
+      const org = tenant.organizationId;
+      const before = await this.load(tx, tenant, id);
+      if (before.version !== input.version) throw conflict();
+      if ((before.customStatus?.id ?? null) === input.customStatusId) return before;
+      let next: { id: string; name: string } | null = null;
+      if (input.customStatusId) {
+        const [custom] = await tx
+          .select()
+          .from(jobCustomStatuses)
+          .where(
+            and(
+              eq(jobCustomStatuses.organizationId, org),
+              eq(jobCustomStatuses.id, input.customStatusId),
+            ),
+          );
+        if (!custom) {
+          throw new ApiError(404, 'custom_status_not_found', 'Custom status not found.');
+        }
+        const refusal = customStatusRefusal(before.status, {
+          baseStatus: custom.baseStatus,
+          archived: custom.archivedAt !== null,
+        });
+        if (refusal === 'archived') {
+          throw new ApiError(409, 'custom_status_archived', 'That custom status is archived.');
+        }
+        if (refusal === 'other_status') {
+          throw new ApiError(
+            409,
+            'custom_status_mismatch',
+            `“${custom.name}” is for ${custom.baseStatus.replace('_', ' ')} jobs; this job is ${before.status.replace('_', ' ')}.`,
+          );
+        }
+        next = { id: custom.id, name: custom.name };
+      }
+      const updated = await tx
+        .update(jobs)
+        .set({ customStatusId: next?.id ?? null, version: sql`${jobs.version} + 1` })
+        .where(
+          and(
+            eq(jobs.organizationId, org),
+            eq(jobs.id, id),
+            eq(jobs.version, input.version),
+            eq(jobs.status, before.status),
+          ),
+        )
+        .returning({ id: jobs.id });
+      if (updated.length === 0) throw conflict();
+      await this.audit(
+        tx,
+        tenant,
+        'job.custom_status_changed',
+        { type: 'job', id, customerId: before.customer.id },
+        {
+          number: before.number,
+          status: before.status,
+          // Names as they were, so renaming a custom status later does not rewrite history.
+          from: before.customStatus?.name ?? null,
+          to: next?.name ?? null,
         },
       );
       return this.load(tx, tenant, id);
@@ -1955,6 +2040,7 @@ type Row = {
   createdByName: string | null;
   nextVisit: { start_at: string; end_at: string; timezone: string } | null;
   location: { name: string | null; line1: string; city: string };
+  customStatus: { name: string | null; archivedAt: Date | null } | null;
 };
 
 function summary(row: Row): JobSummary {
@@ -1964,6 +2050,14 @@ function summary(row: Row): JobSummary {
     number: j.number,
     title: j.title,
     status: j.status,
+    customStatus:
+      j.customStatusId && row.customStatus?.name
+        ? {
+            id: j.customStatusId,
+            name: row.customStatus.name,
+            archived: row.customStatus.archivedAt !== null,
+          }
+        : null,
     priority: j.priority,
     customer: { id: j.customerId, name: row.customerName },
     serviceLocation: {

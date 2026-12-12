@@ -85,6 +85,7 @@ const EVENT_LABELS: Record<string, string> = {
   'job.created': 'Created a job',
   'job.updated': 'Edited a job',
   'job.status_changed': 'Changed a job status',
+  'job.custom_status_changed': 'Changed a job stage',
   'job.completed': 'Completed a job',
   'job.completed_with_override': 'Completed a job with an override',
   'time_entry.edited': 'Edited a time entry',

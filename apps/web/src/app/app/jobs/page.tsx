@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Briefcase, Plus, ShieldAlert } from 'lucide-react';
-import type { JobSummary } from '@fsm/contracts';
+import type { JobCustomStatus, JobSummary } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { primaryButton, secondaryButton, textLink } from '@/components/ui';
@@ -10,7 +10,7 @@ import { displayFormatOf } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Jobs' };
 
-type Search = { q?: string; status?: string; cursor?: string };
+type Search = { q?: string; status?: string; stage?: string; cursor?: string };
 
 const TABS = [
   'open',
@@ -26,7 +26,7 @@ const TABS = [
 
 function href(search: Search, extra: Partial<Search>) {
   const params = new URLSearchParams();
-  for (const key of ['q', 'status', 'cursor'] as const) {
+  for (const key of ['q', 'status', 'stage', 'cursor'] as const) {
     const value = key in extra ? extra[key] : search[key];
     if (value) params.set(key, value);
   }
@@ -58,9 +58,17 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   for (const key of ['q', 'cursor'] as const) {
     if (search[key]) query.set(key, search[key]!);
   }
-  const list = await apiGet<{ data: JobSummary[]; nextCursor: string | null }>(
-    `/jobs?${query}`,
-    organization.id,
+  // CFG-002: custom statuses are a filter within the fixed status tabs.
+  if (search.stage && /^[0-9a-f-]{36}$/.test(search.stage))
+    query.set('customStatusId', search.stage);
+  const [list, stages] = await Promise.all([
+    apiGet<{ data: JobSummary[]; nextCursor: string | null }>(`/jobs?${query}`, organization.id),
+    apiGet<{ data: JobCustomStatus[] }>('/job-statuses', organization.id),
+  ]);
+  const stageOptions = (stages.body?.data ?? []).filter(
+    (s) =>
+      (!s.archived || s.id === search.stage) &&
+      (status === 'open' || status === 'all' || s.baseStatus === status),
   );
 
   return (
@@ -111,15 +119,32 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
             className="h-10 rounded-md border border-border-strong bg-surface px-3 text-body font-normal"
           />
         </label>
+        {stageOptions.length > 0 ? (
+          <label className="flex flex-col gap-1 text-label font-medium">
+            Stage
+            <select
+              name="stage"
+              defaultValue={search.stage ?? ''}
+              className="h-10 rounded-md border border-border-strong bg-surface px-2 text-body font-normal"
+            >
+              <option value="">Any</option>
+              {stageOptions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({JOB_STATUS_LABELS[s.baseStatus]})
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <button type="submit" className={secondaryButton}>
           Search
         </button>
-        {search.q ? (
+        {search.q || search.stage ? (
           <Link
             href={href({ status: search.status }, {})}
             className={`h-10 content-center ${textLink}`}
           >
-            Clear search
+            Clear filters
           </Link>
         ) : null}
       </form>
@@ -131,7 +156,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       ) : list.body.data.length === 0 ? (
         <EmptyState
           icon={<Briefcase className="size-8" />}
-          title={search.q || status !== 'open' ? 'No jobs match' : 'No open jobs'}
+          title={search.q || search.stage || status !== 'open' ? 'No jobs match' : 'No open jobs'}
         >
           {search.q || status !== 'open'
             ? 'Try another status or clear the search.'
@@ -187,6 +212,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                   </td>
                   <td className="px-4 py-2">
                     <JobStatusBadge status={j.status} />
+                    {j.customStatus ? (
+                      <span
+                        data-testid="job-row-custom-status"
+                        className="mt-1 block text-label text-secondary"
+                      >
+                        {j.customStatus.name}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="hidden px-4 py-2 text-label sm:table-cell">
                     {j.nextVisit ? (
