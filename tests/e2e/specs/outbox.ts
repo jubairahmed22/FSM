@@ -89,3 +89,26 @@ export async function preferencesLinkFor(email: string): Promise<string> {
     await client.end();
   }
 }
+
+/** The first customer-portal sign-in link queued for `email` at `slug` (CUS-005), as a path. */
+export async function portalLinkFor(email: string, slug: string): Promise<string> {
+  const client = new pg.Client({
+    connectionString:
+      process.env.E2E_DATABASE_URL ?? 'postgres://fsm_migrator:fsm_migrator_dev@localhost:5432/fsm',
+  });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ url: string }>(
+      `select payload->'links'->0->>'url' as url from outbox_events
+       where event_type = 'portal.sign_in_requested' and payload->>'to' = $1
+         and payload->'links'->0->>'url' like $2
+       order by id desc limit 1`,
+      [email, `%/portal/account/${slug}/verify?%`],
+    );
+    if (!rows[0]) throw new Error(`no portal sign-in email queued for ${email}`);
+    const url = new URL(rows[0].url);
+    return url.pathname + url.search;
+  } finally {
+    await client.end();
+  }
+}

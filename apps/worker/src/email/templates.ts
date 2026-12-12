@@ -377,3 +377,43 @@ export function requestAcknowledgementEmail(
     ),
   };
 }
+
+export interface PortalSignInEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  /** One link per customer account the address belongs to. */
+  links: { customerName: string; url: string }[];
+  expiresMinutes: number;
+}
+
+/** CUS-005: a single-use link to sign in to the customer portal, sent on request. */
+export function portalSignInEmail(input: PortalSignInEmailInput): OutgoingEmail {
+  const intro = `Use the link below to sign in to your ${input.organizationDisplayName} account. It works once and expires in ${input.expiresMinutes} minutes.`;
+  const several = input.links.length > 1;
+  const ignore =
+    'If you did not ask to sign in, you can ignore this email. Nobody can sign in without the link.';
+  return {
+    to: input.to,
+    subject: `Sign in to ${input.organizationDisplayName}`,
+    text: [
+      'Hello,',
+      '',
+      intro,
+      '',
+      ...input.links.map((l) => (several ? `${l.customerName}: ${l.url}` : l.url)),
+      '',
+      ignore,
+    ].join('\n'),
+    html: page(
+      [
+        '<p>Hello,</p>',
+        `<p>${escapeHtml(intro)}</p>`,
+        ...input.links.map(
+          (l) =>
+            `<p><a href="${escapeHtml(l.url)}" style="display:inline-block;padding:10px 16px;background:#1d4ed8;color:#fff;border-radius:6px;text-decoration:none">Sign in${several ? ` as ${escapeHtml(l.customerName)}` : ''}</a></p>`,
+        ),
+        `<p style="color:#555">${escapeHtml(ignore)}</p>`,
+      ].join('\n'),
+    ),
+  };
+}

@@ -3,6 +3,7 @@ import { auditRoutes } from './audit.js';
 import { catalogRoutes } from './catalog.js';
 import { priceBookRoutes } from './price-books.js';
 import { branchRoutes } from './branches.js';
+import { portalRoutes } from './portal.js';
 import { requestRoutes } from './requests.js';
 import { requestFormRoutes } from './request-forms.js';
 import { quoteRoutes } from './quotes.js';
@@ -41,6 +42,7 @@ export const ROUTES: readonly RouteContract[] = [
   ...Object.values(catalogRoutes),
   ...Object.values(priceBookRoutes),
   ...Object.values(branchRoutes),
+  ...Object.values(portalRoutes),
   ...Object.values(requestRoutes),
   ...Object.values(requestFormRoutes),
   ...Object.values(quoteRoutes),

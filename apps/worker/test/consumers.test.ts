@@ -318,3 +318,51 @@ describe('[REQ-006] request acknowledgement consumer', () => {
     ]);
   });
 });
+
+describe('[CUS-005] portal sign-in consumer', () => {
+  it('sends one link per customer account, escaped, once per event', async () => {
+    const sent: OutgoingEmail[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({
+        mailer: { send: async (m) => void sent.push(m) },
+        redis,
+        recordDelivery: async () => undefined,
+      }),
+    );
+    const event: DomainEventJob = {
+      eventId: `evt-${Date.now()}-${Math.random()}`,
+      eventType: 'portal.sign_in_requested',
+      organizationId: '0190a0a0-0000-7000-8000-000000000001',
+      aggregateType: 'portal_sign_in',
+      aggregateId: '0190a0a0-0000-7000-8000-000000000004',
+      occurredAt: new Date().toISOString(),
+      schemaVersion: 1,
+      payload: {
+        to: 'casey@example.test',
+        organizationDisplayName: 'Acme',
+        links: [
+          {
+            customerName: 'Casey <Home>',
+            url: 'http://localhost:3000/portal/account/acme/verify?token=a',
+          },
+          {
+            customerName: 'Casey Ltd',
+            url: 'http://localhost:3000/portal/account/acme/verify?token=b',
+          },
+        ],
+        expiresMinutes: 20,
+        messageId: '0190a0a0-0000-7000-8000-000000000011',
+      },
+    };
+    await process({ data: event } as unknown as Job<DomainEventJob>);
+    await process({ data: event } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toBe('Sign in to Acme');
+    expect(sent[0]!.text).toContain('expires in 20 minutes');
+    expect(sent[0]!.text).toContain(
+      'Casey Ltd: http://localhost:3000/portal/account/acme/verify?token=b',
+    );
+    expect(sent[0]!.html).toContain('Sign in as Casey &#60;Home&#62;');
+  });
+});

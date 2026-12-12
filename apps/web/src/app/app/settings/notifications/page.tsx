@@ -23,6 +23,7 @@ const TEMPLATE_LABELS: Record<NotificationMessage['template'], string> = {
   share: 'Shared photos or report',
   visit_staff: 'Visit change (team)',
   visit_customer: 'Visit change (customer)',
+  portal_sign_in: 'Portal sign-in link',
   quote_response: 'Quote response',
   request_acknowledgement: 'Request received (customer)',
   test: 'Test email',
@@ -92,7 +93,11 @@ export default async function NotificationsPage({
           <h2 id="organization" className="text-heading-sm font-semibold">
             Customer emails
           </h2>
-          <OrganizationControls organizationId={organization.id} initial={settings} />
+          <OrganizationControls
+            organizationId={organization.id}
+            initial={settings}
+            portalPath={`/portal/account/${organization.slug}`}
+          />
         </section>
       ) : null}
 

@@ -172,7 +172,7 @@ describe('[NOT-001] [NOT-002] notifications', () => {
     );
     expect(
       (await s.owner.agent.get('/api/v1/settings/notifications').set(s.h).expect(200)).body,
-    ).toEqual({ customerVisitEmails: false, customerRequestEmails: true });
+    ).toEqual({ customerVisitEmails: false, customerRequestEmails: true, customerPortal: false });
     await s.owner.agent
       .put('/api/v1/settings/notifications')
       .set(s.h)

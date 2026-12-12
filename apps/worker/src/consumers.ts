@@ -8,6 +8,7 @@ import {
   invoiceEmail,
   quoteEmail,
   quoteResponseEmail,
+  portalSignInEmail,
   requestAcknowledgementEmail,
   shareEmail,
   testEmail,
@@ -98,6 +99,13 @@ const RequestAcknowledgementPayload = z.object({
   preferredDate: z.string().nullable(),
   preferredWindow: z.string().nullable(),
   preferencesUrl: z.url().optional(),
+});
+
+const PortalSignInPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  links: z.array(z.object({ customerName: z.string(), url: z.url() })).min(1),
+  expiresMinutes: z.int().positive(),
 });
 
 const MessageRef = z.object({ messageId: z.uuid().optional() });
@@ -216,6 +224,13 @@ export function createHandlers({
         log,
         requestAcknowledgementEmail(RequestAcknowledgementPayload.parse(event.payload)),
         'request acknowledgement',
+      ),
+    'portal.sign_in_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        portalSignInEmail(PortalSignInPayload.parse(event.payload)),
+        'portal sign-in',
       ),
     'notification.test_requested': (event, log) =>
       sendOnce(event, log, testEmail(TestEmailPayload.parse(event.payload)), 'test'),

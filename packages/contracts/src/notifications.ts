@@ -35,6 +35,8 @@ export const NotificationSettingsSchema = z
     customerVisitEmails: z.boolean(),
     /** Email customers a receipt after they send a web request form (REQ-006). On by default. */
     customerRequestEmails: z.boolean(),
+    /** Customers may sign in to the portal with a link sent to their email (CUS-005). Off by default. */
+    customerPortal: z.boolean(),
   })
   .meta({ id: 'NotificationSettings' });
 

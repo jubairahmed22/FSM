@@ -112,17 +112,16 @@ export class NotificationsService {
       const input: NotificationSettings = {
         customerVisitEmails: patch.customerVisitEmails ?? before.customerVisitEmails,
         customerRequestEmails: patch.customerRequestEmails ?? before.customerRequestEmails,
+        customerPortal: patch.customerPortal ?? before.customerPortal,
       };
-      if (
-        before.customerVisitEmails === input.customerVisitEmails &&
-        before.customerRequestEmails === input.customerRequestEmails
-      )
-        return before;
+      const keys = Object.keys(input) as (keyof NotificationSettings)[];
+      if (keys.every((k) => before[k] === input[k])) return before;
       await tx
         .update(organizationSettings)
         .set({
           customerVisitEmails: input.customerVisitEmails,
           customerRequestEmails: input.customerRequestEmails,
+          customerPortal: input.customerPortal,
           version: sql`${organizationSettings.version} + 1`,
         })
         .where(eq(organizationSettings.organizationId, tenant.organizationId));
@@ -144,12 +143,14 @@ export class NotificationsService {
       .select({
         customerVisitEmails: organizationSettings.customerVisitEmails,
         customerRequestEmails: organizationSettings.customerRequestEmails,
+        customerPortal: organizationSettings.customerPortal,
       })
       .from(organizationSettings)
       .where(eq(organizationSettings.organizationId, tenant.organizationId));
     return {
       customerVisitEmails: row?.customerVisitEmails ?? false,
       customerRequestEmails: row?.customerRequestEmails ?? true,
+      customerPortal: row?.customerPortal ?? false,
     };
   }
 

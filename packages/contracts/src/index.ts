@@ -7,6 +7,7 @@ export * from './team.js';
 export * from './invitations.js';
 export * from './settings.js';
 export * from './branches.js';
+export * from './portal.js';
 export * from './audit.js';
 export * from './customers.js';
 export * from './assets.js';

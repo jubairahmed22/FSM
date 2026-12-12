@@ -126,7 +126,11 @@ describe('[REQ-006] request acknowledgement email', () => {
       .put('/api/v1/settings/notifications')
       .set(s.h)
       .send({ customerRequestEmails: false })
-      .expect(200, { customerVisitEmails: false, customerRequestEmails: false });
+      .expect(200, {
+        customerVisitEmails: false,
+        customerRequestEmails: false,
+        customerPortal: false,
+      });
     await s.submit({ email: 'someone.new@example.test', description: 'Boiler service' });
     const third = await s.latest();
     expect(third.acknowledgement).toMatchObject({

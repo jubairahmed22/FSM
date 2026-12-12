@@ -11,9 +11,12 @@ import { sendJson } from '@/lib/client-api';
 export function OrganizationControls({
   organizationId,
   initial,
+  portalPath,
 }: {
   organizationId: string;
   initial: NotificationSettings;
+  /** CUS-005: where customers sign in, once the portal is on. */
+  portalPath: string;
 }) {
   const router = useRouter();
   const { toast } = useFeedback();
@@ -29,6 +32,10 @@ export function OrganizationControls({
     customerRequestEmails: [
       'Customers will get a receipt for web requests.',
       'Customers will no longer get a receipt for web requests.',
+    ],
+    customerPortal: [
+      'Customers can now sign in to the portal.',
+      'The customer portal is off. Signed-in customers lose access at their next visit.',
     ],
   };
 
@@ -78,6 +85,21 @@ export function OrganizationControls({
         title="Send a receipt for web requests"
         hint="Emails the request number to whoever sends your request form, once. Customers who asked not to get service emails are skipped."
       />
+      <Toggle
+        checked={settings.customerPortal}
+        disabled={busy}
+        onChange={(v) => void save('customerPortal', v)}
+        title="Let customers sign in to the customer portal"
+        hint="Customers enter their email and get a single-use sign-in link if the address is on their record (theirs or a contact's). They see their upcoming appointments, completed visits and invoices, nothing else."
+      />
+      {settings.customerPortal ? (
+        <p className="text-label text-secondary">
+          Portal address:{' '}
+          <a href={portalPath} target="_blank" rel="noreferrer" className="text-brand underline">
+            {portalPath}
+          </a>
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
