@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   text,
@@ -57,6 +58,11 @@ export const customers = pgTable(
     serviceEmailsSource: text({ enum: SERVICE_EMAIL_SOURCES }),
     serviceEmailsChangedAt: timestamp({ withTimezone: true }),
     serviceEmailsChangedByUserId: uuid().references(() => users.id),
+    /** CRM-006 (ADR-0004): custom field values keyed by definition id. */
+    customFields: jsonb()
+      .$type<Record<string, string | boolean>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     status: text({ enum: ['active', 'archived'] })
       .notNull()
       .default('active'),
@@ -78,6 +84,7 @@ export const customers = pgTable(
     index('customers_org_phone_idx').on(t.organizationId, t.phoneDigits),
     check('customers_type_check', sql`${t.customerType} in ('individual', 'business')`),
     check('customers_status_check', sql`${t.status} in ('active', 'archived')`),
+    check('customers_custom_fields_check', sql`jsonb_typeof(${t.customFields}) = 'object'`),
     check(
       'customers_service_emails_source_check',
       sql`(${t.serviceEmailsSource} is null) = (${t.serviceEmailsChangedAt} is null) and (${t.serviceEmailsSource} is null or ${t.serviceEmailsSource} in ('staff', 'import', 'customer_link', 'request_form'))`,

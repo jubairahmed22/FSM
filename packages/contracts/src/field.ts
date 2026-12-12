@@ -3,6 +3,7 @@ import { FIELD_ACTIONS, JOB_PRIORITIES, VISIT_STATUSES } from '@fsm/domain';
 import { TimeEntrySchema } from './jobs.js';
 import { ChecklistAnswerSchema, ChecklistRunSchema, SignatureInputFields } from './checklists.js';
 import { CommentSchema } from './projects.js';
+import { CustomFieldDisplaySchema } from './custom-fields.js';
 import { defineRoute } from './route.js';
 
 const Instant = z.iso.datetime({ offset: true });
@@ -43,6 +44,8 @@ export const FieldVisitSchema = FieldVisitSummarySchema.extend({
     /** Internal to the team unless `instructionsShareable`. */
     instructions: z.string(),
     instructionsShareable: z.boolean(),
+    /** CRM-006: the job's filled-in custom fields that are marked for technicians. */
+    customFields: z.array(CustomFieldDisplaySchema),
   }),
   customer: z.object({
     name: z.string(),

@@ -416,6 +416,26 @@ export function VisitWorkspace({
         </section>
       )}
 
+      {/* CRM-006: job details the office marked for technicians (older cached copies have none). */}
+      {(job.customFields ?? []).length > 0 && (
+        <section
+          aria-labelledby="details-heading"
+          className="rounded-md border border-border bg-surface p-3"
+        >
+          <h2 id="details-heading" className="text-label font-semibold">
+            Job details
+          </h2>
+          <dl className="mt-1 grid gap-1" data-testid="field-custom-fields">
+            {job.customFields.map((f) => (
+              <div key={f.id} className="flex flex-wrap gap-x-2">
+                <dt className="text-caption text-secondary">{f.label}:</dt>
+                <dd className="whitespace-pre-wrap text-body">{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+
       {visit.lines.length > 0 && (
         <section
           aria-labelledby="items-heading"

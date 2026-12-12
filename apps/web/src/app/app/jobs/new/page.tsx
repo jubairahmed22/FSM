@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { ShieldAlert } from 'lucide-react';
-import type { Customer, Request } from '@fsm/contracts';
+import type { Customer, CustomField, Request } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { quoteEditorOptions } from '../../quotes/data';
@@ -24,12 +24,13 @@ export default async function NewJobPage({
     );
   }
   const { customerId, requestId } = await searchParams;
-  const [options, customer, request] = await Promise.all([
+  const [options, customer, request, fields] = await Promise.all([
     quoteEditorOptions(organization.id, permissions),
     customerId ? apiGet<Customer>(`/customers/${customerId}`, organization.id) : null,
     requestId && permissions.includes('request.convert')
       ? apiGet<Request>(`/requests/${requestId}`, organization.id)
       : null,
+    apiGet<{ data: CustomField[] }>('/custom-fields?entity=job', organization.id),
   ]);
   const r = request?.body;
   return (
@@ -46,6 +47,7 @@ export default async function NewJobPage({
         currency={organization.defaultCurrency}
         defaultTaxRate={options.defaultTaxRate}
         catalog={options.catalog}
+        customFields={fields.body?.data ?? []}
         request={
           r
             ? {

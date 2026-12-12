@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Camera, Pencil } from 'lucide-react';
+import { CustomFieldList } from '@/components/custom-fields';
 import type {
   Asset,
+  CustomField,
   Assignee,
   ChangeOrder,
   ChecklistRun,
@@ -80,6 +82,15 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
   const money = (amount: string, unitPrice = false) =>
     formatMoney(amount, j.currency, organization.locale, { unitPrice });
   const fmt = (iso: string) => formatterFor(organization).dateTime(iso);
+  const customFields =
+    Object.keys(j.customFields).length > 0
+      ? ((
+          await apiGet<{ data: CustomField[] }>(
+            '/custom-fields?entity=job&status=all',
+            organization.id,
+          )
+        ).body?.data ?? [])
+      : [];
   const showCost = j.lines.some((l) => l.unitCost);
   const duration = j.expectedDurationMinutes
     ? `${Math.floor(j.expectedDurationMinutes / 60)} h${
@@ -219,6 +230,21 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
                   : 'Internal — never shown to the customer.'}
               </p>
               <p className="whitespace-pre-line text-body">{j.instructions}</p>
+            </section>
+          ) : null}
+          {customFields.length > 0 ? (
+            <section
+              aria-labelledby="custom-fields-heading"
+              className="rounded-lg border border-border bg-surface p-4"
+            >
+              <h2 id="custom-fields-heading" className="mb-2 text-title-sm font-semibold">
+                More details
+              </h2>
+              <CustomFieldList
+                fields={customFields}
+                values={j.customFields}
+                formatDate={(d) => formatterFor(organization).day(d)}
+              />
             </section>
           ) : null}
           <section

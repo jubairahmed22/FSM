@@ -55,6 +55,7 @@ import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { ProjectsService } from '../projects/projects.service.js';
+import { fieldVisibleCustomFields } from '../custom-fields/custom-fields.service.js';
 import { timeEntriesByVisit } from './time-entries.js';
 import {
   applyAnswer,
@@ -251,6 +252,7 @@ export class FieldService {
         description: row.job.description,
         instructions: row.job.instructions,
         instructionsShareable: row.job.instructionsShareable,
+        customFields: await fieldVisibleCustomFields(tx, org, row.job.customFields),
       },
       customer: {
         name: row.customer.name,

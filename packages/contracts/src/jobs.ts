@@ -10,6 +10,7 @@ import {
 } from '@fsm/domain';
 import { TaxRateSchema } from './catalog.js';
 import { DocumentLineInputSchema, DocumentLineSchema, QuoteTotalsSchema } from './quotes.js';
+import { CustomFieldInputSchema, CustomFieldValuesSchema } from './custom-fields.js';
 import { defineRoute } from './route.js';
 import { ConflictOverrideSchema, ScheduleConflictSchema } from './scheduling.js';
 
@@ -63,6 +64,8 @@ export const CreateJobSchema = z
     taxRate: EditableFields.taxRate.optional(),
     terms: EditableFields.terms.default(''),
     lines: Lines.default([]),
+    /** CRM-006: custom field values by field id; required fields must be filled in. */
+    customFields: CustomFieldInputSchema.default({}),
   })
   .meta({ id: 'CreateJob' });
 
@@ -70,7 +73,11 @@ export const CreateJobSchema = z
 export const UpdateJobSchema = z
   .object(EditableFields)
   .partial()
-  .extend({ version: z.int().min(1) })
+  .extend({
+    version: z.int().min(1),
+    /** CRM-006: only the fields sent change; `null` clears one. */
+    customFields: CustomFieldInputSchema.optional(),
+  })
   .meta({ id: 'UpdateJob' });
 
 export const JobActionSchema = z
@@ -310,6 +317,8 @@ export const JobSchema = JobSummarySchema.extend({
   createdBy: Ref.nullable(),
   /** The job's primary Work Project (PRD v1.1 C.1). */
   project: z.object({ id: z.uuid(), mediaCount: z.int() }).nullable(),
+  /** CRM-006: stored values by field id, including those of archived fields. */
+  customFields: CustomFieldValuesSchema,
   version: z.int(),
   updatedAt: Instant,
 }).meta({ id: 'Job' });

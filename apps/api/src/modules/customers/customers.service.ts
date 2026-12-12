@@ -53,6 +53,7 @@ import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { eventEntry, timelineEventColumns } from '../../common/timeline.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
+import { resolveCustomFields } from '../custom-fields/custom-fields.service.js';
 import { DATABASE } from '../../database/database.module.js';
 import {
   decodeCursor,
@@ -408,10 +409,24 @@ export class CustomersService {
   private async createIn(
     tx: Transaction,
     tenant: TenantContext,
-    input: CreateCustomerInput,
+    input: Omit<CreateCustomerInput, 'customFields'> & {
+      customFields?: CreateCustomerInput['customFields'];
+    },
     auditExtra: Record<string, unknown> = {},
   ): Promise<string> {
     {
+      // CRM-006: imported rows start without custom values; the office form must fill required ones.
+      const customFields =
+        auditExtra.source === 'csv_import'
+          ? {}
+          : await resolveCustomFields(
+              tx,
+              tenant.organizationId,
+              'customer',
+              {},
+              input.customFields,
+              'create',
+            );
       const phoneDigits = phoneDigitsOf(input.phone);
       const duplicateOverride = await this.checkDuplicates(
         tx,
@@ -434,6 +449,7 @@ export class CustomersService {
           tags: input.tags,
           internalNotes: input.internalNotes,
           serviceEmails: input.serviceEmails,
+          customFields,
           // CRM-005: an opt-out given at creation is recorded with where it came from.
           ...(input.serviceEmails
             ? {}
@@ -623,7 +639,7 @@ export class CustomersService {
     return this.tx(tenant, async (tx) => {
       const current = await this.lockCustomer(tx, customerId);
       if (current.version !== input.version) throw staleVersion();
-      const { version: _v, duplicateOverride, ...patch } = input;
+      const { version: _v, duplicateOverride, customFields: customInput, ...patch } = input;
       const merged = {
         customerType: patch.customerType ?? current.customerType,
         firstName: patch.firstName !== undefined ? patch.firstName : current.firstName,
@@ -667,9 +683,20 @@ export class CustomersService {
         tags: patch.tags ?? current.tags,
         internalNotes: patch.internalNotes ?? current.internalNotes,
         serviceEmails: patch.serviceEmails ?? current.serviceEmails,
+        customFields: await resolveCustomFields(
+          tx,
+          tenant.organizationId,
+          'customer',
+          current.customFields,
+          customInput,
+          'update',
+        ),
       };
       const changed = (Object.keys(next) as (keyof typeof next)[]).filter(
         (k) => k !== 'phoneDigits' && JSON.stringify(next[k]) !== JSON.stringify(current[k]),
+      );
+      const customChanged = Object.keys({ ...current.customFields, ...next.customFields }).filter(
+        (k) => next.customFields[k] !== current.customFields[k],
       );
       if (changed.length === 0) return this.load(tx, customerId);
       await tx
@@ -693,6 +720,16 @@ export class CustomersService {
         { type: 'customer', id: customerId },
         {
           changed,
+          ...(customChanged.length > 0
+            ? {
+                customFields: Object.fromEntries(
+                  customChanged.map((k) => [
+                    k,
+                    { from: current.customFields[k] ?? null, to: next.customFields[k] ?? null },
+                  ]),
+                ),
+              }
+            : {}),
           ...(override ? { duplicateOverride: override } : {}),
         },
       );
@@ -1093,6 +1130,7 @@ export class CustomersService {
       tags: row.tags,
       internalNotes: row.internalNotes,
       serviceEmails: row.serviceEmails,
+      customFields: row.customFields,
       serviceEmailsChange:
         row.serviceEmailsSource && row.serviceEmailsChangedAt
           ? {

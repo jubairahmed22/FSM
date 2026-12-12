@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { ShieldAlert } from 'lucide-react';
-import type { Job } from '@fsm/contracts';
+import type { CustomField, Job } from '@fsm/contracts';
 import { isJobEditable } from '@fsm/domain';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
@@ -23,9 +23,10 @@ export default async function EditJobPage({ params }: { params: Promise<{ jobId:
       </EmptyState>
     );
   }
-  const [{ body: job }, options] = await Promise.all([
+  const [{ body: job }, options, fields] = await Promise.all([
     apiGet<Job>(`/jobs/${jobId}`, organization.id),
     quoteEditorOptions(organization.id, permissions),
+    apiGet<{ data: CustomField[] }>('/custom-fields?entity=job', organization.id),
   ]);
   if (!job) notFound();
   if (!isJobEditable(job.status)) redirect(`/app/jobs/${job.id}`);
@@ -48,6 +49,7 @@ export default async function EditJobPage({ params }: { params: Promise<{ jobId:
         defaultTaxRate={options.defaultTaxRate}
         catalog={options.catalog}
         job={job}
+        customFields={fields.body?.data ?? []}
       />
     </>
   );

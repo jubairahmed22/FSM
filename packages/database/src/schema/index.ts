@@ -16,3 +16,4 @@ export * from './reports.js';
 export * from './notifications.js';
 export * from './assets.js';
 export * from './portal.js';
+export * from './custom-fields.js';

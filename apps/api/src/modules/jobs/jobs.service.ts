@@ -106,6 +106,7 @@ import { createJobProject } from '../projects/project-rules.js';
 import { presentTimeEntry, timeEntriesByVisit } from '../field/time-entries.js';
 import { enforceAvailability, peopleConflicts } from '../scheduling/availability.js';
 import { catalogCosts, totalsOrThrow, validateServiceLocation } from '../quotes/quotes.service.js';
+import { resolveCustomFields } from '../custom-fields/custom-fields.service.js';
 
 const notFound = () => new ApiError(404, 'job_not_found', 'Job not found.');
 const visitNotFound = () => new ApiError(404, 'visit_not_found', 'Visit not found.');
@@ -512,11 +513,20 @@ export class JobsService {
       const taxRate = input.taxRate ?? normalizeDecimal(org.taxRate);
       const totals = totalsOrThrow(input.lines, taxRate, currencyMinorDigits(org.currency), 'job');
       const number = await allocateDocumentNumber(tx, tenant.organizationId, 'job');
-      const { lines, draft, ...header } = input;
+      const { lines, draft, customFields: customInput, ...header } = input;
+      const customFields = await resolveCustomFields(
+        tx,
+        tenant.organizationId,
+        'job',
+        {},
+        customInput,
+        'create',
+      );
       const [row] = await tx
         .insert(jobs)
         .values({
           ...header,
+          customFields,
           organizationId: tenant.organizationId,
           branchId: await customerBranchId(tx, tenant.organizationId, input.customerId),
           number,
@@ -741,7 +751,18 @@ export class JobsService {
       const before = await this.load(tx, tenant, id);
       if (!isJobEditable(before.status)) throw locked(before.status);
       if (before.version !== input.version) throw conflict();
-      const { version, lines, ...changes } = input;
+      const { version, lines, customFields: customInput, ...changes } = input;
+      const customFields = await resolveCustomFields(
+        tx,
+        tenant.organizationId,
+        'job',
+        before.customFields,
+        customInput,
+        'update',
+      );
+      const customChanged = Object.keys({ ...before.customFields, ...customFields }).filter(
+        (k) => customFields[k] !== before.customFields[k],
+      );
       if (changes.serviceLocationId && changes.serviceLocationId !== before.serviceLocation.id) {
         await validateServiceLocation(tx, tenant, before.customer.id, changes.serviceLocationId);
       }
@@ -763,6 +784,7 @@ export class JobsService {
         .update(jobs)
         .set({
           ...changes,
+          customFields,
           subtotalMinor: totals.subtotalMinor,
           discountMinor: totals.discountMinor,
           taxMinor: totals.taxMinor,
@@ -786,8 +808,22 @@ export class JobsService {
         { type: 'job', id, customerId: before.customer.id },
         {
           number: before.number,
-          changed: [...Object.keys(changes), ...(lines ? ['lines'] : [])],
+          changed: [
+            ...Object.keys(changes),
+            ...(lines ? ['lines'] : []),
+            ...(customChanged.length > 0 ? ['customFields'] : []),
+          ],
           total: formatTotals(totals, digits).total,
+          ...(customChanged.length > 0
+            ? {
+                customFields: Object.fromEntries(
+                  customChanged.map((k) => [
+                    k,
+                    { from: before.customFields[k] ?? null, to: customFields[k] ?? null },
+                  ]),
+                ),
+              }
+            : {}),
         },
       );
       return this.load(tx, tenant, id);
@@ -1973,6 +2009,7 @@ function detail(
     statusReason: j.statusReason,
     taxRate: normalizeDecimal(j.taxRate),
     terms: j.terms,
+    customFields: j.customFields,
     totals: formatTotals(
       {
         lines: [],

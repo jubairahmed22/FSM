@@ -23,3 +23,4 @@ export * from './progress-billing.js';
 export * from './recurrence.js';
 export * from './suggestions.js';
 export * from './price-books.js';
+export * from './custom-fields.js';

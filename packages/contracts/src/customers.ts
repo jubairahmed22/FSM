@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CustomFieldInputSchema, CustomFieldValuesSchema } from './custom-fields.js';
 import { defineRoute } from './route.js';
 
 const timeZones = new Set(Intl.supportedValuesOf('timeZone'));
@@ -170,6 +171,8 @@ export const CreateCustomerSchema = z
     location: CreateLocationSchema.optional(),
     /** Required to create a record that matches an existing customer's email or phone. */
     duplicateOverride: DuplicateOverrideSchema.optional(),
+    /** CRM-006: custom field values by field id; required fields must be filled in. */
+    customFields: CustomFieldInputSchema.default({}),
   })
   .refine(namesPresent, {
     message: 'Enter a company name for a business, or a first or last name for a person',
@@ -181,7 +184,11 @@ export const UpdateCustomerSchema = z
   .object({ ...CustomerFields, version: z.int().min(1) })
   .partial()
   .required({ version: true })
-  .extend({ duplicateOverride: DuplicateOverrideSchema.optional() })
+  .extend({
+    duplicateOverride: DuplicateOverrideSchema.optional(),
+    /** CRM-006: only the fields sent change; `null` clears one. */
+    customFields: CustomFieldInputSchema.optional(),
+  })
   .meta({ id: 'UpdateCustomer' });
 
 export const CustomerSummarySchema = z
@@ -239,6 +246,8 @@ export const CustomerSchema = z
         by: z.object({ id: z.uuid(), name: z.string() }).nullable(),
       })
       .nullable(),
+    /** CRM-006: stored values by field id, including those of archived fields. */
+    customFields: CustomFieldValuesSchema,
     status: z.enum(['active', 'archived']),
     archivedAt: z.iso.datetime({ offset: true }).nullable(),
     version: z.int(),

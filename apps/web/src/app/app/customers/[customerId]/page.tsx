@@ -2,7 +2,14 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Building2, ClipboardList, MapPin, Pencil, Plus, User } from 'lucide-react';
-import type { Customer, NotificationMessage, RequestSummary, TimelineEntry } from '@fsm/contracts';
+import type {
+  Customer,
+  CustomField,
+  NotificationMessage,
+  RequestSummary,
+  TimelineEntry,
+} from '@fsm/contracts';
+import { CustomFieldList } from '@/components/custom-fields';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { DeliveryStatus } from '@/components/delivery-status';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
@@ -136,6 +143,15 @@ export default async function CustomerPage({
         ).body
       : null;
   const fmt = formatterFor(organization);
+  const customFields =
+    Object.keys(customer.customFields).length > 0
+      ? ((
+          await apiGet<{ data: CustomField[] }>(
+            '/custom-fields?entity=customer&status=all',
+            organization.id,
+          )
+        ).body?.data ?? [])
+      : [];
   const card = 'rounded-lg border border-border bg-surface p-4';
 
   return (
@@ -291,6 +307,13 @@ export default async function CustomerPage({
                 <p className="whitespace-pre-wrap text-body">{customer.internalNotes}</p>
               </div>
             ) : null}
+            <div className="mt-4">
+              <CustomFieldList
+                fields={customFields}
+                values={customer.customFields}
+                formatDate={(d) => fmt.day(d)}
+              />
+            </div>
           </section>
 
           <section aria-labelledby="contacts-heading" className={card}>

@@ -302,6 +302,13 @@
       "when": 1797033732434,
       "tag": "0042_customer_portal",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797040444583,
+      "tag": "0043_custom_fields",
+      "breakpoints": true
     }
   ]
 }

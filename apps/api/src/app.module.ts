@@ -30,6 +30,7 @@ import { SettingsModule } from './modules/settings/settings.module.js';
 import { TeamModule } from './modules/team/team.module.js';
 import { BranchesModule } from './modules/branches/branches.module.js';
 import { PortalModule } from './modules/portal/portal.module.js';
+import { CustomFieldsModule } from './modules/custom-fields/custom-fields.module.js';
 
 @Module({})
 export class AppModule {
@@ -48,6 +49,7 @@ export class AppModule {
         TeamModule,
         BranchesModule,
         PortalModule,
+        CustomFieldsModule,
         SettingsModule,
         AuditModule,
         CustomersModule,

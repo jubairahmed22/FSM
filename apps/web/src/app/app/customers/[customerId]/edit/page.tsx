@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ShieldAlert } from 'lucide-react';
-import type { Customer } from '@fsm/contracts';
+import type { Customer, CustomField } from '@fsm/contracts';
 import { EmptyState, PageHeader } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { CustomerForm } from '../../customer-form';
@@ -23,15 +23,19 @@ export default async function EditCustomerPage({
       </EmptyState>
     );
   }
-  const { body } = await apiGet<Customer>(
-    `/customers/${encodeURIComponent(customerId)}`,
-    organization.id,
-  );
+  const [{ body }, fields] = await Promise.all([
+    apiGet<Customer>(`/customers/${encodeURIComponent(customerId)}`, organization.id),
+    apiGet<{ data: CustomField[] }>('/custom-fields?entity=customer', organization.id),
+  ]);
   if (!body) notFound();
   return (
     <>
       <PageHeader title={`Edit ${body.displayName}`} />
-      <CustomerForm organizationId={organization.id} mode={{ kind: 'edit', customer: body }} />
+      <CustomerForm
+        organizationId={organization.id}
+        mode={{ kind: 'edit', customer: body }}
+        customFields={fields.body?.data ?? []}
+      />
     </>
   );
 }

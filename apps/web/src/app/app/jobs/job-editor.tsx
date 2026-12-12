@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { CatalogItem, Customer, Job } from '@fsm/contracts';
+import type { CatalogItem, Customer, CustomField, Job } from '@fsm/contracts';
+import { CustomFieldInputs, readCustomFields } from '@/components/custom-fields';
 import { CustomerPicker, type PickedCustomer } from '@/components/customer-picker';
 import { useFeedback } from '@/components/feedback';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
@@ -38,6 +39,7 @@ export function JobEditor({
   job,
   initialCustomer,
   request,
+  customFields = [],
 }: {
   organizationId: string;
   locale: string;
@@ -47,6 +49,8 @@ export function JobEditor({
   job?: Job;
   initialCustomer?: PickedCustomer | null;
   request?: JobRequestContext | null;
+  /** CRM-006: the organization's active job fields. */
+  customFields?: CustomField[];
 }) {
   const router = useRouter();
   const { toast } = useFeedback();
@@ -107,6 +111,7 @@ export function JobEditor({
       terms: text('terms'),
       taxRate: taxRate.trim(),
       lines: toLineInputs(lines),
+      customFields: readCustomFields(data, customFields, job?.customFields),
       ...(job
         ? { version: job.version }
         : {
@@ -303,6 +308,7 @@ export function JobEditor({
           />
           A signature is needed before the job can be completed
         </label>
+        <CustomFieldInputs fields={customFields} values={job?.customFields} errors={errors} />
       </section>
 
       <section aria-labelledby="lines-heading" className="grid gap-3">

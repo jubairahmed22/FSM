@@ -105,11 +105,17 @@ export const jobs = pgTable(
     totalMinor: bigint({ mode: 'bigint' })
       .notNull()
       .default(sql`0`),
+    /** CRM-006 (ADR-0004): custom field values keyed by definition id. */
+    customFields: jsonb()
+      .$type<Record<string, string | boolean>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     createdByUserId: uuid().references(() => users.id),
     version: integer().notNull().default(1),
     ...timestamps(),
   },
   (t) => [
+    check('jobs_custom_fields_check', sql`jsonb_typeof(${t.customFields}) = 'object'`),
     check('jobs_required_skills_check', sql`cardinality(${t.requiredSkills}) <= 10`),
     unique('jobs_org_id_unique').on(t.organizationId, t.id),
     unique('jobs_org_number_unique').on(t.organizationId, t.number),

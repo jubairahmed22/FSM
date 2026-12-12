@@ -13,6 +13,7 @@ export * from './customers.js';
 export * from './assets.js';
 export * from './catalog.js';
 export * from './price-books.js';
+export * from './custom-fields.js';
 export * from './requests.js';
 export * from './request-forms.js';
 export * from './quotes.js';

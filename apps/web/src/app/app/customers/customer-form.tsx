@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
-import type { Customer, CustomerSummary } from '@fsm/contracts';
+import type { Customer, CustomerSummary, CustomField } from '@fsm/contracts';
+import { CustomFieldInputs, readCustomFields } from '@/components/custom-fields';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
 import { fieldErrors, getJson, sendJson } from '@/lib/client-api';
 
@@ -45,7 +46,16 @@ function DuplicateWarning({ matches }: { matches: CustomerSummary[] }) {
 }
 
 /** CRM-001 create and edit. Duplicate matches are shown live and must be acknowledged to save. */
-export function CustomerForm({ organizationId, mode }: { organizationId: string; mode: Mode }) {
+export function CustomerForm({
+  organizationId,
+  mode,
+  customFields = [],
+}: {
+  organizationId: string;
+  mode: Mode;
+  /** CRM-006: the organization's active customer fields. */
+  customFields?: CustomField[];
+}) {
   const router = useRouter();
   const existing = mode.kind === 'edit' ? mode.customer : null;
   const [customerType, setCustomerType] = useState<'individual' | 'business'>(
@@ -93,6 +103,7 @@ export function CustomerForm({ organizationId, mode }: { organizationId: string;
       internalNotes: text('internalNotes'),
       serviceEmails: data.get('serviceEmails') === 'on',
       ...(reason ? { duplicateOverride: { reason } } : {}),
+      customFields: readCustomFields(data, customFields, existing?.customFields),
     };
     if (existing) body.version = existing.version;
     if (data.get('branchId')) body.branchId = String(data.get('branchId'));
@@ -287,6 +298,7 @@ export function CustomerForm({ organizationId, mode }: { organizationId: string;
             </span>
           </span>
         </label>
+        <CustomFieldInputs fields={customFields} values={existing?.customFields} errors={errors} />
       </section>
 
       {!existing ? (
