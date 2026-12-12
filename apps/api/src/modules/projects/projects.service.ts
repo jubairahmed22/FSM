@@ -194,6 +194,9 @@ export class ProjectsService {
 
   /** Technicians see the projects of jobs they hold an active assignment on (C.9). */
   visibility(tenant: TenantContext): SQL | undefined {
+    if (tenant.collaboratorProjectId) {
+      return sql`"work_projects"."id" = ${tenant.collaboratorProjectId}`;
+    }
     if (tenant.permissions.has('project.read')) return undefined;
     return sql`exists (select 1 from job_visits v join visit_assignments a
       on a.organization_id = v.organization_id and a.visit_id = v.id
@@ -944,6 +947,7 @@ export class ProjectsService {
           locationSource: input.location?.source ?? null,
           device: input.device,
           uploadedByUserId: tenant.userId,
+          uploadedByCollaboratorId: tenant.collaboratorId ?? null,
           uploadExpiresAt: new Date(Date.now() + UPLOAD_URL_SECONDS * 1000),
         })
         .returning();
@@ -1515,6 +1519,7 @@ export class ProjectsService {
           ? { x: Number(c.anchorX), y: Number(c.anchorY) }
           : null,
       author: { id: c.authorUserId, name: people.find((p) => p.id === c.authorUserId)?.name ?? '' },
+      fromCollaborator: c.authorCollaboratorId !== null,
       annotationRevision: c.annotationRevision,
       createdAt: c.createdAt.toISOString(),
       withdrawnAt: c.withdrawnAt?.toISOString() ?? null,

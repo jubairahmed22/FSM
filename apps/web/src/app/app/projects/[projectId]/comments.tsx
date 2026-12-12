@@ -131,6 +131,9 @@ export function CommentThread({
             <li key={c.id} className="grid gap-0.5 text-label" data-testid="comment">
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-medium">{c.author.name}</span>
+                {c.fromCollaborator ? (
+                  <span className="text-caption text-secondary">External collaborator</span>
+                ) : null}
                 <time dateTime={c.createdAt} className="text-caption text-secondary">
                   {fmt(c.createdAt)}
                 </time>

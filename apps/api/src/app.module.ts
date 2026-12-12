@@ -28,6 +28,7 @@ import { RequestFormsModule } from './modules/request-forms/request-forms.module
 import { RateLimitModule } from './rate-limit/rate-limiter.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { TeamModule } from './modules/team/team.module.js';
+import { CollaboratorsModule } from './modules/collaborators/collaborators.module.js';
 import { BranchesModule } from './modules/branches/branches.module.js';
 import { PortalModule } from './modules/portal/portal.module.js';
 import { CustomFieldsModule } from './modules/custom-fields/custom-fields.module.js';
@@ -48,6 +49,7 @@ export class AppModule {
         IdentityModule,
         OrganizationsModule,
         TeamModule,
+        CollaboratorsModule,
         BranchesModule,
         PortalModule,
         CustomFieldsModule,

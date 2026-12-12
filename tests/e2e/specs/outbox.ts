@@ -112,3 +112,24 @@ export async function portalLinkFor(email: string, slug: string): Promise<string
     await client.end();
   }
 }
+
+/** The project collaborator invitation link queued for `email` (VIS-020), as its fragment. */
+export async function collaboratorLinkFor(email: string): Promise<string> {
+  const client = new pg.Client({
+    connectionString:
+      process.env.E2E_DATABASE_URL ?? 'postgres://fsm_migrator:fsm_migrator_dev@localhost:5432/fsm',
+  });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ url: string }>(
+      `select payload->>'acceptUrl' as url from outbox_events
+       where event_type = 'collaborator.invitation_email_requested' and payload->>'to' = $1
+       order by id desc limit 1`,
+      [email],
+    );
+    if (!rows[0]) throw new Error(`no collaborator invitation queued for ${email}`);
+    return new URL(rows[0].url).hash;
+  } finally {
+    await client.end();
+  }
+}

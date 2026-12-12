@@ -327,9 +327,13 @@ async function load(tx: Transaction, organizationId: string, forUpdate = false):
     .where(eq(documentSequences.organizationId, organizationId));
   const prefixes = {} as BusinessSettings['documentPrefixes'];
   const next = {} as BusinessSettings['nextDocumentNumbers'];
-  for (const seq of sequences) {
-    prefixes[seq.documentType] = seq.prefix;
-    next[seq.documentType] = formatDocumentNumber(seq.prefix, seq.nextValue, seq.padding);
+  // A fixed key order: rows come back in storage order, which changes after an update, and the
+  // change detection compares serialized values.
+  for (const type of DOCUMENT_TYPES) {
+    const seq = sequences.find((s) => s.documentType === type);
+    if (!seq) continue;
+    prefixes[type] = seq.prefix;
+    next[type] = formatDocumentNumber(seq.prefix, seq.nextValue, seq.padding);
   }
   return {
     organization: {

@@ -10,6 +10,7 @@ import {
   quoteEmail,
   quoteResponseEmail,
   portalSignInEmail,
+  collaboratorInvitationEmail,
   requestAcknowledgementEmail,
   shareEmail,
   testEmail,
@@ -107,6 +108,16 @@ const PortalSignInPayload = z.object({
   organizationDisplayName: z.string(),
   links: z.array(z.object({ customerName: z.string(), url: z.url() })).min(1),
   expiresMinutes: z.int().positive(),
+});
+
+const CollaboratorInvitationPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  inviterName: z.string(),
+  projectName: z.string(),
+  capabilities: z.array(z.string()),
+  expiresAt: z.iso.datetime({ offset: true }),
+  acceptUrl: z.url(),
 });
 
 const MessageRef = z.object({ messageId: z.uuid().optional() });
@@ -235,6 +246,13 @@ export function createHandlers({
         log,
         portalSignInEmail(PortalSignInPayload.parse(event.payload)),
         'portal sign-in',
+      ),
+    'collaborator.invitation_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        collaboratorInvitationEmail(CollaboratorInvitationPayload.parse(event.payload)),
+        'collaborator invitation',
       ),
     'notification.test_requested': (event, log) =>
       sendOnce(event, log, testEmail(TestEmailPayload.parse(event.payload)), 'test'),

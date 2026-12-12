@@ -80,6 +80,8 @@ export const ROLE_TEMPLATES: Record<SystemRoleKey, RoleTemplate> = {
       'task.manage',
       'report.create',
       'share.manage',
+      // PRD v1.1 role table: managers invite and remove project collaborators.
+      'collaborator.manage',
       // PRD matrix: invoice issue is "permission-based" and payments "record only if granted":
       // read access by default, issuing/recording must be granted explicitly. ASSUMPTION.
       'invoice.read',

@@ -297,6 +297,8 @@ export const CommentSchema = z
     /** The markup revision a pinned comment was made against. */
     annotationRevision: z.int().nullable(),
     author: Ref,
+    /** Written by an external project collaborator (VIS-020), not a team member. */
+    fromCollaborator: z.boolean(),
     createdAt: Instant,
     withdrawnAt: Instant.nullable(),
     canWithdraw: z.boolean(),

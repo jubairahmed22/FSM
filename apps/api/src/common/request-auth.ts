@@ -16,6 +16,13 @@ export interface TenantContext {
   membershipId: string;
   roleId: string;
   permissions: ReadonlySet<string>;
+  /**
+   * VIS-020: set only on the context the collaborations service builds for an external
+   * collaborator; it confines project visibility to that one project. Never set by the guard.
+   */
+  collaboratorProjectId?: string;
+  /** VIS-020: the collaborator acting, recorded on what they upload. */
+  collaboratorId?: string;
 }
 
 export type AuthedRequest = Request & { user?: AuthedUserHolder; tenant?: TenantContext };

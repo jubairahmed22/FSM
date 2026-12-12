@@ -69,6 +69,7 @@ export const PERMISSIONS = {
   'report.create': 'Create photo reports and generate revisions',
   'report.approve': 'Approve or revoke report revisions',
   'share.manage': 'Create and revoke customer share links',
+  'collaborator.manage': 'Invite and remove external project collaborators',
   // Insights
   'reports.view': 'View dashboard and reports',
 } as const;

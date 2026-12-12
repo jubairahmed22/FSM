@@ -24,6 +24,7 @@ const TEMPLATE_LABELS: Record<NotificationMessage['template'], string> = {
   visit_staff: 'Visit change (team)',
   visit_customer: 'Visit change (customer)',
   portal_sign_in: 'Portal sign-in link',
+  collaborator_invitation: 'Project collaborator invitation',
   quote_response: 'Quote response',
   request_acknowledgement: 'Request received (customer)',
   test: 'Test email',

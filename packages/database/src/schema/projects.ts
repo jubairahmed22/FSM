@@ -21,6 +21,7 @@ import { users } from './identity.js';
 import { customers, serviceLocations } from './crm.js';
 import { jobs, jobVisits } from './jobs.js';
 import { memberships, organizations } from './tenancy.js';
+import { projectCollaborators } from './collaborators.js';
 
 export const PROJECT_STATUSES = ['active', 'completed'] as const;
 export const MEDIA_KINDS = ['photo', 'video', 'document'] as const;
@@ -123,7 +124,11 @@ export const mediaAssets = pgTable(
     locationSource: text({ enum: MEDIA_LOCATION_SOURCES }),
     device: text(),
     // Server-observed metadata.
-    uploadedByUserId: uuid().notNull(),
+    uploadedByUserId: uuid()
+      .notNull()
+      .references(() => users.id),
+    /** Set when an external collaborator added the photo (VIS-020); they are not members. */
+    uploadedByCollaboratorId: uuid(),
     uploadExpiresAt: timestamp({ withTimezone: true }),
     uploadedAt: timestamp({ withTimezone: true }),
     processedAt: timestamp({ withTimezone: true }),
@@ -151,9 +156,9 @@ export const mediaAssets = pgTable(
       foreignColumns: [jobVisits.organizationId, jobVisits.id],
     }),
     foreignKey({
-      name: 'media_assets_uploader_fk',
-      columns: [t.organizationId, t.uploadedByUserId],
-      foreignColumns: [memberships.organizationId, memberships.userId],
+      name: 'media_assets_collaborator_fk',
+      columns: [t.organizationId, t.uploadedByCollaboratorId],
+      foreignColumns: [projectCollaborators.organizationId, projectCollaborators.id],
     }),
     index('media_assets_org_project_idx').on(t.organizationId, t.projectId, t.id),
     index('media_assets_org_job_idx').on(t.organizationId, t.jobId),
@@ -329,7 +334,11 @@ export const projectComments = pgTable(
     body: text().notNull(),
     anchorX: numeric({ precision: 5, scale: 4 }),
     anchorY: numeric({ precision: 5, scale: 4 }),
-    authorUserId: uuid().notNull(),
+    authorUserId: uuid()
+      .notNull()
+      .references(() => users.id),
+    /** Set when an external collaborator wrote the comment (VIS-020); they are not members. */
+    authorCollaboratorId: uuid(),
     /** The markup revision a pinned comment was made against (C.5.3). */
     annotationRevision: integer(),
     withdrawnAt: timestamp({ withTimezone: true }),
@@ -347,9 +356,9 @@ export const projectComments = pgTable(
       foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
     }),
     foreignKey({
-      name: 'project_comments_author_fk',
-      columns: [t.organizationId, t.authorUserId],
-      foreignColumns: [memberships.organizationId, memberships.userId],
+      name: 'project_comments_collaborator_fk',
+      columns: [t.organizationId, t.authorCollaboratorId],
+      foreignColumns: [projectCollaborators.organizationId, projectCollaborators.id],
     }),
     index('project_comments_project_idx').on(t.organizationId, t.projectId, t.id),
     index('project_comments_asset_idx').on(t.organizationId, t.assetId, t.id),

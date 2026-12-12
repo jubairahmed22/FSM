@@ -7,6 +7,7 @@ import { PageHeader, StatusBadge } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { JobStatusBadge } from '../../jobs/status';
 import { ACTIVITY_LABELS, FAILURE_LABELS } from '../labels';
+import { CollaboratorsPanel } from './collaborators-panel';
 import { CommentThread } from './comments';
 import { Comparisons } from './comparisons';
 import { MediaLibrary } from './media-library';
@@ -160,6 +161,13 @@ export default async function ProjectPage({
               projectId={p.id}
               projectName={p.name}
               canShare={!p.archivedAt}
+            />
+          ) : null}
+          {permissions.has('collaborator.manage') ? (
+            <CollaboratorsPanel
+              organizationId={organization.id}
+              projectId={p.id}
+              canInvite={!p.archivedAt}
             />
           ) : null}
           <div className="rounded-lg border border-border bg-surface p-4">

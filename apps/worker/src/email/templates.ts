@@ -417,3 +417,34 @@ export function portalSignInEmail(input: PortalSignInEmailInput): OutgoingEmail 
     ),
   };
 }
+
+export interface CollaboratorInvitationEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  inviterName: string;
+  projectName: string;
+  /** Human-readable capabilities, e.g. ["Add photos"]. */
+  capabilities: string[];
+  expiresAt: string;
+  acceptUrl: string;
+}
+
+/** VIS-020: an outside person is invited to one project. */
+export function collaboratorInvitationEmail(
+  input: CollaboratorInvitationEmailInput,
+): OutgoingEmail {
+  const expires = new Date(input.expiresAt).toUTCString().replace(/:\d\d GMT$/, ' UTC');
+  const can = ['See its photos', ...input.capabilities].join(', ').toLowerCase();
+  const intro = `${input.inviterName} of ${input.organizationDisplayName} invited you to collaborate on the project “${input.projectName}”. You will be able to: ${can}.`;
+  const note = `Sign in or create a free account with this email address to accept. The link expires on ${expires}. If you were not expecting this, you can ignore this email.`;
+  return {
+    to: input.to,
+    subject: `${input.organizationDisplayName} shared a project with you`,
+    text: [intro, '', `Accept the invitation: ${input.acceptUrl}`, '', note].join('\n'),
+    html: `<!doctype html><html lang="en"><body style="font-family:system-ui,sans-serif;line-height:1.5;color:#111">
+<p>${escapeHtml(intro)}</p>
+<p><a href="${escapeHtml(input.acceptUrl)}" style="display:inline-block;padding:10px 16px;background:#1d4ed8;color:#fff;border-radius:6px;text-decoration:none">View the invitation</a></p>
+<p style="color:#555">${escapeHtml(note)}</p>
+</body></html>`,
+  };
+}

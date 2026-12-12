@@ -358,6 +358,20 @@
       "when": 1797090467046,
       "tag": "0050_outbound_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797101185116,
+      "tag": "0051_project_collaborators",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797101526262,
+      "tag": "0052_collaborator_attribution",
+      "breakpoints": true
     }
   ]
 }
