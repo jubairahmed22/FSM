@@ -28,6 +28,7 @@ import { Tenant, type TenantContext } from '../../common/request-auth.js';
 import { LibraryService } from './library.service.js';
 import { MarkupService } from './markup.service.js';
 import { ProjectsService } from './projects.service.js';
+import { QrCodesService } from './qr-codes.service.js';
 
 type Params = { projectId: string };
 type MediaParams = { mediaId: string };
@@ -41,7 +42,33 @@ export class ProjectsController {
     @Inject(ProjectsService) private readonly projects: ProjectsService,
     @Inject(MarkupService) private readonly markup: MarkupService,
     @Inject(LibraryService) private readonly library: LibraryService,
+    @Inject(QrCodesService) private readonly qr: QrCodesService,
   ) {}
+
+  @Contract(projectRoutes.qrCode)
+  qrCode(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.qr.get(t, p.projectId);
+  }
+
+  @Contract(projectRoutes.createQrCode)
+  createQrCode(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.qr.create(t, p.projectId);
+  }
+
+  @Contract(projectRoutes.revokeQrCode)
+  revokeQrCode(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.qr.revoke(t, p.projectId);
+  }
+
+  @Contract(projectRoutes.qrLabel)
+  qrLabel(@Tenant() t: TenantContext, @Input('params') p: Params) {
+    return this.qr.label(t, p.projectId);
+  }
+
+  @Contract(projectRoutes.resolveQrCode)
+  resolveQrCode(@Tenant() t: TenantContext, @Input('params') p: { token: string }) {
+    return this.qr.resolve(t, p.token);
+  }
 
   @Contract(projectRoutes.list)
   list(@Tenant() t: TenantContext, @Input('query') q: ProjectListQuery) {

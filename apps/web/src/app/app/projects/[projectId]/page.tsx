@@ -12,6 +12,7 @@ import { Comparisons } from './comparisons';
 import { MediaLibrary } from './media-library';
 import { ProjectActions } from './project-actions';
 import { ProjectLabels } from './project-labels';
+import { QrCodePanel } from './qr-code-panel';
 import { ReportsPanel } from './reports-panel';
 import { ShareLinks } from './share-links';
 import { TasksPanel } from './tasks-panel';
@@ -190,65 +191,72 @@ export default async function ProjectPage({
             )}
           </section>
         </div>
-        <dl className="grid content-start grid-cols-[7rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
-          <dt className="text-secondary">Status</dt>
-          <dd>
-            <StatusBadge
-              tone={p.status === 'active' ? 'info' : 'success'}
-              icon={p.status === 'active' ? <CircleDot /> : <CheckCircle2 />}
-            >
-              {p.status === 'active' ? 'Active' : 'Completed'}
-            </StatusBadge>
-          </dd>
-          {p.job ? (
-            <>
-              <dt className="text-secondary">Job</dt>
-              <dd className="grid gap-1">
-                <Link href={`/app/jobs/${p.job.id}`} className="font-medium text-brand underline">
-                  {p.job.number} · {p.job.title}
-                </Link>
-                <span>
-                  <JobStatusBadge status={p.job.status} />
-                </span>
-              </dd>
-            </>
-          ) : null}
-          <dt className="text-secondary">Customer</dt>
-          <dd>
-            <Link href={`/app/customers/${p.customer.id}`} className="text-brand underline">
-              {p.customer.name}
-            </Link>
-          </dd>
-          {p.serviceLocation ? (
-            <>
-              <dt className="text-secondary">Location</dt>
-              <dd>{p.serviceLocation.label}</dd>
-            </>
-          ) : null}
-          <dt className="text-secondary">Labels</dt>
-          <dd>
-            <ProjectLabels
-              organizationId={organization.id}
-              project={p}
-              canEdit={permissions.has('project.manage')}
-            />
-          </dd>
-          <dt className="text-secondary">Contents</dt>
-          <dd data-testid="project-counts">
-            {[
-              [p.counts.photo, 'photo', 'photos'],
-              [p.counts.video, 'video', 'videos'],
-              [p.counts.document, 'file', 'files'],
-            ]
-              .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
-              .join(' · ')}
-          </dd>
-          <dt className="text-secondary">Created</dt>
-          <dd>
-            {fmt(p.createdAt)}
-            {p.createdBy ? ` by ${p.createdBy.name}` : ''}
-          </dd>
-        </dl>
+        <div className="grid content-start gap-4">
+          <dl className="grid content-start grid-cols-[7rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
+            <dt className="text-secondary">Status</dt>
+            <dd>
+              <StatusBadge
+                tone={p.status === 'active' ? 'info' : 'success'}
+                icon={p.status === 'active' ? <CircleDot /> : <CheckCircle2 />}
+              >
+                {p.status === 'active' ? 'Active' : 'Completed'}
+              </StatusBadge>
+            </dd>
+            {p.job ? (
+              <>
+                <dt className="text-secondary">Job</dt>
+                <dd className="grid gap-1">
+                  <Link href={`/app/jobs/${p.job.id}`} className="font-medium text-brand underline">
+                    {p.job.number} · {p.job.title}
+                  </Link>
+                  <span>
+                    <JobStatusBadge status={p.job.status} />
+                  </span>
+                </dd>
+              </>
+            ) : null}
+            <dt className="text-secondary">Customer</dt>
+            <dd>
+              <Link href={`/app/customers/${p.customer.id}`} className="text-brand underline">
+                {p.customer.name}
+              </Link>
+            </dd>
+            {p.serviceLocation ? (
+              <>
+                <dt className="text-secondary">Location</dt>
+                <dd>{p.serviceLocation.label}</dd>
+              </>
+            ) : null}
+            <dt className="text-secondary">Labels</dt>
+            <dd>
+              <ProjectLabels
+                organizationId={organization.id}
+                project={p}
+                canEdit={permissions.has('project.manage')}
+              />
+            </dd>
+            <dt className="text-secondary">Contents</dt>
+            <dd data-testid="project-counts">
+              {[
+                [p.counts.photo, 'photo', 'photos'],
+                [p.counts.video, 'video', 'videos'],
+                [p.counts.document, 'file', 'files'],
+              ]
+                .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+                .join(' · ')}
+            </dd>
+            <dt className="text-secondary">Created</dt>
+            <dd>
+              {fmt(p.createdAt)}
+              {p.createdBy ? ` by ${p.createdBy.name}` : ''}
+            </dd>
+          </dl>
+          <QrCodePanel
+            organizationId={organization.id}
+            projectId={p.id}
+            canManage={permissions.has('project.manage') && !p.archivedAt}
+          />
+        </div>
       </div>
     </>
   );

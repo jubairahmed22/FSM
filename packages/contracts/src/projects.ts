@@ -559,6 +559,25 @@ export type BulkResult = z.infer<typeof BulkResultSchema>;
 export type BulkDownloadInput = z.output<typeof BulkDownloadSchema>;
 export type BulkDownloadResult = z.infer<typeof BulkDownloadResultSchema>;
 
+/** VIS-026: the live QR code of a project; `url` is what the code encodes. */
+export const ProjectQrCodeSchema = z.object({
+  token: z.string(),
+  url: z.url(),
+  createdAt: z.iso.datetime(),
+  createdBy: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+});
+export const ProjectQrStateSchema = z.object({ qrCode: ProjectQrCodeSchema.nullable() });
+/** Where a scanned code leads; archived and completed projects are shown, not opened blindly. */
+export const QrResolutionSchema = z.object({
+  projectId: z.uuid(),
+  projectName: z.string(),
+  status: z.enum(['active', 'completed']),
+  archived: z.boolean(),
+});
+export type ProjectQrCode = z.infer<typeof ProjectQrCodeSchema>;
+export type ProjectQrState = z.infer<typeof ProjectQrStateSchema>;
+export type QrResolution = z.infer<typeof QrResolutionSchema>;
+
 export type CreateProjectInput = z.output<typeof CreateProjectSchema>;
 export type UpdateProjectInput = z.output<typeof UpdateProjectSchema>;
 export type ProjectListQuery = z.output<typeof ProjectListQuerySchema>;
@@ -662,6 +681,63 @@ export const projectRoutes = {
     access: read,
     request: { params: projectParams },
     responses: { 200: z.object({ data: z.array(TimelineEntrySchema) }) },
+    errors: [404],
+  }),
+  qrCode: defineRoute({
+    operationId: 'getProjectQrCode',
+    method: 'get',
+    path: '/projects/{projectId}/qr-code',
+    summary: 'The project’s live QR code, if it has one (VIS-026)',
+    tags: ['Projects'],
+    access: read,
+    request: { params: projectParams },
+    responses: { 200: ProjectQrStateSchema },
+    errors: [404],
+  }),
+  createQrCode: defineRoute({
+    operationId: 'createProjectQrCode',
+    method: 'post',
+    path: '/projects/{projectId}/qr-code',
+    summary: 'Make a QR code for the project; an existing code is turned off and replaced',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: projectParams },
+    responses: { 200: ProjectQrStateSchema },
+    errors: [404, 409],
+  }),
+  revokeQrCode: defineRoute({
+    operationId: 'revokeProjectQrCode',
+    method: 'delete',
+    path: '/projects/{projectId}/qr-code',
+    summary: 'Turn the project’s QR code off; printed copies stop opening the project',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: projectParams },
+    responses: { 200: ProjectQrStateSchema },
+    errors: [404],
+  }),
+  qrLabel: defineRoute({
+    operationId: 'projectQrLabel',
+    method: 'get',
+    path: '/projects/{projectId}/qr-code/label',
+    summary: 'A printable PDF label with the project’s QR code; 409 if it has none',
+    tags: ['Projects'],
+    access: read,
+    request: { params: projectParams },
+    produces: 'application/pdf',
+    responses: { 200: z.string().meta({ format: 'binary' }) },
+    errors: [404, 409],
+  }),
+  resolveQrCode: defineRoute({
+    operationId: 'resolveQrCode',
+    method: 'get',
+    path: '/qr-codes/{token}',
+    summary:
+      'The project a scanned code points to, for a member who can see it; 404 if it was turned off',
+    tags: ['Projects'],
+    access: read,
+    request: { params: z.object({ token: z.string().min(1).max(64) }) },
+    responses: { 200: QrResolutionSchema },
     errors: [404],
   }),
   createUpload: defineRoute({

@@ -18,3 +18,4 @@ export * from './assets.js';
 export * from './portal.js';
 export * from './custom-fields.js';
 export * from './watermarks.js';
+export * from './qr-codes.js';

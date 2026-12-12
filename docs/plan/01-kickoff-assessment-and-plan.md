@@ -688,6 +688,10 @@ Automated tests after VIS-017: 1098 unit/integration (domain 141, API 883) and 6
 
 Automated tests after VIS-010: 1115 unit/integration (domain 145, worker 28, API 895) and 70 Playwright E2E.
 
+**VIS-026 project QR codes (migration 0045).** The project page has a "QR code" panel: make a code, download a 4×6 in label PDF, replace it or turn it off (`project.manage`, not on archived projects). The code is a random 22-character token in `project_qr_codes` (one live row per project, revocations kept, RLS like every tenant table). It is stored as is because it is not a credential: scanning lands on `/q/{token}`, which needs a signed-in member and resolves the token with the member's normal project visibility, so it can be printed again later. The page lives outside `/app` so the sign-in redirect returns to the code. Turned-off codes, archived and completed projects each get an explanation page rather than a silent redirect; a code belonging to another of the member's businesses offers to switch. The browser draws the code from the same URL the label PDF encodes (`qrcode` package).
+
+Automated tests after VIS-026: 1132 unit/integration (domain 145, contracts 9, database 38, worker 28, API 912) and 71 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |
