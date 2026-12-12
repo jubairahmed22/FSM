@@ -379,6 +379,13 @@
       "when": 1797104073428,
       "tag": "0053_share_watermarks",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797105535101,
+      "tag": "0054_media_text_scans",
+      "breakpoints": true
     }
   ]
 }

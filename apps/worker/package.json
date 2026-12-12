@@ -15,12 +15,14 @@
     "@aws-sdk/client-s3": "^3.1188.0",
     "@fsm/database": "workspace:*",
     "@fsm/domain": "workspace:*",
+    "@tesseract.js-data/eng": "1.0.0",
     "bullmq": "6.7.13",
     "ioredis": "6.1.1",
     "nodemailer": "10.6.6",
     "pdfkit": "0.21.0",
     "pino": "10.4.0",
     "sharp": "0.35.6",
+    "tesseract.js": "7.0.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

@@ -33,3 +33,4 @@ export * from './routes.js';
 export { buildOpenApiDocument } from './openapi.js';
 export * from './webhooks.js';
 export * from './collaborators.js';
+export * from './text-scans.js';

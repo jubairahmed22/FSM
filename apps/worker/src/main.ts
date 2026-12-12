@@ -7,6 +7,8 @@ import { createSmtpMailer } from './email/mailer.js';
 import { createMediaProcessor } from './media/process-media.js';
 import { createRedactionProcessor } from './media/redact-media.js';
 import { createShareWatermarkProcessor } from './media/share-watermarks.js';
+import { createTesseractRecognizer } from './media/ocr.js';
+import { createTextScanProcessor } from './media/scan-text.js';
 import { createDeliveryRecorder } from './email/delivery-log.js';
 import { createReportRenderer } from './reports/render-report.js';
 import { createS3MediaStore } from './media/storage.js';
@@ -32,12 +34,14 @@ const redis = createRedis(config.redisUrl);
 
 const queue = new Queue<DomainEventJob>(DOMAIN_EVENTS_QUEUE, { connection: redis });
 const mediaStore = createS3MediaStore(config.storage);
+const recognizer = createTesseractRecognizer();
 const handlers = createHandlers({
   mailer: createSmtpMailer(config.smtpUrl, config.mailFrom),
   redis,
   processMedia: createMediaProcessor({ db: database.db, store: mediaStore }),
   redactMedia: createRedactionProcessor({ db: database.db, store: mediaStore }),
   watermarkShare: createShareWatermarkProcessor({ db: database.db, store: mediaStore }),
+  scanText: createTextScanProcessor({ db: database.db, store: mediaStore, recognizer }),
   renderReport: createReportRenderer({ db: database.db, store: mediaStore }),
   recordDelivery: createDeliveryRecorder(database.db),
   fanOutWebhook: createWebhookFanOut(database.db),
@@ -89,6 +93,7 @@ async function stop(signal: string) {
   await worker.close();
   await queue.close();
   redis.disconnect();
+  await recognizer.close();
   mediaStore.destroy();
   await database.close();
   logger.info('worker stopped');

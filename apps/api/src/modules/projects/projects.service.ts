@@ -793,7 +793,7 @@ export class ProjectsService {
         and t.asset_id = "media_assets"."id" and t.tag_id = ${query.tagId})`);
     }
     for (const word of searchWords(query.q ?? '')) {
-      // VIS-033: every word must prefix-match the caption or file name, or start a tag.
+      // VIS-033: every word must prefix-match the caption or file name, or start a tag,
       conditions.push(
         or(
           sql`to_tsvector('simple', ${mediaAssets.caption} || ' ' || ${mediaAssets.originalFilename})
@@ -803,6 +803,10 @@ export class ProjectsService {
           on g.organization_id = t.organization_id and g.id = t.tag_id
           where t.organization_id = "media_assets"."organization_id"
             and t.asset_id = "media_assets"."id" and g.name ilike ${`${likeEscape(word)}%`})`,
+          // VIS-008: or appear in the text read from the photo, as people corrected it.
+          sql`exists (select 1 from media_text_scans s
+          where s.organization_id = "media_assets"."organization_id"
+            and s.asset_id = "media_assets"."id" and s.text ilike ${`%${likeEscape(word)}%`})`,
         ),
       );
     }

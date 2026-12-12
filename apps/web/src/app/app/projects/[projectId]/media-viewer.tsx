@@ -23,6 +23,7 @@ import { getJson, sendJson } from '@/lib/client-api';
 import { ACTIVITY_LABELS, CATEGORY_LABELS, FAILURE_LABELS, formatBytes } from '../labels';
 import { CommentThread, pointNumbers, type Anchor } from './comments';
 import { describeMarkup, MarkupCanvas, MarkupLayer, MarkupToolbar, useMarkupTools } from './markup';
+import { TextScanPanel } from './text-scan';
 
 const control = 'h-10 rounded-md border border-border-strong bg-surface px-2 text-body font-normal';
 
@@ -39,6 +40,8 @@ export function MediaViewer({
   canArchive,
   canComment,
   canManageMedia,
+  canScanText,
+  canFillEquipment,
   onNavigate,
   onClose,
   onChange,
@@ -52,6 +55,8 @@ export function MediaViewer({
   canArchive: boolean;
   canComment: boolean;
   canManageMedia: boolean;
+  canScanText: boolean;
+  canFillEquipment: boolean;
   onNavigate: (step: 1 | -1) => void;
   onClose: () => void;
   onChange: (media: Media) => void;
@@ -690,6 +695,15 @@ export function MediaViewer({
             ) : null}
           </div>
 
+          <TextScanPanel
+            key={`scan-${m.id}`}
+            organizationId={organizationId}
+            media={m}
+            customerId={project.customer.id}
+            canScan={canScanText && !archived && !project.archivedAt}
+            canFillEquipment={canFillEquipment && !archived}
+          />
+
           <MediaHistory
             key={`${m.id}-${historyVersion}`}
             organizationId={organizationId}
@@ -827,6 +841,8 @@ function historyDetail(e: TimelineEntry): string | null {
       return text('excerpt');
     case 'media.annotated':
       return typeof meta.revision === 'number' ? `revision ${meta.revision}` : null;
+    case 'media.text_scan_applied':
+      return text('field') && text('assetName') ? `${text('field')} → ${text('assetName')}` : null;
     default:
       return null;
   }

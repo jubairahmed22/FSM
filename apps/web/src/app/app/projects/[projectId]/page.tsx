@@ -130,6 +130,7 @@ export default async function ProjectPage({
             canArchive={permissions.has('media.delete')}
             canComment={permissions.has('media.upload')}
             canManageMedia={permissions.has('media.manage')}
+            canFillEquipment={permissions.has('customer.update')}
             canShare={permissions.has('share.manage') && !p.archivedAt}
             canReport={permissions.has('report.create') && !p.archivedAt}
             initialOpen={openMedia}

@@ -94,6 +94,7 @@ export function MediaLibrary({
   canArchive,
   canComment,
   canManageMedia,
+  canFillEquipment,
   canShare,
   canReport,
   initialOpen,
@@ -106,6 +107,7 @@ export function MediaLibrary({
   canArchive: boolean;
   canComment: boolean;
   canManageMedia: boolean;
+  canFillEquipment: boolean;
   canShare: boolean;
   canReport: boolean;
   /** A media id to open on arrival, e.g. from the company feed. */
@@ -732,6 +734,8 @@ export function MediaLibrary({
           canArchive={canArchive}
           canComment={canComment}
           canManageMedia={canManageMedia}
+          canScanText={canUpload}
+          canFillEquipment={canFillEquipment}
           onNavigate={(step) => setOpen(items[(index + step + items.length) % items.length]!.id)}
           onClose={() => setOpen(null)}
           onChange={(next) => {

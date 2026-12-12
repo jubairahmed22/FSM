@@ -477,6 +477,64 @@ export const mediaRedactions = pgTable(
 
 export type MediaRedaction = typeof mediaRedactions.$inferSelect;
 
+export const MEDIA_TEXT_SCAN_STATUSES = ['pending', 'ready', 'failed'] as const;
+
+/**
+ * VIS-008: text read from a photo by OCR, one current reading per photo. `rawText` is what the
+ * engine read; `text` is what people corrected it to, and what media search matches. A rescan
+ * starts a new attempt and replaces both.
+ */
+export const mediaTextScans = pgTable(
+  'media_text_scans',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    assetId: uuid().notNull(),
+    status: text({ enum: MEDIA_TEXT_SCAN_STATUSES }).notNull().default('pending'),
+    attempt: integer().notNull().default(1),
+    engine: text(),
+    rawText: text(),
+    text: text(),
+    /** The engine's mean word confidence, 0–100. */
+    confidence: integer(),
+    failureReason: text(),
+    requestedByUserId: uuid()
+      .notNull()
+      .references(() => users.id),
+    editedByUserId: uuid().references(() => users.id),
+    editedAt: timestamp({ withTimezone: true }),
+    processedAt: timestamp({ withTimezone: true }),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('media_text_scans_asset_unique').on(t.organizationId, t.assetId),
+    foreignKey({
+      name: 'media_text_scans_asset_fk',
+      columns: [t.organizationId, t.assetId],
+      foreignColumns: [mediaAssets.organizationId, mediaAssets.id],
+    }),
+    index('media_text_scans_pending_idx')
+      .on(t.organizationId, t.createdAt)
+      .where(sql`${t.status} = 'pending'`),
+    check('media_text_scans_status_check', sql`${t.status} in ('pending', 'ready', 'failed')`),
+    check(
+      'media_text_scans_ready_check',
+      sql`${t.status} <> 'ready' or (${t.text} is not null and ${t.rawText} is not null)`,
+    ),
+    check(
+      'media_text_scans_text_check',
+      sql`(${t.text} is null or length(${t.text}) <= 5000) and (${t.rawText} is null or length(${t.rawText}) <= 5000)`,
+    ),
+    check(
+      'media_text_scans_confidence_check',
+      sql`${t.confidence} is null or ${t.confidence} between 0 and 100`,
+    ),
+  ],
+);
+
+export type MediaTextScan = typeof mediaTextScans.$inferSelect;
+
 /**
  * A before/after pair (VIS-007, C.5.4) in a project. Customer-facing exports use only pairs
  * approved for the customer, in position order.

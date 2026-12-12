@@ -8,9 +8,13 @@ import { ProjectsService } from './projects.service.js';
 import { ProjectBoardsService } from './project-boards.service.js';
 import { ProjectGroupsService } from './project-groups.service.js';
 import { QrCodesService } from './qr-codes.service.js';
+import { TextScansController } from './text-scans.controller.js';
+import { TextScansService } from './text-scans.service.js';
+import { AssetsModule } from '../assets/assets.module.js';
 
 @Module({
-  controllers: [ProjectsController, DocumentationController],
+  imports: [AssetsModule],
+  controllers: [ProjectsController, DocumentationController, TextScansController],
   providers: [
     ProjectsService,
     MarkupService,
@@ -19,6 +23,7 @@ import { QrCodesService } from './qr-codes.service.js';
     ProjectGroupsService,
     ProjectBoardsService,
     DocumentationService,
+    TextScansService,
   ],
   exports: [ProjectsService],
 })

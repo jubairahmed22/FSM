@@ -27,3 +27,4 @@ export * from './custom-fields.js';
 export * from './watermark.js';
 export * from './webhooks.js';
 export * from './collaborators.js';
+export * from './text-scans.js';

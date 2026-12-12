@@ -722,6 +722,10 @@ Automated tests after VIS-020: 1268 unit/integration (domain 154, contracts 9, d
 
 Automated tests after VIS-010 gallery watermarks: 1271 unit/integration (domain 154, contracts 9, database 38, worker 34, API 1036) and 78 Playwright E2E.
 
+**VIS-008 text scanning (migration 0054).** Photos can be scanned for text on request. ASSUMPTION: OCR runs in the worker with Tesseract and its English data shipped as a package, rather than a cloud OCR service, so photos never leave the deployment and no new vendor or key is needed; other languages are a data package each. ASSUMPTION: scanning is on request rather than on every upload, which keeps worker load proportional to use and avoids storing text nobody asked for. The worker reads the preview (already upright, stripped of metadata and at most 1600 px), not the original. ASSUMPTION: text is read from the unblurred preview, because only staff who can see the unblurred photo see the text; it is never shown on share links, in reports or to outside collaborators. Suggested values come from labelled lines (S/N, Serial No, Model, M/N) and must contain a digit; nothing is written to equipment without a confirmed request that names the equipment, field and value, and only equipment of the photo's customer can be chosen. Not built: scanning documents (PDFs) and videos, other languages, and text regions drawn over the photo.
+
+Automated tests after VIS-008: 1292 unit/integration (domain 158, contracts 9, database 38, worker 36, API 1051) and 79 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |
