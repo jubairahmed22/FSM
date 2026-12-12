@@ -106,7 +106,7 @@ const UPLOAD_PROBLEMS = {
   empty: 'This file is empty.',
 } as const;
 
-type ProjectRow = {
+export type ProjectRow = {
   project: typeof workProjects.$inferSelect;
   customerName: string;
   locationName: string | null;
@@ -119,7 +119,14 @@ type ProjectRow = {
   lastMediaAt: string | null;
   coverKey: string | null;
   labels: string[];
+  groups: { id: string; name: string }[];
 };
+
+/** Projects that are members of a group (VIS-014). */
+export const inGroup = (groupId: string) =>
+  sql`exists (select 1 from project_group_members gm
+    where gm.organization_id = "work_projects"."organization_id"
+      and gm.project_id = "work_projects"."id" and gm.group_id = ${groupId})`;
 
 /** Names without case-insensitive repeats, keeping the first spelling. */
 function firstSpellings(names: string[]) {
@@ -181,7 +188,7 @@ export class ProjectsService {
         and a.user_id = ${tenant.userId} and a.status <> 'removed')`;
   }
 
-  private selectProjects(tx: Transaction) {
+  selectProjects(tx: Transaction) {
     return tx
       .select({
         project: workProjects,
@@ -207,6 +214,12 @@ export class ProjectsService {
             and m.project_id = "work_projects"."id"
             and m.status = 'ready' and m.archived_at is null
           order by m.id desc limit 1)`,
+        groups: sql<{ id: string; name: string }[]>`(select coalesce(
+            json_agg(json_build_object('id', g.id, 'name', g.name) order by lower(g.name)), '[]'::json)
+          from project_group_members gm join project_groups g
+            on g.organization_id = gm.organization_id and g.id = gm.group_id
+          where gm.organization_id = "work_projects"."organization_id"
+            and gm.project_id = "work_projects"."id" and g.archived_at is null)`,
         labels: sql<string[]>`(select coalesce(json_agg(l.name::text order by l.name), '[]'::json)
           from work_project_labels wl join project_labels l
             on l.organization_id = wl.organization_id and l.id = wl.label_id
@@ -220,7 +233,7 @@ export class ProjectsService {
       .$dynamic();
   }
 
-  private async summary(row: ProjectRow): Promise<ProjectSummary> {
+  async summary(row: ProjectRow): Promise<ProjectSummary> {
     const p = row.project;
     return {
       id: p.id,
@@ -247,6 +260,7 @@ export class ProjectsService {
           : null,
       mediaCount: row.mediaCount,
       labels: row.labels,
+      groups: row.groups,
       coverUrl: row.coverKey
         ? await this.storage.presignDownload(row.coverKey, VIEW_URL_SECONDS)
         : null,
@@ -258,32 +272,42 @@ export class ProjectsService {
 
   // ---- Projects --------------------------------------------------------------------------------
 
+  /** The directory filters shared by the list and the grouped views. */
+  filters(
+    tenant: TenantContext,
+    query: Pick<ProjectListQuery, 'state' | 'q' | 'label' | 'groupId' | 'customerId' | 'jobId'>,
+  ): (SQL | undefined)[] {
+    const conditions: (SQL | undefined)[] = [
+      eq(workProjects.organizationId, tenant.organizationId),
+      this.visibility(tenant),
+    ];
+    if (query.state === 'active') conditions.push(isNull(workProjects.archivedAt));
+    if (query.state === 'archived') conditions.push(isNotNull(workProjects.archivedAt));
+    if (query.customerId) conditions.push(eq(workProjects.customerId, query.customerId));
+    if (query.groupId) conditions.push(inGroup(query.groupId));
+    if (query.jobId) conditions.push(eq(workProjects.jobId, query.jobId));
+    if (query.label) {
+      conditions.push(sql`exists (select 1 from work_project_labels wl join project_labels l
+        on l.organization_id = wl.organization_id and l.id = wl.label_id
+        where wl.organization_id = "work_projects"."organization_id"
+          and wl.project_id = "work_projects"."id" and l.name = ${query.label}::citext)`);
+    }
+    if (query.q) {
+      const pattern = `%${likeEscape(query.q)}%`;
+      conditions.push(
+        or(
+          sql`${workProjects.name} ilike ${pattern}`,
+          sql`${jobs.number} ilike ${pattern}`,
+          sql`${customers.displayName} ilike ${pattern}`,
+        ),
+      );
+    }
+    return conditions;
+  }
+
   list(tenant: TenantContext, query: ProjectListQuery) {
     return this.tx(tenant, async (tx) => {
-      const conditions: (SQL | undefined)[] = [
-        eq(workProjects.organizationId, tenant.organizationId),
-        this.visibility(tenant),
-      ];
-      if (query.state === 'active') conditions.push(isNull(workProjects.archivedAt));
-      if (query.state === 'archived') conditions.push(isNotNull(workProjects.archivedAt));
-      if (query.customerId) conditions.push(eq(workProjects.customerId, query.customerId));
-      if (query.jobId) conditions.push(eq(workProjects.jobId, query.jobId));
-      if (query.label) {
-        conditions.push(sql`exists (select 1 from work_project_labels wl join project_labels l
-          on l.organization_id = wl.organization_id and l.id = wl.label_id
-          where wl.organization_id = "work_projects"."organization_id"
-            and wl.project_id = "work_projects"."id" and l.name = ${query.label}::citext)`);
-      }
-      if (query.q) {
-        const pattern = `%${likeEscape(query.q)}%`;
-        conditions.push(
-          or(
-            sql`${workProjects.name} ilike ${pattern}`,
-            sql`${jobs.number} ilike ${pattern}`,
-            sql`${customers.displayName} ilike ${pattern}`,
-          ),
-        );
-      }
+      const conditions = this.filters(tenant, query);
       if (query.cursor) {
         if (!/^[0-9a-f-]{36}$/.test(query.cursor)) {
           throw invalid('query.cursor', 'invalid_cursor', 'Invalid cursor');
@@ -319,7 +343,7 @@ export class ProjectsService {
     return row;
   }
 
-  private async loadProject(tx: Transaction, tenant: TenantContext, id: string): Promise<Project> {
+  async loadProject(tx: Transaction, tenant: TenantContext, id: string): Promise<Project> {
     const [row] = await this.selectProjects(tx).where(
       and(
         eq(workProjects.organizationId, tenant.organizationId),

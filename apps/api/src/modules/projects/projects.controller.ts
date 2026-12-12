@@ -15,6 +15,11 @@ import {
   type CreateCommentInput,
   type TagMediaInput,
   type CreateProjectInput,
+  type CreateProjectGroupInput,
+  type ProjectGroupListQuery,
+  type ProjectViewQuery,
+  type SetProjectGroupsInput,
+  type UpdateProjectGroupInput,
   type CreateUploadInput,
   type MediaListQuery,
   type MoveMediaInput,
@@ -28,6 +33,7 @@ import { Tenant, type TenantContext } from '../../common/request-auth.js';
 import { LibraryService } from './library.service.js';
 import { MarkupService } from './markup.service.js';
 import { ProjectsService } from './projects.service.js';
+import { ProjectGroupsService } from './project-groups.service.js';
 import { QrCodesService } from './qr-codes.service.js';
 
 type Params = { projectId: string };
@@ -43,7 +49,64 @@ export class ProjectsController {
     @Inject(MarkupService) private readonly markup: MarkupService,
     @Inject(LibraryService) private readonly library: LibraryService,
     @Inject(QrCodesService) private readonly qr: QrCodesService,
+    @Inject(ProjectGroupsService) private readonly groupsService: ProjectGroupsService,
   ) {}
+
+  @Contract(projectRoutes.groups)
+  groups(@Tenant() t: TenantContext, @Input('query') q: ProjectGroupListQuery) {
+    return this.groupsService.list(t, q);
+  }
+
+  @Contract(projectRoutes.createGroup)
+  createGroup(@Tenant() t: TenantContext, @Input('body') body: CreateProjectGroupInput) {
+    return this.groupsService.create(t, body);
+  }
+
+  @Contract(projectRoutes.getGroup)
+  getGroup(@Tenant() t: TenantContext, @Input('params') p: { groupId: string }) {
+    return this.groupsService.get(t, p.groupId);
+  }
+
+  @Contract(projectRoutes.updateGroup)
+  updateGroup(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { groupId: string },
+    @Input('body') body: UpdateProjectGroupInput,
+  ) {
+    return this.groupsService.update(t, p.groupId, body);
+  }
+
+  @Contract(projectRoutes.archiveGroup)
+  archiveGroup(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { groupId: string },
+    @Input('body') body: { version: number },
+  ) {
+    return this.groupsService.setArchived(t, p.groupId, true, body.version);
+  }
+
+  @Contract(projectRoutes.restoreGroup)
+  restoreGroup(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { groupId: string },
+    @Input('body') body: { version: number },
+  ) {
+    return this.groupsService.setArchived(t, p.groupId, false, body.version);
+  }
+
+  @Contract(projectRoutes.setGroups)
+  setGroups(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: SetProjectGroupsInput,
+  ) {
+    return this.groupsService.setProjectGroups(t, p.projectId, body);
+  }
+
+  @Contract(projectRoutes.view)
+  view(@Tenant() t: TenantContext, @Input('query') q: ProjectViewQuery) {
+    return this.groupsService.view(t, q);
+  }
 
   @Contract(projectRoutes.qrCode)
   qrCode(@Tenant() t: TenantContext, @Input('params') p: Params) {

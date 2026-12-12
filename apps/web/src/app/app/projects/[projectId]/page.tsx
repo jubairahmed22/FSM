@@ -11,6 +11,7 @@ import { CommentThread } from './comments';
 import { Comparisons } from './comparisons';
 import { MediaLibrary } from './media-library';
 import { ProjectActions } from './project-actions';
+import { ProjectGroups } from './project-groups';
 import { ProjectLabels } from './project-labels';
 import { QrCodePanel } from './qr-code-panel';
 import { ReportsPanel } from './reports-panel';
@@ -42,6 +43,16 @@ function activityDetail(action: string, metadata: Record<string, unknown>) {
   }
   if (action === 'comment.created' && typeof metadata.excerpt === 'string') {
     return `“${metadata.excerpt}”`;
+  }
+  if (action === 'project.groups_changed') {
+    const added = names(metadata.added);
+    const removed = names(metadata.removed);
+    return [
+      added.length ? `added to ${added.join(', ')}` : '',
+      removed.length ? `removed from ${removed.join(', ')}` : '',
+    ]
+      .filter(Boolean)
+      .join('; ');
   }
   if (action === 'project.updated' && Array.isArray(metadata.labels)) {
     return metadata.labels.length
@@ -230,6 +241,14 @@ export default async function ProjectPage({
             <dt className="text-secondary">Labels</dt>
             <dd>
               <ProjectLabels
+                organizationId={organization.id}
+                project={p}
+                canEdit={permissions.has('project.manage')}
+              />
+            </dd>
+            <dt className="text-secondary">Groups</dt>
+            <dd>
+              <ProjectGroups
                 organizationId={organization.id}
                 project={p}
                 canEdit={permissions.has('project.manage')}

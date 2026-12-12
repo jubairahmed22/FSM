@@ -692,6 +692,10 @@ Automated tests after VIS-010: 1115 unit/integration (domain 145, worker 28, API
 
 Automated tests after VIS-026: 1132 unit/integration (domain 145, contracts 9, database 38, worker 28, API 912) and 71 Playwright E2E.
 
+**VIS-014 project groups and views, part 1 (migration 0046).** Projects → Groups lists, creates, renames, archives and restores groups; names are unique among live groups only, so an archived group's name can be reused (restoring it then reports the clash). Each project page has a "Groups" row to add or remove groups; the membership table is a plain join (deletable, like project labels) and every change is one audited `project.groups_changed` event with the names added and removed, shown on the project timeline. The directory has a group filter and an "Arrange projects" switch: grid, or columns by status, team, location or group (`GET /project-views`). Columns are views, not copies — a project assigned to two technicians appears under both. The view arranges the newest 500 matching projects (it says so when there are more) and returns up to 25 cards per column with the full count. Configurable boards and the map are the remaining parts of VIS-014.
+
+Automated tests after VIS-014 part 1: 1157 unit/integration (domain 145, contracts 9, database 38, worker 28, API 937) and 72 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

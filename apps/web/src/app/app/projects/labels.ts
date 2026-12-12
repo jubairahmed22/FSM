@@ -24,6 +24,7 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   'project.updated': 'Updated the project',
   'project.archived': 'Archived the project',
   'project.restored': 'Restored the project',
+  'project.groups_changed': 'Changed the project groups',
   'project.qr_created': 'Made a QR code for the project',
   'project.qr_replaced': 'Replaced the project QR code',
   'project.qr_revoked': 'Turned off the project QR code',

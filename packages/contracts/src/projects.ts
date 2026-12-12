@@ -59,6 +59,8 @@ export const ProjectSummarySchema = z
       .nullable(),
     mediaCount: z.int(),
     labels: z.array(z.string()),
+    /** Live groups the project belongs to (VIS-014). */
+    groups: z.array(Ref),
     /** A recent photo's thumbnail (short-lived signed URL). */
     coverUrl: z.string().nullable(),
     lastMediaAt: Instant.nullable(),
@@ -91,6 +93,7 @@ export const ProjectListQuerySchema = z.object({
   customerId: z.uuid().optional(),
   jobId: z.uuid().optional(),
   label: z.string().trim().max(50).optional().describe('Projects with this label'),
+  groupId: z.uuid().optional().describe('Projects in this group'),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   cursor: z.string().max(100).optional().describe('The `nextCursor` of the previous page'),
 });
@@ -559,6 +562,85 @@ export type BulkResult = z.infer<typeof BulkResultSchema>;
 export type BulkDownloadInput = z.output<typeof BulkDownloadSchema>;
 export type BulkDownloadResult = z.infer<typeof BulkDownloadResultSchema>;
 
+// ---- Project groups and views (VIS-014) -------------------------------------------------------
+
+const GroupName = z.string().trim().min(1, 'Give the group a name').max(100);
+
+export const ProjectGroupSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    description: z.string(),
+    /** Projects in the group the caller can see; archived projects are counted separately. */
+    projectCount: z.int(),
+    archivedProjectCount: z.int(),
+    archivedAt: Instant.nullable(),
+    version: z.int(),
+    createdAt: Instant,
+  })
+  .meta({ id: 'ProjectGroup' });
+
+export const CreateProjectGroupSchema = z
+  .object({ name: GroupName, description: z.string().trim().max(2000).default('') })
+  .meta({ id: 'CreateProjectGroup' });
+
+export const UpdateProjectGroupSchema = z
+  .object({ name: GroupName, description: z.string().trim().max(2000) })
+  .partial()
+  .extend({ version: Version })
+  .meta({ id: 'UpdateProjectGroup' });
+
+export const ProjectGroupListQuerySchema = z.object({
+  state: z.enum(['active', 'archived', 'all']).default('active'),
+});
+
+export const SetProjectGroupsSchema = z
+  .object({
+    /** The complete set of groups; archived groups cannot be added. */
+    groupIds: z.array(z.uuid()).max(20, 'Up to 20 groups'),
+    version: Version,
+  })
+  .meta({ id: 'SetProjectGroups' });
+
+export const PROJECT_VIEWS = ['status', 'team', 'location', 'group'] as const;
+
+export const ProjectViewQuerySchema = z.object({
+  by: z.enum(PROJECT_VIEWS),
+  state: z.enum(['active', 'archived', 'all']).default('active'),
+  groupId: z.uuid().optional(),
+  label: z.string().trim().max(50).optional(),
+  q: z.string().trim().max(100).optional(),
+});
+
+/**
+ * Projects arranged in columns by one attribute. A project shows in every column it belongs to
+ * (several technicians, several groups); it is the same project, never a copy.
+ */
+export const ProjectViewSchema = z
+  .object({
+    by: z.enum(PROJECT_VIEWS),
+    columns: z.array(
+      z.object({
+        key: z.string(),
+        label: z.string(),
+        count: z.int(),
+        /** The newest projects of the column, at most 25. */
+        projects: z.array(ProjectSummarySchema),
+      }),
+    ),
+    /** True when more than 500 projects matched and only the newest 500 were arranged. */
+    truncated: z.boolean(),
+  })
+  .meta({ id: 'ProjectView' });
+
+export type ProjectGroup = z.infer<typeof ProjectGroupSchema>;
+export type CreateProjectGroupInput = z.output<typeof CreateProjectGroupSchema>;
+export type UpdateProjectGroupInput = z.output<typeof UpdateProjectGroupSchema>;
+export type ProjectGroupListQuery = z.output<typeof ProjectGroupListQuerySchema>;
+export type SetProjectGroupsInput = z.output<typeof SetProjectGroupsSchema>;
+export type ProjectViewQuery = z.output<typeof ProjectViewQuerySchema>;
+export type ProjectView = z.infer<typeof ProjectViewSchema>;
+
 /** VIS-026: the live QR code of a project; `url` is what the code encodes. */
 export const ProjectQrCodeSchema = z.object({
   token: z.string(),
@@ -603,6 +685,7 @@ const mediaParams = z.object({ mediaId: z.uuid() });
 const commentParams = z.object({ commentId: z.uuid() });
 const comparisonParams = z.object({ comparisonId: z.uuid() });
 const albumParams = z.object({ albumId: z.uuid() });
+const groupParams = z.object({ groupId: z.uuid() });
 
 export const projectRoutes = {
   list: defineRoute({
@@ -682,6 +765,92 @@ export const projectRoutes = {
     request: { params: projectParams },
     responses: { 200: z.object({ data: z.array(TimelineEntrySchema) }) },
     errors: [404],
+  }),
+  groups: defineRoute({
+    operationId: 'listProjectGroups',
+    method: 'get',
+    path: '/project-groups',
+    summary: 'Project groups by name, with how many visible projects each holds (VIS-014)',
+    tags: ['Projects'],
+    access: read,
+    request: { query: ProjectGroupListQuerySchema },
+    responses: { 200: z.object({ data: z.array(ProjectGroupSchema) }) },
+  }),
+  createGroup: defineRoute({
+    operationId: 'createProjectGroup',
+    method: 'post',
+    path: '/project-groups',
+    summary: 'A named group of projects; 409 if a live group already has the name',
+    tags: ['Projects'],
+    access: manage,
+    request: { body: CreateProjectGroupSchema },
+    responses: { 201: ProjectGroupSchema },
+    errors: [409],
+  }),
+  getGroup: defineRoute({
+    operationId: 'getProjectGroup',
+    method: 'get',
+    path: '/project-groups/{groupId}',
+    summary: 'One project group',
+    tags: ['Projects'],
+    access: read,
+    request: { params: groupParams },
+    responses: { 200: ProjectGroupSchema },
+    errors: [404],
+  }),
+  updateGroup: defineRoute({
+    operationId: 'updateProjectGroup',
+    method: 'patch',
+    path: '/project-groups/{groupId}',
+    summary: 'Rename or describe a group',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: groupParams, body: UpdateProjectGroupSchema },
+    responses: { 200: ProjectGroupSchema },
+    errors: [404, 409],
+  }),
+  archiveGroup: defineRoute({
+    operationId: 'archiveProjectGroup',
+    method: 'post',
+    path: '/project-groups/{groupId}/archive',
+    summary: 'Archive a group; its projects are untouched and keep their other groups',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: groupParams, body: VersionOnlySchema },
+    responses: { 200: ProjectGroupSchema },
+    errors: [404, 409],
+  }),
+  restoreGroup: defineRoute({
+    operationId: 'restoreProjectGroup',
+    method: 'post',
+    path: '/project-groups/{groupId}/restore',
+    summary: 'Restore an archived group; 409 if a live group took its name meanwhile',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: groupParams, body: VersionOnlySchema },
+    responses: { 200: ProjectGroupSchema },
+    errors: [404, 409],
+  }),
+  setGroups: defineRoute({
+    operationId: 'setProjectGroups',
+    method: 'post',
+    path: '/projects/{projectId}/groups',
+    summary: 'Put a project in exactly these groups',
+    tags: ['Projects'],
+    access: manage,
+    request: { params: projectParams, body: SetProjectGroupsSchema },
+    responses: { 200: ProjectSchema },
+    errors: [404, 409],
+  }),
+  view: defineRoute({
+    operationId: 'projectView',
+    method: 'get',
+    path: '/project-views',
+    summary: 'Visible projects arranged in columns by status, team, location or group',
+    tags: ['Projects'],
+    access: read,
+    request: { query: ProjectViewQuerySchema },
+    responses: { 200: ProjectViewSchema },
   }),
   qrCode: defineRoute({
     operationId: 'getProjectQrCode',
