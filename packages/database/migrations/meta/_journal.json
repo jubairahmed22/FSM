@@ -344,6 +344,13 @@
       "when": 1797076765129,
       "tag": "0048_report_signatures",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797078158363,
+      "tag": "0049_report_remote_signing",
+      "breakpoints": true
     }
   ]
 }

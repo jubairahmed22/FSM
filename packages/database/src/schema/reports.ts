@@ -12,6 +12,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { bytea, id, organizationId, timestamps } from './columns.js';
@@ -38,6 +39,7 @@ export const SHARE_ACCESS_OUTCOMES = [
   'denied_expired',
   'denied_revoked',
   'denied_passcode',
+  'signed',
 ] as const;
 
 /**
@@ -235,6 +237,8 @@ export const shareLinks = pgTable(
     recipientEmail: text(),
     tokenHash: text().notNull().unique('share_links_token_hash_unique'),
     passcodeHash: text(),
+    /** VIS-025: the recipient is asked to sign the report with this intent; null for none. */
+    signatureIntent: text({ enum: REPORT_SIGNATURE_INTENTS }),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     revokedAt: timestamp({ withTimezone: true }),
     revokedByUserId: uuid(),
@@ -271,6 +275,10 @@ export const shareLinks = pgTable(
     check(
       'share_links_target_check',
       sql`(${t.kind} = 'report') = (${t.reportRevisionId} is not null)`,
+    ),
+    check(
+      'share_links_signature_check',
+      sql`${t.signatureIntent} is null or (${t.kind} = 'report' and ${t.signatureIntent} in ('approve', 'acknowledge', 'accept_completion'))`,
     ),
     check('share_links_title_check', sql`length(${t.title}) between 1 and 200`),
     check('share_links_token_hash_check', sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
@@ -349,7 +357,7 @@ export const shareAccessEvents = pgTable(
     index('share_access_events_link_idx').on(t.organizationId, t.linkId, t.createdAt),
     check(
       'share_access_events_outcome_check',
-      sql`${t.outcome} in ('viewed', 'downloaded', 'denied_expired', 'denied_revoked', 'denied_passcode')`,
+      sql`${t.outcome} in ('viewed', 'downloaded', 'denied_expired', 'denied_revoked', 'denied_passcode', 'signed')`,
     ),
     check('share_access_events_user_agent_check', sql`length(${t.userAgent}) <= 300`),
   ],
@@ -383,6 +391,8 @@ export const reportSignatures = pgTable(
     imagePng: bytea().notNull(),
     imageSha256: text().notNull(),
     capturedByUserId: uuid().references(() => users.id),
+    /** Set when the recipient signed remotely through a share link; one signature per link. */
+    shareLinkId: uuid(),
     ipAddress: text(),
     userAgent: text(),
     signedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -399,6 +409,18 @@ export const reportSignatures = pgTable(
       columns: [t.organizationId, t.revisionId],
       foreignColumns: [reportRevisions.organizationId, reportRevisions.id],
     }),
+    foreignKey({
+      name: 'report_signatures_share_link_fk',
+      columns: [t.organizationId, t.shareLinkId],
+      foreignColumns: [shareLinks.organizationId, shareLinks.id],
+    }),
+    uniqueIndex('report_signatures_share_link_unique')
+      .on(t.shareLinkId)
+      .where(sql`${t.shareLinkId} is not null`),
+    check(
+      'report_signatures_source_check',
+      sql`${t.capturedByUserId} is null or ${t.shareLinkId} is null`,
+    ),
     index('report_signatures_revision_idx').on(t.organizationId, t.revisionId),
     check('report_signatures_name_check', sql`char_length(${t.signerName}) between 1 and 120`),
     check(

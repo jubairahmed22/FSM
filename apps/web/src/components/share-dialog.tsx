@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Copy } from 'lucide-react';
 import type { ShareLinkCreated } from '@fsm/contracts';
+import { REPORT_SIGNATURE_INTENT_LABELS, REPORT_SIGNATURE_INTENTS } from '@fsm/domain';
 import { fieldErrors, sendJson } from '@/lib/client-api';
 import { primaryButton, secondaryButton } from './ui';
 
@@ -62,6 +63,9 @@ export function ShareDialog({
         recipientEmail: String(form.get('recipientEmail') ?? '') || null,
         expiresInDays: Number(form.get('expiresInDays')),
         passcode: passcode || null,
+        ...(target.kind === 'report'
+          ? { signatureIntent: String(form.get('signatureIntent') ?? '') || null }
+          : {}),
       },
       { organizationId },
     );
@@ -192,6 +196,23 @@ export function ShareDialog({
               className={input}
             />
           </Labelled>
+          {target.kind === 'report' ? (
+            <Labelled
+              id="share-signature"
+              label="Ask the customer to sign"
+              hint="They sign on the shared page; the signature is kept with this revision."
+              error={errors.signatureIntent}
+            >
+              <select id="share-signature" name="signatureIntent" defaultValue="" className={input}>
+                <option value="">No signature</option>
+                {REPORT_SIGNATURE_INTENTS.map((i) => (
+                  <option key={i} value={i}>
+                    {REPORT_SIGNATURE_INTENT_LABELS[i]}
+                  </option>
+                ))}
+              </select>
+            </Labelled>
+          ) : null}
           {failure || errors.items ? (
             <p role="alert" className="text-label text-danger">
               {failure ?? errors.items}

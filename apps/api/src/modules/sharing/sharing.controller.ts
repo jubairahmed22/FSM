@@ -3,6 +3,7 @@ import {
   shareRoutes,
   type CreateShareLinkInput,
   type PublicShareLookupInput,
+  type PublicShareSignInput,
 } from '@fsm/contracts';
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
@@ -40,6 +41,11 @@ export class SharingController {
   @Contract(shareRoutes.publicView)
   publicView(@Input('body') body: PublicShareLookupInput) {
     return this.sharing.publicView(body);
+  }
+
+  @Contract(shareRoutes.publicSign)
+  publicSign(@Input('body') body: PublicShareSignInput) {
+    return this.sharing.publicSign(body);
   }
 
   @Contract(shareRoutes.publicPdf)

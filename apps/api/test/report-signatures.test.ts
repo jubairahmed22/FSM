@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import pg from 'pg';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { STORAGE, type ObjectStorage } from '../src/storage/storage.js';
 import { fixtures, type Agent } from './fixtures.js';
@@ -137,7 +138,7 @@ describe('[VIS-025] signatures on report revisions', () => {
     if (approve) {
       await owner.agent.post(`/api/v1/reports/${report.id}/revisions/1/approve`).set(h).expect(200);
     }
-    return { ...s, report, pdf };
+    return { ...s, report, pdf, mediaId };
   }
 
   const signature = {
@@ -285,5 +286,131 @@ describe('[VIS-025] signatures on report revisions', () => {
     const tech = await owner.addMember('technician', 'Tia Tech');
     const hidden = await tech.agent.post(url).set(h).send(signature);
     expect(hidden.status).toBe(404);
+  });
+
+  it('a customer signs remotely through a link that asks for it, once, with the link’s intent', async () => {
+    const s = await approvedReport();
+    const { owner, h, report } = s;
+    const pub = (path: string, body: object) =>
+      request(app.getHttpServer()).post(`/api/v1/public/shares/${path}`).send(body);
+    const share = async (extra: object) =>
+      (
+        await owner.agent
+          .post(`/api/v1/projects/${s.projectId}/share-links`)
+          .set(h)
+          .send({
+            kind: 'report',
+            reportId: report.id,
+            revision: 1,
+            title: 'Your report',
+            ...extra,
+          })
+          .expect(201)
+      ).body as { link: { id: string; signatureIntent: string | null }; url: string };
+    const plain = await share({});
+    const asking = await share({ signatureIntent: 'approve', passcode: 'sign-here-1' });
+    expect(asking.link.signatureIntent).toBe('approve');
+    const token = (url: string) => url.split('#')[1]!;
+    const remote = {
+      signerName: 'Rory Report',
+      consent: true,
+      imagePng: png.toString('base64'),
+    };
+
+    // A link that does not ask shows no signature box and refuses one.
+    expect((await pub('view', { token: token(plain.url) }).expect(200)).body.signature).toBeNull();
+    const refused = await pub('sign', { token: token(plain.url), ...remote }).expect(409);
+    expect(refused.body.code).toBe('signature_not_requested');
+
+    // The asking link needs its passcode, then shows the statement and consent.
+    await pub('sign', { token: token(asking.url), ...remote }).expect(403);
+    const shown = (
+      await pub('view', { token: token(asking.url), passcode: 'sign-here-1' }).expect(200)
+    ).body.signature;
+    expect(shown).toMatchObject({
+      intent: 'approve',
+      statement: 'I have reviewed this report and approve it.',
+      open: true,
+      signed: null,
+    });
+    const noConsent = await pub('sign', {
+      token: token(asking.url),
+      passcode: 'sign-here-1',
+      ...remote,
+      consent: false,
+    }).expect(422);
+    expect(noConsent.body.errors[0].path).toBe('body.consent');
+
+    const signed = await pub('sign', {
+      token: token(asking.url),
+      passcode: 'sign-here-1',
+      ...remote,
+    })
+      .set('User-Agent', 'CustomerPhone/2.0')
+      .expect(200);
+    expect(signed.body.signature.signed).toMatchObject({ signerName: 'Rory Report' });
+    const again = await pub('sign', {
+      token: token(asking.url),
+      passcode: 'sign-here-1',
+      ...remote,
+    }).expect(409);
+    expect(again.body.code).toBe('already_signed');
+
+    // Staff see it as a remote customer signature on the exact PDF, with the link named.
+    const revision = (
+      await owner.agent.get(`/api/v1/reports/${report.id}/revisions/1`).set(h).expect(200)
+    ).body;
+    expect(revision.signatureEvidence).toEqual([
+      expect.objectContaining({
+        signerName: 'Rory Report',
+        signerRole: 'customer',
+        intent: 'approve',
+        documentSha256: sha(s.pdf),
+        capturedBy: null,
+        shareLink: { id: asking.link.id, title: 'Your report' },
+        userAgent: 'CustomerPhone/2.0',
+      }),
+    ]);
+    const link = (await owner.agent.get(`/api/v1/share-links/${asking.link.id}`).set(h).expect(200))
+      .body;
+    expect(link.signedBy).toMatchObject({ name: 'Rory Report' });
+    expect(link.access.map((a: { outcome: string }) => a.outcome)).toContain('signed');
+    const audit = await sql.query(
+      `select actor_type, metadata from audit_events where action = 'report.signed' and entity_id = $1`,
+      [report.id],
+    );
+    expect(audit.rows[0]).toMatchObject({
+      actor_type: 'customer',
+      metadata: { shareLinkId: asking.link.id, documentSha256: sha(s.pdf) },
+    });
+
+    // Once a newer revision is approved, an unsigned asking link can no longer be signed.
+    const second = await share({ signatureIntent: 'acknowledge' });
+    const draft = (await owner.agent.get(`/api/v1/reports/${report.id}`).set(h).expect(200)).body;
+    await owner.agent
+      .post(`/api/v1/reports/${report.id}/revisions`)
+      .set(h)
+      .send({ version: draft.version })
+      .expect(201);
+    await rendered(owner.organizationId, report.id, 2);
+    await owner.agent.post(`/api/v1/reports/${report.id}/revisions/2/approve`).set(h).expect(200);
+    expect((await pub('view', { token: token(second.url) }).expect(200)).body.signature.open).toBe(
+      false,
+    );
+    const late = await pub('sign', { token: token(second.url), ...remote }).expect(409);
+    expect(late.body.code).toBe('revision_replaced');
+
+    // Gallery links cannot ask for a signature.
+    const gallery = await owner.agent
+      .post(`/api/v1/projects/${s.projectId}/share-links`)
+      .set(h)
+      .send({
+        kind: 'gallery',
+        title: 'Photos',
+        items: [{ mediaId: s.mediaId }],
+        signatureIntent: 'approve',
+      })
+      .expect(201);
+    expect(gallery.body.link.signatureIntent).toBeNull();
   });
 });

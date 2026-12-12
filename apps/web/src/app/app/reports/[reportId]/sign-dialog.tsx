@@ -6,17 +6,14 @@ import {
   REPORT_SIGNATURE_CONSENT,
   REPORT_SIGNATURE_INTENT_LABELS,
   REPORT_SIGNATURE_INTENTS,
+  REPORT_SIGNATURE_STATEMENTS,
   type ReportSignatureIntent,
 } from '@fsm/domain';
 import { primaryButton, secondaryButton } from '@/components/ui';
 import { SignatureCanvas, type SignatureCanvasHandle } from '@/components/signature-canvas';
 import { fieldErrors, sendJson } from '@/lib/client-api';
 
-const STATEMENTS: Record<ReportSignatureIntent, string> = {
-  approve: 'I have reviewed this report and approve it.',
-  acknowledge: 'I confirm I have received this report.',
-  accept_completion: 'I accept the work shown in this report as complete.',
-};
+const STATEMENTS = REPORT_SIGNATURE_STATEMENTS;
 
 const ROLE_LABELS = { customer: 'Customer', site_contact: 'Site contact', other: 'Other' };
 
@@ -228,6 +225,7 @@ export function SignatureRecord({
             <p className="text-secondary">
               Signed {formatInstant(s.signedAt)}
               {s.capturedBy ? `, on ${s.capturedBy.name}’s device` : ''}
+              {s.shareLink ? `, remotely through the link “${s.shareLink.title}”` : ''}
             </p>
             <p className="break-all text-caption text-secondary">
               PDF SHA-256: <span data-testid="signed-hash">{s.documentSha256}</span>

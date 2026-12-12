@@ -17,6 +17,7 @@ export const ACCESS_LABELS: Record<ShareLinkDetail['access'][number]['outcome'],
   denied_expired: 'Refused: link expired',
   denied_revoked: 'Refused: link turned off',
   denied_passcode: 'Refused: wrong passcode',
+  signed: 'Signed the report',
 };
 
 export function ShareStateBadge({ link }: { link: ShareLink }) {
@@ -156,6 +157,13 @@ export function ShareLinks({
                       ? 'Not opened yet'
                       : `Opened ${link.accessCount} ${link.accessCount === 1 ? 'time' : 'times'}, last ${fmt(link.lastAccessedAt!)}`}
                   </span>
+                  {link.signatureIntent ? (
+                    <span className="text-caption" data-testid="share-link-signature">
+                      {link.signedBy
+                        ? `Signed by ${link.signedBy.name}, ${fmt(link.signedBy.signedAt)}`
+                        : 'Waiting for the customer’s signature'}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="flex gap-2">
                   <button

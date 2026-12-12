@@ -29528,6 +29528,46 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        "signatureIntent": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "approve",
+                                "acknowledge",
+                                "accept_completion"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "signedBy": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "signedAt": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "signedAt"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -29546,7 +29586,9 @@
                         "createdBy",
                         "createdAt",
                         "lastAccessedAt",
-                        "accessCount"
+                        "accessCount",
+                        "signatureIntent",
+                        "signedBy"
                       ],
                       "additionalProperties": false
                     }
@@ -31431,6 +31473,91 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PublicShareLookup"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/shares/sign": {
+      "post": {
+        "operationId": "signPublicShare",
+        "summary": "The recipient signs the shared report when the link asks for it; once per link (VIS-025)",
+        "tags": [
+          "Public"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShare"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-access": "public",
+        "x-permission": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicShareSign"
               }
             }
           }
@@ -47228,6 +47355,22 @@
                     "minimum": 1,
                     "maximum": 9007199254740991
                   },
+                  "signatureIntent": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "approve",
+                          "acknowledge",
+                          "accept_completion"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "title": {
                     "type": "string",
                     "minLength": 1,
@@ -59728,6 +59871,68 @@
                     "type": "null"
                   }
                 ]
+              },
+              "signature": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "intent": {
+                        "type": "string",
+                        "enum": [
+                          "approve",
+                          "acknowledge",
+                          "accept_completion"
+                        ]
+                      },
+                      "statement": {
+                        "type": "string"
+                      },
+                      "consentText": {
+                        "type": "string"
+                      },
+                      "open": {
+                        "type": "boolean"
+                      },
+                      "signed": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "signerName": {
+                                "type": "string"
+                              },
+                              "signedAt": {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              }
+                            },
+                            "required": [
+                              "signerName",
+                              "signedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "intent",
+                      "statement",
+                      "consentText",
+                      "open",
+                      "signed"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -59736,7 +59941,8 @@
               "expiresAt",
               "business",
               "report",
-              "gallery"
+              "gallery",
+              "signature"
             ],
             "additionalProperties": false
           },
@@ -60600,6 +60806,53 @@
             },
             "required": [
               "token"
+            ]
+          }
+        }
+      },
+      "PublicShareSign": {
+        "$ref": "#/$defs/PublicShareSign",
+        "$defs": {
+          "PublicShareSign": {
+            "type": "object",
+            "properties": {
+              "token": {
+                "type": "string",
+                "minLength": 20,
+                "maxLength": 100
+              },
+              "passcode": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "signerName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "consent": {
+                "type": "boolean",
+                "const": true
+              },
+              "imagePng": {
+                "type": "string",
+                "maxLength": 400000,
+                "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+              }
+            },
+            "required": [
+              "token",
+              "signerName",
+              "consent",
+              "imagePng"
             ]
           }
         }
@@ -64210,6 +64463,31 @@
                   }
                 ]
               },
+              "shareLink": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "ipAddress": {
                 "type": [
                   "string",
@@ -64236,6 +64514,7 @@
               "image",
               "imageSha256",
               "capturedBy",
+              "shareLink",
               "ipAddress",
               "userAgent"
             ],
@@ -66230,6 +66509,46 @@
                 "type": "integer",
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
+              },
+              "signatureIntent": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "acknowledge",
+                      "accept_completion"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "signedBy": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "signedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "signedAt"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -66248,7 +66567,9 @@
               "createdBy",
               "createdAt",
               "lastAccessedAt",
-              "accessCount"
+              "accessCount",
+              "signatureIntent",
+              "signedBy"
             ],
             "additionalProperties": false
           }
@@ -66422,6 +66743,46 @@
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
               },
+              "signatureIntent": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "acknowledge",
+                      "accept_completion"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "signedBy": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "signedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "signedAt"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "access": {
                 "type": "array",
                 "items": {
@@ -66434,7 +66795,8 @@
                         "downloaded",
                         "denied_expired",
                         "denied_revoked",
-                        "denied_passcode"
+                        "denied_passcode",
+                        "signed"
                       ]
                     },
                     "at": {
@@ -66468,6 +66830,8 @@
               "createdAt",
               "lastAccessedAt",
               "accessCount",
+              "signatureIntent",
+              "signedBy",
               "access"
             ],
             "additionalProperties": false

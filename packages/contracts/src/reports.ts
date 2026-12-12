@@ -115,6 +115,8 @@ export const ReportSignatureSchema = ReportSignatureSummarySchema.extend({
   image: z.string(),
   imageSha256: z.string(),
   capturedBy: Ref.nullable(),
+  /** Set when the recipient signed remotely through this share link. */
+  shareLink: z.object({ id: z.uuid(), title: z.string() }).nullable(),
   ipAddress: z.string().nullable(),
   userAgent: z.string().nullable(),
 }).meta({ id: 'ReportSignature' });

@@ -6,11 +6,17 @@ import type {
   CreateShareLinkInput,
   PublicShare,
   PublicShareLookupInput,
+  PublicShareSignInput,
   ShareLink,
   ShareLinkCreated,
   ShareLinkDetail,
 } from '@fsm/contracts';
-import { shareLinkState, type ShareAccessOutcome } from '@fsm/domain';
+import {
+  REPORT_SIGNATURE_CONSENT,
+  REPORT_SIGNATURE_STATEMENTS,
+  shareLinkState,
+  type ShareAccessOutcome,
+} from '@fsm/domain';
 import {
   and,
   asc,
@@ -28,6 +34,7 @@ import {
   projectReports,
   recordAuditEvent,
   reportRevisions,
+  reportSignatures,
   shareAccessEvents,
   shareLinkMedia,
   shareLinks,
@@ -60,6 +67,7 @@ const scryptAsync = promisify(scrypt) as (
   salt: Buffer,
   keylen: number,
 ) => Promise<Buffer>;
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 /** Wrong passcodes allowed per link and client before a pause (C.5.8). */
 const PASSCODE_ATTEMPTS = 10;
@@ -174,8 +182,25 @@ export class SharingService {
         ),
       )
       .groupBy(shareLinkMedia.linkId);
+    const signed = await tx
+      .select({
+        linkId: reportSignatures.shareLinkId,
+        name: reportSignatures.signerName,
+        signedAt: reportSignatures.signedAt,
+      })
+      .from(reportSignatures)
+      .where(
+        and(
+          eq(reportSignatures.organizationId, org),
+          inArray(
+            reportSignatures.shareLinkId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      );
     return rows.map((r) => {
       const rev = revisions.find((v) => v.id === r.reportRevisionId);
+      const sig = signed.find((x) => x.linkId === r.id);
       return {
         id: r.id,
         projectId: r.projectId,
@@ -193,6 +218,8 @@ export class SharingService {
         createdAt: r.createdAt.toISOString(),
         lastAccessedAt: r.lastAccessedAt?.toISOString() ?? null,
         accessCount: r.accessCount,
+        signatureIntent: r.signatureIntent,
+        signedBy: sig ? { name: sig.name, signedAt: sig.signedAt.toISOString() } : null,
       };
     });
   }
@@ -322,6 +349,7 @@ export class SharingService {
           recipientEmail: input.recipientEmail,
           tokenHash: hashToken(token),
           passcodeHash,
+          signatureIntent: input.kind === 'report' ? input.signatureIntent : null,
           expiresAt: sql`now() + make_interval(days => ${input.expiresInDays})`,
           createdByUserId: tenant.userId,
         })
@@ -367,7 +395,11 @@ export class SharingService {
         protectedByCode: passcodeHash !== null,
         emailed: Boolean(input.recipientEmail),
         ...(input.kind === 'report'
-          ? { reportId: input.reportId, revision: input.revision }
+          ? {
+              reportId: input.reportId,
+              revision: input.revision,
+              signatureIntent: input.signatureIntent,
+            }
           : { items: frozen.length }),
       });
       const [link] = await this.present(tx, org, [row!]);
@@ -475,7 +507,7 @@ export class SharingService {
    */
   private async open<T>(
     input: PublicShareLookupInput,
-    outcome: Extract<ShareAccessOutcome, 'viewed' | 'downloaded'>,
+    outcome: Extract<ShareAccessOutcome, 'viewed' | 'downloaded' | 'signed'>,
     serve: (tx: Transaction, link: LinkRow) => Promise<T>,
   ): Promise<T> {
     const lookup = await this.database.db.execute<{ organization_id: string; link_id: string }>(
@@ -571,22 +603,136 @@ export class SharingService {
   }
 
   publicView(input: PublicShareLookupInput): Promise<PublicShare> {
-    return this.open(input, 'viewed', async (tx, link) => {
-      const base = {
-        kind: link.kind,
-        title: link.title,
-        expiresAt: link.expiresAt.toISOString(),
+    return this.open(input, 'viewed', (tx, link) => this.view(tx, link));
+  }
+
+  private async view(tx: Transaction, link: LinkRow): Promise<PublicShare> {
+    const base = {
+      kind: link.kind,
+      title: link.title,
+      expiresAt: link.expiresAt.toISOString(),
+    };
+    if (link.kind === 'report') {
+      const { revision } = await this.sharedRevision(tx, link);
+      const report = await presentReportContent(
+        this.storage,
+        revision.content as StoredReportContent,
+      );
+      const { address: _address, ...business } = report.business;
+      return {
+        ...base,
+        business,
+        report,
+        gallery: null,
+        signature: await this.signatureRequest(tx, link, revision),
       };
-      if (link.kind === 'report') {
-        const { revision } = await this.sharedRevision(tx, link);
-        const report = await presentReportContent(
-          this.storage,
-          revision.content as StoredReportContent,
+    }
+    return { ...base, ...(await this.gallery(tx, link)), report: null, signature: null };
+  }
+
+  /** VIS-025: what the recipient is asked to sign, and whether they already have. */
+  private async signatureRequest(
+    tx: Transaction,
+    link: LinkRow,
+    revision: { state: string; pdfSha256: string | null },
+  ): Promise<PublicShare['signature']> {
+    if (!link.signatureIntent) return null;
+    const [signed] = await tx
+      .select({ signerName: reportSignatures.signerName, signedAt: reportSignatures.signedAt })
+      .from(reportSignatures)
+      .where(
+        and(
+          eq(reportSignatures.organizationId, link.organizationId),
+          eq(reportSignatures.shareLinkId, link.id),
+        ),
+      );
+    return {
+      intent: link.signatureIntent,
+      statement: REPORT_SIGNATURE_STATEMENTS[link.signatureIntent],
+      consentText: REPORT_SIGNATURE_CONSENT,
+      open: revision.state === 'approved' && revision.pdfSha256 !== null,
+      signed: signed
+        ? { signerName: signed.signerName, signedAt: signed.signedAt.toISOString() }
+        : null,
+    };
+  }
+
+  /**
+   * VIS-025: the recipient signs the shared report, once per link, with the link's intent and the
+   * standard statement. The PDF hash, consent wording, IP address and user agent are recorded.
+   */
+  publicSign(input: PublicShareSignInput): Promise<PublicShare> {
+    return this.open(input, 'signed', async (tx, link) => {
+      if (link.kind !== 'report' || !link.signatureIntent) {
+        throw new ApiError(
+          409,
+          'signature_not_requested',
+          'This link does not ask for a signature.',
         );
-        const { address: _address, ...business } = report.business;
-        return { ...base, business, report, gallery: null };
       }
-      return { ...base, ...(await this.gallery(tx, link)), report: null };
+      const { revision } = await this.sharedRevision(tx, link);
+      const request = await this.signatureRequest(tx, link, revision);
+      if (request!.signed) {
+        throw new ApiError(
+          409,
+          'already_signed',
+          'This report has already been signed through this link.',
+        );
+      }
+      if (!request!.open) {
+        throw new ApiError(
+          409,
+          'revision_replaced',
+          'The business has replaced this report with a newer version. Ask them for a new link.',
+        );
+      }
+      const image = Buffer.from(input.imagePng, 'base64');
+      if (image.length < 64 || image.length > 300_000 || !image.subarray(0, 8).equals(PNG_MAGIC)) {
+        throw new RequestValidationError([
+          { path: 'body.imagePng', code: 'invalid_image', message: 'Sign in the box first.' },
+        ]);
+      }
+      const imageSha256 = createHash('sha256').update(image).digest('hex');
+      const context = currentRequestContext();
+      const [row] = await tx
+        .insert(reportSignatures)
+        .values({
+          organizationId: link.organizationId,
+          reportId: revision.reportId,
+          revisionId: revision.id,
+          revision: revision.revision,
+          documentSha256: revision.pdfSha256!,
+          signerName: input.signerName,
+          signerRole: 'customer',
+          intent: link.signatureIntent,
+          statement: request!.statement,
+          consentText: REPORT_SIGNATURE_CONSENT,
+          imagePng: image,
+          imageSha256,
+          shareLinkId: link.id,
+          ipAddress: context?.ipAddress ?? null,
+          userAgent: context?.userAgent?.slice(0, 500) ?? null,
+        })
+        .returning({ id: reportSignatures.id });
+      await recordAuditEvent(tx, {
+        organizationId: link.organizationId,
+        actor: { type: 'customer' },
+        action: 'report.signed',
+        entityType: 'report',
+        entityId: revision.reportId,
+        request: context,
+        metadata: {
+          projectId: link.projectId,
+          revision: revision.revision,
+          signatureId: row!.id,
+          shareLinkId: link.id,
+          signerName: input.signerName,
+          intent: link.signatureIntent,
+          documentSha256: revision.pdfSha256,
+          imageSha256,
+        },
+      });
+      return this.view(tx, link);
     });
   }
 

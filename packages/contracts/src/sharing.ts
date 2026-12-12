@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   DATE_FORMATS,
+  REPORT_SIGNATURE_INTENTS,
   SHARE_ACCESS_OUTCOMES,
   SHARE_GALLERY_MAX_ITEMS,
   SHARE_LINK_DEFAULT_DAYS,
@@ -47,6 +48,8 @@ export const CreateShareLinkSchema = z
       kind: z.literal('report'),
       reportId: z.uuid(),
       revision: z.int().min(1),
+      /** VIS-025: ask the recipient to sign the report, with this intent. */
+      signatureIntent: z.enum(REPORT_SIGNATURE_INTENTS).nullable().default(null),
       ...Common,
     }),
     z.object({
@@ -84,6 +87,9 @@ export const ShareLinkSchema = z
     createdAt: Instant,
     lastAccessedAt: Instant.nullable(),
     accessCount: z.int(),
+    /** VIS-025: the recipient is asked to sign with this intent; null when not asked. */
+    signatureIntent: z.enum(REPORT_SIGNATURE_INTENTS).nullable(),
+    signedBy: z.object({ name: z.string(), signedAt: Instant }).nullable(),
   })
   .meta({ id: 'ShareLink' });
 
@@ -130,8 +136,29 @@ export const PublicShareSchema = z
         items: z.array(z.object({ caption: z.string(), photo: ReportPhotoSchema })),
       })
       .nullable(),
+    /** VIS-025: present when the business asked the recipient to sign the report. */
+    signature: z
+      .object({
+        intent: z.enum(REPORT_SIGNATURE_INTENTS),
+        statement: z.string(),
+        consentText: z.string(),
+        /** False once the report was replaced by a newer approved revision. */
+        open: z.boolean(),
+        signed: z.object({ signerName: z.string(), signedAt: Instant }).nullable(),
+      })
+      .nullable(),
   })
   .meta({ id: 'PublicShare' });
+
+export const PublicShareSignSchema = PublicShareLookupSchema.extend({
+  signerName: z.string().trim().min(1, 'Enter your name').max(120),
+  consent: z.literal(true, 'Agree to sign electronically first'),
+  /** PNG as base64 (no data: prefix), at most about 300 KB decoded. */
+  imagePng: z
+    .string()
+    .max(400_000)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Send the PNG as base64'),
+}).meta({ id: 'PublicShareSign' });
 
 export type CreateShareLinkInput = z.output<typeof CreateShareLinkSchema>;
 export type ShareLink = z.infer<typeof ShareLinkSchema>;
@@ -139,6 +166,7 @@ export type ShareLinkDetail = z.infer<typeof ShareLinkDetailSchema>;
 export type ShareLinkCreated = z.infer<typeof ShareLinkCreatedSchema>;
 export type PublicShareLookupInput = z.output<typeof PublicShareLookupSchema>;
 export type PublicShare = z.infer<typeof PublicShareSchema>;
+export type PublicShareSignInput = z.output<typeof PublicShareSignSchema>;
 
 const manage = { kind: 'organization', permission: 'share.manage' } as const;
 const linkParams = z.object({ linkId: z.uuid() });
@@ -199,6 +227,18 @@ export const shareRoutes = {
     request: { body: PublicShareLookupSchema },
     responses: { 200: PublicShareSchema },
     errors: [404],
+  }),
+  publicSign: defineRoute({
+    operationId: 'signPublicShare',
+    method: 'post',
+    path: '/public/shares/sign',
+    summary:
+      'The recipient signs the shared report when the link asks for it; once per link (VIS-025)',
+    tags: ['Public'],
+    access: { kind: 'public' },
+    request: { body: PublicShareSignSchema },
+    responses: { 200: PublicShareSchema },
+    errors: [404, 409],
   }),
   publicPdf: defineRoute({
     operationId: 'getPublicSharePdf',

@@ -1,11 +1,23 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { LockKeyhole } from 'lucide-react';
 import type { PublicShare, ReportContent } from '@fsm/contracts';
-import { REPORT_TEMPLATE_LABELS, type DisplayFormatter } from '@fsm/domain';
+import {
+  REPORT_SIGNATURE_INTENT_LABELS,
+  REPORT_TEMPLATE_LABELS,
+  type DisplayFormatter,
+} from '@fsm/domain';
 import { PdfDownload } from '@/components/pdf-download';
-import { primaryButton } from '@/components/ui';
+import { SignatureCanvas, type SignatureCanvasHandle } from '@/components/signature-canvas';
+import { primaryButton, secondaryButton } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
 import { sharedDates } from '@/lib/format';
 import { MarkupLayer } from '../app/projects/[projectId]/markup';
@@ -137,6 +149,15 @@ export function PublicShareView() {
         ) : null}
       </header>
       {share.report ? <ReportBody report={share.report} /> : null}
+      {share.signature && token ? (
+        <RemoteSignature
+          signature={share.signature}
+          token={token}
+          passcode={passcode}
+          dates={sharedDates(share.report!)}
+          onSigned={(next) => setState({ kind: 'ready', share: next, passcode })}
+        />
+      ) : null}
       {share.gallery ? (
         <ol className="grid gap-6 sm:grid-cols-2">
           {share.gallery.items.map((item, i) => (
@@ -316,5 +337,110 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
       <h1 className="mb-1 text-title-sm font-semibold">{title}</h1>
       <p className="text-body text-secondary">{children}</p>
     </div>
+  );
+}
+
+/** VIS-025: the recipient signs the report when the business asked them to. */
+function RemoteSignature({
+  signature,
+  token,
+  passcode,
+  dates,
+  onSigned,
+}: {
+  signature: NonNullable<PublicShare['signature']>;
+  token: string;
+  passcode: string | null;
+  dates: ReturnType<typeof sharedDates>;
+  onSigned: (share: PublicShare) => void;
+}) {
+  const pad = useRef<SignatureCanvasHandle>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const data = new FormData(e.currentTarget);
+    const signerName = String(data.get('signer-name') ?? '').trim();
+    if (!signerName) return setError('Enter your name.');
+    if (data.get('consent') !== 'on') return setError('Agree to sign electronically first.');
+    const imagePng = pad.current?.toPngBase64();
+    if (!imagePng) return setError('Sign in the box first.');
+    setBusy(true);
+    setError(null);
+    const r = await sendJson<PublicShare>('/api/v1/public/shares/sign', {
+      token,
+      passcode,
+      signerName,
+      consent: true,
+      imagePng,
+    });
+    setBusy(false);
+    if (r.ok) return onSigned(r.data);
+    setError(r.problem.detail ?? 'Your signature could not be saved. Try again.');
+  }
+
+  return (
+    <section
+      aria-labelledby="sign-heading"
+      className="grid gap-3 rounded-lg border border-border bg-surface p-4"
+      data-testid="remote-signature"
+    >
+      <h2 id="sign-heading" className="text-title-sm font-semibold">
+        {REPORT_SIGNATURE_INTENT_LABELS[signature.intent]}
+      </h2>
+      {signature.signed ? (
+        <p role="status" className="text-body">
+          Signed by <strong>{signature.signed.signerName}</strong> on{' '}
+          {dates.dateTime(signature.signed.signedAt)}. Thank you.
+        </p>
+      ) : !signature.open ? (
+        <p className="text-body">
+          The business has replaced this report with a newer version, so it can no longer be signed.
+          Ask them for a new link.
+        </p>
+      ) : (
+        <form onSubmit={(e) => void submit(e)} className="grid gap-3">
+          <p className="text-body">“{signature.statement}”</p>
+          <label className="grid gap-1 text-label font-medium">
+            Your full name
+            <input
+              name="signer-name"
+              required
+              maxLength={120}
+              autoComplete="name"
+              className="h-10 rounded-md border border-border-strong bg-surface px-3 text-body"
+            />
+          </label>
+          <div className="grid gap-1">
+            <span className="text-label font-medium">Your signature</span>
+            <SignatureCanvas ref={pad} label="Signature box" />
+            <button
+              type="button"
+              className={`${secondaryButton} justify-self-start`}
+              onClick={() => pad.current?.clear()}
+            >
+              Clear signature
+            </button>
+          </div>
+          <label className="flex items-start gap-2 text-body">
+            <input type="checkbox" name="consent" className="mt-1 size-4" />
+            <span>{signature.consentText}</span>
+          </label>
+          {error ? (
+            <p role="alert" className="text-label text-danger">
+              {error}
+            </p>
+          ) : null}
+          <button type="submit" disabled={busy} className={`${primaryButton} justify-self-start`}>
+            {busy ? 'Saving…' : 'Sign report'}
+          </button>
+          <p className="text-caption text-secondary">
+            Your name, signature, the time and your device details are kept with this exact version
+            of the report.
+          </p>
+        </form>
+      )}
+    </section>
   );
 }

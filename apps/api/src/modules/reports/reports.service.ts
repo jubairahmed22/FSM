@@ -578,6 +578,19 @@ export class ReportsService {
       tx,
       rows.map((r) => r.capturedByUserId),
     );
+    const linkIds = rows.flatMap((r) => (r.shareLinkId ? [r.shareLinkId] : []));
+    const links =
+      linkIds.length === 0
+        ? []
+        : await tx
+            .select({ id: shareLinks.id, title: shareLinks.title })
+            .from(shareLinks)
+            .where(
+              and(
+                eq(shareLinks.organizationId, tenant.organizationId),
+                inArray(shareLinks.id, linkIds),
+              ),
+            );
     return rows.map((r) => ({
       id: r.id,
       revision: r.revision,
@@ -593,6 +606,7 @@ export class ReportsService {
       capturedBy: r.capturedByUserId
         ? { id: r.capturedByUserId, name: names.get(r.capturedByUserId) ?? '' }
         : null,
+      shareLink: links.find((l) => l.id === r.shareLinkId) ?? null,
       ipAddress: r.ipAddress,
       userAgent: r.userAgent,
     }));

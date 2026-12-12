@@ -63,6 +63,13 @@ export const REPORT_SIGNATURE_INTENT_LABELS: Record<ReportSignatureIntent, strin
   accept_completion: 'Accept the work as complete',
 };
 
+/** The default statement for each intent; a remote signer always sees this one. */
+export const REPORT_SIGNATURE_STATEMENTS: Record<ReportSignatureIntent, string> = {
+  approve: 'I have reviewed this report and approve it.',
+  acknowledge: 'I confirm I have received this report.',
+  accept_completion: 'I accept the work shown in this report as complete.',
+};
+
 /**
  * The consent the signer gives before signing. It is stored with the signature, word for word.
  * Signatures are evidence of acknowledgement, not a legal guarantee (TEC-005).
@@ -91,6 +98,7 @@ export const SHARE_ACCESS_OUTCOMES = [
   'denied_expired',
   'denied_revoked',
   'denied_passcode',
+  'signed',
 ] as const;
 export type ShareAccessOutcome = (typeof SHARE_ACCESS_OUTCOMES)[number];
 
