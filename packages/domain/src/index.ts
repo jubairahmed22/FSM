@@ -28,4 +28,5 @@ export * from './watermark.js';
 export * from './webhooks.js';
 export * from './collaborators.js';
 export * from './text-scans.js';
+export * from './showcases.js';
 export * from './job-custom-statuses.js';

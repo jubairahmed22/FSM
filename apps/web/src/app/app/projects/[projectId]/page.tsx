@@ -17,6 +17,7 @@ import { ProjectLabels } from './project-labels';
 import { QrCodePanel } from './qr-code-panel';
 import { ReportsPanel } from './reports-panel';
 import { ShareLinks } from './share-links';
+import { ShowcasesPanel } from './showcases-panel';
 import { TasksPanel } from './tasks-panel';
 import { formatterFor } from '@/lib/format';
 
@@ -162,6 +163,14 @@ export default async function ProjectPage({
               projectId={p.id}
               projectName={p.name}
               canShare={!p.archivedAt}
+            />
+          ) : null}
+          {permissions.has('showcase.manage') || permissions.has('showcase.publish') ? (
+            <ShowcasesPanel
+              organizationId={organization.id}
+              projectId={p.id}
+              projectName={p.name}
+              canCreate={permissions.has('showcase.manage') && !p.archivedAt}
             />
           ) : null}
           {permissions.has('collaborator.manage') ? (

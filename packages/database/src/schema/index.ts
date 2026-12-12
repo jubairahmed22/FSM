@@ -22,3 +22,4 @@ export * from './qr-codes.js';
 export * from './project-groups.js';
 export * from './webhooks.js';
 export * from './collaborators.js';
+export * from './showcases.js';

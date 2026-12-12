@@ -393,6 +393,13 @@
       "when": 1797108226468,
       "tag": "0055_job_custom_statuses",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797111154134,
+      "tag": "0056_showcases",
+      "breakpoints": true
     }
   ]
 }

@@ -734,6 +734,10 @@ Automated tests after CFG-002 custom statuses: 1307 unit/integration (domain 159
 
 Automated tests after the maps: 1309 unit/integration (domain 159, contracts 9, database 38, worker 36, API 1067) and 81 Playwright E2E.
 
+**VIS-029 showcases (migration 0056).** Sales → Showcases lists them; a project's "Showcases" panel starts one. Two new permissions split the work: `showcase.manage` (owner, admin, dispatcher) drafts — title, description, service category, photos, before/after pairs, public captions — and `showcase.publish` (owner, admin) records the customer's consent, approves each item, chooses search-engine listing and publishes. ASSUMPTION: consent is recorded by staff with its method and a note (written, email, verbal, portal), since no customer-facing consent request exists yet; withdrawing it unpublishes at once. ASSUMPTION: a job's showcase can be published only once the job is completed; a standalone site project needs no job. Approval freezes the blurred copy of each photo, so a later markup edit cannot expose an area that was hidden when it was approved. The public page is server-rendered, carries no street address, and is `noindex` unless the business opts in. Not built: social posts, review requests, portfolio website and embeddable galleries (VIS-030 and the rest of E-VIS-11).
+
+Automated tests after showcases: 1343 unit/integration (domain 161, contracts 9, database 38, worker 36, API 1099) and 82 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

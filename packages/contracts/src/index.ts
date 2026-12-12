@@ -35,3 +35,4 @@ export * from './webhooks.js';
 export * from './collaborators.js';
 export * from './text-scans.js';
 export * from './job-statuses.js';
+export * from './showcases.js';
