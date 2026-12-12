@@ -1,8 +1,11 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { CloudOff, CloudUpload, CircleAlert, CircleCheck } from 'lucide-react';
+import { CloudOff, CloudUpload, CircleAlert, CircleCheck, LogOut } from 'lucide-react';
+import { sendJson } from '@/lib/client-api';
+import { clearFieldCache } from '@/lib/field-cache';
 import { listQueue, processQueue, subscribe, type QueueItem } from '@/lib/field-queue';
 
 /** The queue as stored on this device, kept current across tabs. `null` until first read. */
@@ -91,5 +94,40 @@ export function SyncStatus() {
       <Icon aria-hidden="true" className="size-4" />
       <span role="status">{text}</span>
     </Link>
+  );
+}
+
+/**
+ * Signs out and removes the work saved on this device for offline use (TEC-007). Changes still
+ * waiting to sync stay in the device's queue and are sent once this user signs in again.
+ */
+export function FieldSignOut() {
+  const router = useRouter();
+  const items = useQueue();
+  async function signOut() {
+    const waiting = (items ?? []).length;
+    if (
+      waiting > 0 &&
+      !window.confirm(
+        `${waiting} change${waiting === 1 ? ' is' : 's are'} not synced yet. They stay on this device and are sent after you sign in again. Sign out?`,
+      )
+    ) {
+      return;
+    }
+    await sendJson('/api/auth/sign-out', {});
+    await clearFieldCache();
+    router.push('/sign-in');
+    router.refresh();
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => void signOut()}
+      aria-label="Sign out"
+      title="Sign out"
+      className="ml-3 flex min-h-[var(--fsm-touch-target)] min-w-[var(--fsm-touch-target)] items-center justify-center text-secondary hover:text-primary"
+    >
+      <LogOut aria-hidden="true" className="size-5" />
+    </button>
   );
 }

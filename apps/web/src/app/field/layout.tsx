@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Bell, Briefcase, CalendarCheck, UserRound } from 'lucide-react';
 import { requireMe } from '@/lib/api';
-import { FieldRuntime, SyncStatus } from './field-runtime';
+import { FieldRuntime, FieldSignOut, SyncStatus } from './field-runtime';
 
 export const metadata: Metadata = {
   title: { default: 'Today', template: '%s · FSM Field' },
@@ -30,6 +30,7 @@ export default async function FieldLayout({ children }: { children: React.ReactN
       <header className="sticky top-0 z-10 flex h-14 items-center border-b border-border bg-surface px-4">
         <span className="font-semibold text-brand">FSM Field</span>
         <SyncStatus />
+        <FieldSignOut />
       </header>
       <FieldRuntime />
       <main id="main" className="flex-1 px-4 py-4 pb-24">

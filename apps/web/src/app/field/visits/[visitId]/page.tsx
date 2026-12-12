@@ -5,6 +5,7 @@ import type { FieldVisit } from '@fsm/contracts';
 import { DisplayFormatProvider } from '@/components/display-format';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { displayFormatOf } from '@/lib/format';
+import { FieldCacheWriter } from '../../field-cache-writer';
 import { VisitWorkspace } from './visit-workspace';
 
 export const metadata: Metadata = { title: 'Visit' };
@@ -36,6 +37,16 @@ export default async function FieldVisitPage({ params }: { params: Promise<{ vis
             organizationId={organization.id}
             organizationTimezone={organization.timezone}
             permissions={organization.membership.permissions}
+          />
+          <FieldCacheWriter
+            kind="visit"
+            visit={body}
+            meta={{
+              userId: me.user.id,
+              organizationId: organization.id,
+              permissions: organization.membership.permissions,
+              format: displayFormatOf(organization),
+            }}
           />
         </DisplayFormatProvider>
       ) : (

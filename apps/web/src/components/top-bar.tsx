@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Building2, LogOut } from 'lucide-react';
 import type { Me } from '@fsm/contracts';
 import { sendJson, setActiveOrganization } from '@/lib/client-api';
+import { clearFieldCache } from '@/lib/field-cache';
 import { QuickCreate } from './quick-create';
 
 /** Organization switcher and account actions (PRD 4.3 top bar). */
@@ -31,6 +32,7 @@ export function TopBar({
 
   async function signOut() {
     await sendJson('/api/auth/sign-out', {});
+    await clearFieldCache();
     router.push('/sign-in');
     router.refresh();
   }

@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Field, FormAlert, PrimaryButton, TextInput } from '@/components/form';
 import { sendJson } from '@/lib/client-api';
+import { clearFieldCache } from '@/lib/field-cache';
 
 /** Only same-site relative paths are followed after sign-in (no open redirects). */
 function safeNext(value: string | null) {
@@ -18,6 +19,11 @@ export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {
   const suggestedEmail = searchParams.get('email') ?? undefined;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Whoever signs in next must not see work saved for offline use by an earlier session
+  // (TEC-007), including one that ended by expiring rather than signing out.
+  useEffect(() => {
+    void clearFieldCache();
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

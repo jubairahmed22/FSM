@@ -2,8 +2,15 @@
  * FSM Field service worker. Keeps the app shell available without signal: built assets are
  * cached on first use and field pages fall back to an offline page. API responses are never cached here; the
  * write queue lives in IndexedDB (see src/lib/field-queue.ts).
+ *
+ * TEC-007: the page saves the /field/offline page (no customer data) and its files in the
+ * shell cache, and the technician's assigned work in IndexedDB (src/lib/field-cache.ts). A
+ * field page that cannot load opens that page, which shows the saved copy. Sign-out deletes
+ * both.
  */
-const VERSION = 'fsm-field-v1';
+const VERSION = 'fsm-field-v2';
+const SHELL_CACHE = 'fsm-field-shell';
+const OFFLINE_PATH = '/field/offline';
 const SHELL = ['/offline.html', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -15,7 +22,11 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys.filter((k) => k !== VERSION && k !== SHELL_CACHE).map((k) => caches.delete(k)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -43,9 +54,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Pages hold customer details, so they are not stored on the device (the read cache is
-  // planned separately, with sign-out wiping). Without a connection, show the offline page.
+  // Pages hold customer details, so they are not stored here. Without a connection, open the
+  // saved offline page if this device has one, else the plain offline notice.
   if (request.mode === 'navigate' && url.pathname.startsWith('/field')) {
-    event.respondWith(fetch(request).catch(() => caches.match('/offline.html')));
+    event.respondWith(
+      fetch(request).catch(async () => {
+        const shell = await caches.match(OFFLINE_PATH, { ignoreSearch: true });
+        if (!shell) return caches.match('/offline.html');
+        if (url.pathname === OFFLINE_PATH) return shell;
+        const target = `${OFFLINE_PATH}?${new URLSearchParams({ from: url.pathname })}`;
+        return Response.redirect(new URL(target, self.location.origin).href, 302);
+      }),
+    );
   }
 });

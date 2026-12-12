@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import type { InvitationPreview } from '@fsm/contracts';
 import { FormAlert, PrimaryButton } from '@/components/form';
 import { sendJson, setActiveOrganization } from '@/lib/client-api';
+import { clearFieldCache } from '@/lib/field-cache';
 
 /**
  * The token arrives in the URL fragment (never sent to servers). While the invitee signs in or
@@ -68,6 +69,7 @@ export function AcceptInvitation({ signedInEmail }: { signedInEmail: string | nu
 
   async function switchAccount() {
     await sendJson('/api/auth/sign-out', {});
+    await clearFieldCache();
     router.refresh();
   }
 
