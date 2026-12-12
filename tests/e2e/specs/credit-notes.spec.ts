@@ -57,7 +57,10 @@ test.describe('[FIN-007] credit notes, refunds and reversals', () => {
     await post(page, org, `/invoices/${draft.id}/payments`, {
       amount: '100',
       method: 'card',
-      receivedOn: new Date().toISOString().slice(0, 10),
+      // Today where the organization is (America/Chicago), not in UTC.
+      receivedOn: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(
+        new Date(),
+      ),
       idempotencyKey: randomUUID(),
     });
 
