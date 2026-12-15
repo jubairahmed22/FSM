@@ -10,6 +10,7 @@ import { ACTIVITY_LABELS, FAILURE_LABELS } from '../labels';
 import { CollaboratorsPanel } from './collaborators-panel';
 import { CommentThread } from './comments';
 import { Comparisons } from './comparisons';
+import { MeasurementsPanel } from './measurements-panel';
 import { MediaLibrary } from './media-library';
 import { ProjectActions } from './project-actions';
 import { ProjectGroups } from './project-groups';
@@ -39,6 +40,9 @@ function activityDetail(action: string, metadata: Record<string, unknown>) {
   }
   if (action.startsWith('comparison.') && typeof metadata.title === 'string') {
     return `“${metadata.title}”`;
+  }
+  if (action.startsWith('project.measurement_') && typeof metadata.label === 'string') {
+    return `“${metadata.label}”`;
   }
   if (action === 'media.annotated' && typeof metadata.revision === 'number') {
     return `revision ${metadata.revision}`;
@@ -142,6 +146,14 @@ export default async function ProjectPage({
             tasks={tasks.body?.data ?? []}
             assignees={assignees.body?.data ?? []}
             canCreate={canManageTasks && !p.archivedAt}
+          />
+          <MeasurementsPanel
+            organizationId={organization.id}
+            projectId={p.id}
+            files={(media.body?.data ?? []).map((m) => ({ id: m.id, name: m.originalFilename }))}
+            currentUserId={me.user.id}
+            canRecord={permissions.has('media.upload') && !p.archivedAt}
+            canManageAll={permissions.has('media.manage')}
           />
           <Comparisons
             organizationId={organization.id}

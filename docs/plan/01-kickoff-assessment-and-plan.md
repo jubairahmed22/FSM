@@ -740,6 +740,10 @@ Automated tests after the maps: 1309 unit/integration (domain 159, contracts 9, 
 
 Automated tests after review requests: 1352 unit/integration (domain 161, contracts 9, database 38, worker 37, API 1107) and 83 Playwright E2E.
 
+**VIS-028 web part: project measurements (migration 0058).** A project's "Measurements" panel records what was measured, the value and unit, how it was measured (tape, laser meter, measuring wheel, LiDAR scan or AR estimate copied from a scanning app, plan or drawing, other) and, for laser, LiDAR and AR values, the device — the API refuses a sensor value without one. A project file can be linked as the source. Every listing carries the notice that these are field measurements for planning, not certified survey data, and the API marks each one `certifiedSurvey: false`. The panel checks whether the browser supports WebXR AR and, either way, says measuring happens by hand or in a scanning app, because browsers expose no LiDAR depth. People with `media.upload` record measurements; the recorder or someone with `media.manage` corrects or archives them; all changes appear in the project activity and the audit log. ASSUMPTION: values are stored as decimal numbers with one unit each; no unit conversion or totals yet. Not built: measuring in the browser or app (native iOS work, §9.3), and uploading 3D scan files (USDZ, OBJ, PLY) — uploads accept photos, video and PDF only, so a scan app's PDF report, a floor plan or a screenshot is the linkable evidence.
+
+Automated tests after project measurements: 1369 unit/integration (domain 163, contracts 9, database 38, worker 37, API 1122) and 84 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |
@@ -783,7 +787,7 @@ The product owner asked to be reminded of this when native app work begins. Thes
 
 - **VIS-028 LiDAR/AR measurement.** Real LiDAR exists only on iPhone Pro / Pro Max (12 Pro onward) and iPad Pro (2020 onward), through Apple ARKit scene reconstruction and RoomPlan. Most Android flagships have no LiDAR; ARCore's Depth API estimates depth from the normal camera and is an approximation, not LiDAR. Safari exposes neither to web pages. Build it in a native iOS app (Mac + Xcode + a LiDAR device needed), detect the capability, fall back to manual measurement elsewhere, label every measurement with its method and device, and never present it as certified survey data (PRD acceptance for VIS-028).
 - **E-VIS-10 native dual-camera recording** (P3) needs native camera APIs for the same reason.
-- **Possible web-only step before then:** measurement records labelled by method (tape, laser, AR, LiDAR) plus importing scan files made in other apps (USDZ, OBJ, PLY, PDF floor plan) as project evidence. Offered, not built.
+- **Web-only step, built (§7.17, migration 0058):** project measurements labelled by method and device, with a scan app's PDF report, floor plan or screenshot linked as the source. Still open: 3D scan file uploads (USDZ, OBJ, PLY) and measuring on the device itself.
 
 ---
 

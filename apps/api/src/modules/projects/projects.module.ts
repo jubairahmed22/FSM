@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { DocumentationController } from './documentation.controller.js';
 import { DocumentationService } from './documentation.service.js';
 import { ProjectsController } from './projects.controller.js';
+import { MeasurementsController } from './measurements.controller.js';
+import { MeasurementsService } from './measurements.service.js';
 import { LibraryService } from './library.service.js';
 import { MarkupService } from './markup.service.js';
 import { ProjectsService } from './projects.service.js';
@@ -21,6 +23,7 @@ import { AssetsModule } from '../assets/assets.module.js';
     DocumentationController,
     TextScansController,
     ShowcasesController,
+    MeasurementsController,
   ],
   providers: [
     ProjectsService,
@@ -32,6 +35,7 @@ import { AssetsModule } from '../assets/assets.module.js';
     DocumentationService,
     TextScansService,
     ShowcasesService,
+    MeasurementsService,
   ],
   exports: [ProjectsService],
 })
