@@ -777,6 +777,14 @@ Automated tests after review requests: 1352 unit/integration (domain 161, contra
 | D-6 | Email provider (transactional)                                                | EPIC-11; Mailpit locally until then                         |
 | D-7 | Rulings on C-1 … C-11 above                                                   | Before the epic that each one touches                       |
 
+### 9.3 Reminder for when native mobile apps start
+
+The product owner asked to be reminded of this when native app work begins. These items cannot be built in the web app (PWA), because browsers do not expose the hardware:
+
+- **VIS-028 LiDAR/AR measurement.** Real LiDAR exists only on iPhone Pro / Pro Max (12 Pro onward) and iPad Pro (2020 onward), through Apple ARKit scene reconstruction and RoomPlan. Most Android flagships have no LiDAR; ARCore's Depth API estimates depth from the normal camera and is an approximation, not LiDAR. Safari exposes neither to web pages. Build it in a native iOS app (Mac + Xcode + a LiDAR device needed), detect the capability, fall back to manual measurement elsewhere, label every measurement with its method and device, and never present it as certified survey data (PRD acceptance for VIS-028).
+- **E-VIS-10 native dual-camera recording** (P3) needs native camera APIs for the same reason.
+- **Possible web-only step before then:** measurement records labelled by method (tape, laser, AR, LiDAR) plus importing scan files made in other apps (USDZ, OBJ, PLY, PDF floor plan) as project evidence. Offered, not built.
+
 ---
 
 ## 10. Key risks for the build
