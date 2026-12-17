@@ -90,7 +90,9 @@ test.describe('[VIS-001][VIS-005][VIS-011] work projects and photos', () => {
       { name: 'not-a-photo.png', mimeType: 'image/png', buffer: Buffer.from('<html>nope</html>') },
     ]);
     const failed = page.getByTestId('upload-item').filter({ hasText: 'not-a-photo.png' });
-    await expect(failed).toContainText('Failed: The file is not a supported photo, video or PDF.');
+    await expect(failed).toContainText(
+      'Failed: The file is not a supported photo, video, PDF or 3D scan.',
+    );
     const tile = page.getByRole('button', { name: /Open north-slope\.png/ });
     await expect(tile).toBeVisible();
     await expect(tile).toContainText('Before');

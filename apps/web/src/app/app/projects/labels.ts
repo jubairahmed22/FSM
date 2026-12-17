@@ -12,7 +12,7 @@ export const CATEGORY_LABELS: Record<MediaCategory, string> = {
 };
 
 export const FAILURE_LABELS: Record<string, string> = {
-  unsupported_content: 'The file is not a supported photo, video or PDF.',
+  unsupported_content: 'The file is not a supported photo, video, PDF or 3D scan.',
   size_mismatch: 'The upload was incomplete. Upload it again.',
   checksum_mismatch: 'The stored file does not match what was sent. Upload it again.',
   unreadable_image: 'The image could not be read.',

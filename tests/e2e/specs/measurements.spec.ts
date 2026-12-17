@@ -58,5 +58,22 @@ test.describe('[VIS-028] project measurements with method and device', () => {
 
     await page.reload();
     await expect(page.getByText('Archived a measurement').first()).toBeVisible();
+
+    // A 3D scan exported from a scanning app is uploaded and linked as the source.
+    await page.getByTestId('media-file-input').setInputFiles([
+      {
+        name: 'hall.ply',
+        mimeType: '',
+        buffer: Buffer.from('ply\nformat ascii 1.0\nelement vertex 1\nend_header\n0 0 0\n'),
+      },
+    ]);
+    await expect(page.getByRole('button', { name: /Open hall\.ply/ })).toBeVisible();
+    await page.reload();
+    await panel.getByRole('button', { name: 'Add measurement' }).click();
+    await panel.getByLabel('What was measured').fill('Hall length');
+    await panel.getByLabel('Value').fill('6.2');
+    await panel.getByLabel('Source file (optional)').selectOption({ label: 'hall.ply' });
+    await panel.getByRole('button', { name: 'Save measurement' }).click();
+    await expect(panel.getByText('from hall.ply')).toBeVisible();
   });
 });

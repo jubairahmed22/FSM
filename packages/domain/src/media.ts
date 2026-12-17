@@ -39,6 +39,10 @@ export const MEDIA_CONTENT_TYPES = {
   'video/quicktime': 'video',
   'video/webm': 'video',
   'application/pdf': 'document',
+  // VIS-028: 3D scans exported from scanning apps, kept as files (no preview is made).
+  'model/vnd.usdz+zip': 'document',
+  'model/obj': 'document',
+  'model/x-ply': 'document',
 } as const satisfies Record<string, MediaKind>;
 export type MediaContentType = keyof typeof MEDIA_CONTENT_TYPES;
 
@@ -53,8 +57,69 @@ export const MEDIA_MAX_BYTES: Record<MediaKind, number> = {
   document: 25 * 1024 * 1024,
 };
 
-/** Bytes needed by `sniffMediaType`. */
-export const MEDIA_SNIFF_BYTES = 32;
+/** 3D scan files (VIS-028), which run larger than PDFs. */
+export const SCAN_CONTENT_TYPES = ['model/vnd.usdz+zip', 'model/obj', 'model/x-ply'] as const;
+export type ScanContentType = (typeof SCAN_CONTENT_TYPES)[number];
+export const SCAN_MAX_BYTES = 100 * 1024 * 1024;
+
+export function isScanContentType(value: string): value is ScanContentType {
+  return (SCAN_CONTENT_TYPES as readonly string[]).includes(value);
+}
+
+/** Largest accepted file for a type: the kind's limit, or the 3D scan limit. */
+export function mediaMaxBytes(contentType: MediaContentType): number {
+  return isScanContentType(contentType)
+    ? SCAN_MAX_BYTES
+    : MEDIA_MAX_BYTES[MEDIA_CONTENT_TYPES[contentType]];
+}
+
+/** File extensions browsers often send with an empty or generic type. */
+export function contentTypeFromFileName(name: string): MediaContentType | null {
+  if (/\.heic$/i.test(name)) return 'image/heic';
+  if (/\.mov$/i.test(name)) return 'video/quicktime';
+  if (/\.usdz$/i.test(name)) return 'model/vnd.usdz+zip';
+  if (/\.obj$/i.test(name)) return 'model/obj';
+  if (/\.ply$/i.test(name)) return 'model/x-ply';
+  return null;
+}
+
+/** Bytes needed by `sniffMediaType` (OBJ is text with no signature, so it needs a few lines). */
+export const MEDIA_SNIFF_BYTES = 256;
+
+const OBJ_KEYWORDS = /^(v|vn|vt|vp|f|l|p|o|g|s|mtllib|usemtl)\s/;
+
+/**
+ * A Wavefront OBJ file has no signature. Accept only plain text whose complete lines are blank,
+ * comments or OBJ statements, with at least one statement; HTML, scripts and binaries fail.
+ */
+function looksLikeObj(bytes: Uint8Array): boolean {
+  if (bytes.length === 0) return false;
+  for (const b of bytes) {
+    const printable = (b >= 0x20 && b < 0x7f) || b === 0x09 || b === 0x0a || b === 0x0d;
+    if (!printable) return false;
+  }
+  const text = String.fromCharCode(...bytes);
+  const lines = text.split(/\r?\n/);
+  // The last line may be cut off by the prefix; judge only complete lines.
+  const complete = bytes.length >= MEDIA_SNIFF_BYTES ? lines.slice(0, -1) : lines;
+  let statements = 0;
+  for (const raw of complete) {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) continue;
+    if (!OBJ_KEYWORDS.test(line)) return false;
+    statements += 1;
+  }
+  return statements > 0;
+}
+
+/** USDZ is an uncompressed zip whose first entry is the USD layer (.usda/.usdc/.usd). */
+function looksLikeUsdz(bytes: Uint8Array): boolean {
+  if (bytes.length < 30) return false;
+  const nameLength = bytes[26]! | (bytes[27]! << 8);
+  if (nameLength === 0 || 30 + nameLength > bytes.length) return false;
+  const name = String.fromCharCode(...bytes.slice(30, 30 + nameLength));
+  return /\.usd[ac]?$/i.test(name);
+}
 
 const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'heim', 'heis', 'mif1', 'msf1']);
 const QUICKTIME_BRANDS = new Set(['qt  ']);
@@ -71,6 +136,8 @@ export function sniffMediaType(bytes: Uint8Array): MediaContentType | null {
   if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return 'image/webp';
   if (starts([0x25, 0x50, 0x44, 0x46, 0x2d])) return 'application/pdf';
   if (starts([0x1a, 0x45, 0xdf, 0xa3])) return 'video/webm';
+  if (starts([0x50, 0x4b, 0x03, 0x04])) return looksLikeUsdz(bytes) ? 'model/vnd.usdz+zip' : null;
+  if (/^ply\r?\nformat /.test(ascii(0, 16))) return 'model/x-ply';
   // ISO base media: size(4) 'ftyp' brand(4)
   if (bytes.length >= 12 && ascii(4, 8) === 'ftyp') {
     const brand = ascii(8, 12);
@@ -78,6 +145,7 @@ export function sniffMediaType(bytes: Uint8Array): MediaContentType | null {
     if (QUICKTIME_BRANDS.has(brand)) return 'video/quicktime';
     return 'video/mp4';
   }
+  if (looksLikeObj(bytes)) return 'model/obj';
   return null;
 }
 
@@ -88,7 +156,7 @@ export function checkMediaUpload(
 ): 'unsupported_type' | 'too_large' | 'empty' | null {
   if (!isMediaContentType(contentType)) return 'unsupported_type';
   if (sizeBytes <= 0) return 'empty';
-  if (sizeBytes > MEDIA_MAX_BYTES[MEDIA_CONTENT_TYPES[contentType]]) return 'too_large';
+  if (sizeBytes > mediaMaxBytes(contentType)) return 'too_large';
   return null;
 }
 

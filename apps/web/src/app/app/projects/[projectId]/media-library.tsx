@@ -16,6 +16,7 @@ import {
 import type { Album, Media, MediaTagSummary, Project, UploadSession } from '@fsm/contracts';
 import {
   checkMediaUpload,
+  contentTypeFromFileName,
   isMediaContentType,
   MEDIA_CATEGORIES,
   type MediaCategory,
@@ -30,7 +31,7 @@ import { AlbumDialog, BulkBar } from './bulk-bar';
 import { MediaViewer } from './media-viewer';
 
 const ACCEPT =
-  'image/jpeg,image/png,image/webp,image/heic,.heic,video/mp4,video/quicktime,video/webm,application/pdf';
+  'image/jpeg,image/png,image/webp,image/heic,.heic,video/mp4,video/quicktime,video/webm,application/pdf,.usdz,.obj,.ply';
 
 type QueueState = 'checking' | 'uploading' | 'confirming' | 'done' | 'failed';
 interface QueueItem {
@@ -50,12 +51,10 @@ const STATE_LABELS: Record<QueueState, string> = {
   failed: 'Failed',
 };
 
-/** Browsers leave `type` empty for some formats (often HEIC). */
+/** Browsers leave `type` empty or generic for some formats (HEIC, 3D scans). */
 function contentTypeOf(file: File): MediaContentType | null {
   if (isMediaContentType(file.type)) return file.type;
-  if (/\.heic$/i.test(file.name)) return 'image/heic';
-  if (/\.mov$/i.test(file.name)) return 'video/quicktime';
-  return null;
+  return contentTypeFromFileName(file.name);
 }
 
 async function sha256(file: File) {

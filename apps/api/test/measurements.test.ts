@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -43,6 +44,83 @@ describe('[VIS-028] project measurements labelled with method and device', () =>
     ).body;
     return { owner, h, projectId: project.id as string };
   }
+
+  /** Uploads a file through the real upload session and confirms it. */
+  async function upload(
+    owner: Awaited<ReturnType<typeof setup>>['owner'],
+    h: Record<string, string>,
+    projectId: string,
+    file: { name: string; type: string; body: Buffer },
+  ) {
+    const session = await owner.agent
+      .post(`/api/v1/projects/${projectId}/media/upload-sessions`)
+      .set(h)
+      .send({
+        fileName: file.name,
+        contentType: file.type,
+        sizeBytes: file.body.length,
+        checksumSha256: createHash('sha256').update(file.body).digest('hex'),
+      });
+    expect(session.status, JSON.stringify(session.body)).toBe(201);
+    await fetch(session.body.upload.url, {
+      method: 'PUT',
+      headers: session.body.upload.headers,
+      body: file.body,
+    });
+    const done = await owner.agent.post(`/api/v1/media/${session.body.media.id}/complete`).set(h);
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    return done.body as { id: string; status: string; kind: string; failureReason: string | null };
+  }
+
+  it('accepts 3D scan files checked by their contents and links one as a source', async () => {
+    const { owner, h, projectId } = await setup();
+    const ply = await upload(owner, h, projectId, {
+      name: 'hall.ply',
+      type: 'model/x-ply',
+      body: Buffer.from('ply\nformat ascii 1.0\nelement vertex 1\nend_header\n0 0 0\n'),
+    });
+    expect(ply).toMatchObject({ status: 'processing', kind: 'document' });
+
+    const obj = await upload(owner, h, projectId, {
+      name: 'hall.obj',
+      type: 'model/obj',
+      body: Buffer.from('# scan export\no Hall\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'),
+    });
+    expect(obj.status).toBe('processing');
+
+    // An HTML page renamed to .obj is refused and its bytes deleted.
+    const fake = await upload(owner, h, projectId, {
+      name: 'evil.obj',
+      type: 'model/obj',
+      body: Buffer.from('<html><script>alert(1)</script></html>'),
+    });
+    expect(fake).toMatchObject({ status: 'failed', failureReason: 'unsupported_content' });
+
+    const tooBig = await owner.agent
+      .post(`/api/v1/projects/${projectId}/media/upload-sessions`)
+      .set(h)
+      .send({
+        fileName: 'huge.usdz',
+        contentType: 'model/vnd.usdz+zip',
+        sizeBytes: 101 * 1024 * 1024,
+        checksumSha256: 'a'.repeat(64),
+      });
+    expect(tooBig.status).toBe(422);
+
+    const linked = await owner.agent
+      .post(`/api/v1/projects/${projectId}/measurements`)
+      .set(h)
+      .send({
+        label: 'Hall length',
+        value: 6.2,
+        unit: 'm',
+        method: 'lidar_scan',
+        device: 'iPhone 15 Pro',
+        sourceMediaId: ply.id,
+      });
+    expect(linked.status, JSON.stringify(linked.body)).toBe(201);
+    expect(linked.body.source).toEqual({ id: ply.id, name: 'hall.ply' });
+  });
 
   it('keeps the database lists in step with the domain', () => {
     expect([...PROJECT_MEASUREMENT_METHODS]).toEqual([...MEASUREMENT_METHODS]);

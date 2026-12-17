@@ -210,8 +210,8 @@ export function MeasurementsPanel({
             ? 'This browser supports AR, but LiDAR and AR measuring are not available in the web app. '
             : 'This browser cannot take LiDAR or AR measurements. '}
           Measure by hand, or measure in a scanning app and record the values here. To keep the
-          evidence, upload the scan app&rsquo;s PDF report, a floor plan or a screenshot to this
-          project and link it as the source.
+          evidence, upload the scan file (USDZ, OBJ or PLY), the scan app&rsquo;s PDF report or a
+          floor plan to this project and link it as the source.
         </p>
       ) : null}
 

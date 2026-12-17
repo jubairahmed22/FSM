@@ -55515,7 +55515,10 @@
                   "video/mp4",
                   "video/quicktime",
                   "video/webm",
-                  "application/pdf"
+                  "application/pdf",
+                  "model/vnd.usdz+zip",
+                  "model/obj",
+                  "model/x-ply"
                 ]
               },
               "sizeBytes": {

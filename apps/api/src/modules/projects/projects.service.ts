@@ -101,7 +101,8 @@ const VIEW_URL_SECONDS = 15 * 60;
 const DOWNLOAD_URL_SECONDS = 60;
 
 const UPLOAD_PROBLEMS = {
-  unsupported_type: 'Upload photos (JPEG, PNG, WebP, HEIC), videos (MP4, MOV, WebM) or PDFs.',
+  unsupported_type:
+    'Upload photos (JPEG, PNG, WebP, HEIC), videos (MP4, MOV, WebM), PDFs or 3D scans (USDZ, OBJ, PLY).',
   too_large: 'This file is larger than the limit for its type.',
   empty: 'This file is empty.',
 } as const;
