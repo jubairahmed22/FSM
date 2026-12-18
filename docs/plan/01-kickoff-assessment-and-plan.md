@@ -752,6 +752,10 @@ Automated tests after 3D scan files: 1373 unit/integration (domain 166, contract
 
 Automated tests after online payments: 1398 unit/integration (domain 173, contracts 9, database 38, worker 37, API 1141) and 86 Playwright E2E.
 
+**VIS-031 project billing on the shared ledger.** A job's project page now has a Billing section for members who can read jobs and invoices. It shows the job's value, what is invoiced, credited, paid and outstanding, what sits in draft invoices and what is left to invoice, then the job's invoices, with links to the job (where billing is done) and to its quote. Every figure is worked out on the fly from the job and its invoices (`jobBillingSummary` in the domain package), the same records the job and invoice screens use; the project stores no money of its own, so there is no second ledger and no visual-suite transaction that is not an FSM invoice or payment. A standalone project says it has no job and shows no money. If the invoices add up to more than the job's current value, the section says so.
+
+Automated tests after project billing: 1402 unit/integration (domain 177, contracts 9, database 38, worker 37, API 1141) and 87 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

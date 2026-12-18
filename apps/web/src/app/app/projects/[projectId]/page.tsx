@@ -7,6 +7,7 @@ import { PageHeader, StatusBadge } from '@fsm/design-system';
 import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { JobStatusBadge } from '../../jobs/status';
 import { ACTIVITY_LABELS, FAILURE_LABELS } from '../labels';
+import { BillingPanel } from './billing-panel';
 import { CollaboratorsPanel } from './collaborators-panel';
 import { CommentThread } from './comments';
 import { Comparisons } from './comparisons';
@@ -167,6 +168,13 @@ export default async function ProjectPage({
               projectId={p.id}
               projectName={p.name}
               canCreate={permissions.has('report.create') && !p.archivedAt}
+            />
+          ) : null}
+          {permissions.has('invoice.read') && permissions.has('job.read') ? (
+            <BillingPanel
+              organizationId={organization.id}
+              locale={organization.locale}
+              jobId={p.job?.id ?? null}
             />
           ) : null}
           {permissions.has('share.manage') ? (
