@@ -227,6 +227,109 @@ export const invoiceLinks = pgTable(
   ],
 );
 
+/** Mirrors ONLINE_PAYMENT_STATUSES / PAYMENT_PROVIDERS in @fsm/domain (checked by an API test). */
+export const ONLINE_PAYMENT_STATUSES = [
+  'pending',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'expired',
+] as const;
+export const PAYMENT_PROVIDERS = ['sandbox'] as const;
+
+/**
+ * FIN-006 / CUS-003: one attempt by a customer to pay an invoice through the payment provider.
+ * Created `pending` when the customer is sent to the provider; only a verified provider event or
+ * the provider's answer to a status query moves it on. When it succeeds, what the invoice still
+ * owes is recorded as a payment linked to it (payments.online_payment_id); anything more stays
+ * unallocated here for the office to refund. `provider_reference` is unique per provider, which
+ * is how provider events find their attempt.
+ */
+export const onlinePayments = pgTable(
+  'online_payments',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    invoiceId: uuid().notNull(),
+    provider: text({ enum: PAYMENT_PROVIDERS }).notNull(),
+    providerReference: text().notNull(),
+    amountMinor: bigint({ mode: 'bigint' }).notNull(),
+    currency: text().notNull(),
+    status: text({ enum: ONLINE_PAYMENT_STATUSES }).notNull().default('pending'),
+    /** What was applied to the invoice when it succeeded. */
+    allocatedMinor: bigint({ mode: 'bigint' })
+      .notNull()
+      .default(sql`0`),
+    /** Where the provider takes the customer to pay. */
+    checkoutUrl: text().notNull(),
+    /** Provider's reason for a failure, shown to the office only. */
+    failureReason: text().notNull().default(''),
+    /** Last time the provider was asked for the status (rate-limits reconciliation). */
+    checkedAt: timestamp({ withTimezone: true }),
+    completedAt: timestamp({ withTimezone: true }),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('online_payments_org_id_unique').on(t.organizationId, t.id),
+    unique('online_payments_provider_reference_unique').on(t.provider, t.providerReference),
+    foreignKey({
+      name: 'online_payments_invoice_fk',
+      columns: [t.organizationId, t.invoiceId],
+      foreignColumns: [invoices.organizationId, invoices.id],
+    }),
+    index('online_payments_invoice_idx').on(t.organizationId, t.invoiceId),
+    check('online_payments_amount_check', sql`${t.amountMinor} > 0`),
+    check(
+      'online_payments_allocated_check',
+      sql`${t.allocatedMinor} >= 0 and ${t.allocatedMinor} <= ${t.amountMinor}`,
+    ),
+    check('online_payments_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      'online_payments_status_check',
+      sql`${t.status} in ('pending', 'succeeded', 'failed', 'cancelled', 'expired')`,
+    ),
+    check('online_payments_provider_check', sql`${t.provider} in ('sandbox')`),
+    check('online_payments_reference_check', sql`length(${t.providerReference}) between 1 and 200`),
+    check(
+      'online_payments_completed_check',
+      sql`(${t.status} = 'pending') = (${t.completedAt} is null)`,
+    ),
+  ],
+);
+
+/**
+ * FIN-006: every verified provider event, once. The unique (provider, provider_event_id) is what
+ * makes a redelivered webhook do nothing (PRD 9.4); only events that match an attempt are kept.
+ */
+export const paymentProviderEvents = pgTable(
+  'payment_provider_events',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    provider: text({ enum: PAYMENT_PROVIDERS }).notNull(),
+    providerEventId: text().notNull(),
+    eventType: text().notNull(),
+    onlinePaymentId: uuid().notNull(),
+    /** What the event reported, e.g. "succeeded". */
+    reportedStatus: text({ enum: ONLINE_PAYMENT_STATUSES }).notNull(),
+    /** Whether it changed the attempt (`applied`) or arrived after a later state (`ignored`). */
+    outcome: text({ enum: ['applied', 'ignored'] }).notNull(),
+    receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('payment_provider_events_event_unique').on(t.provider, t.providerEventId),
+    foreignKey({
+      name: 'payment_provider_events_payment_fk',
+      columns: [t.organizationId, t.onlinePaymentId],
+      foreignColumns: [onlinePayments.organizationId, onlinePayments.id],
+    }),
+    index('payment_provider_events_payment_idx').on(t.organizationId, t.onlinePaymentId),
+    check('payment_provider_events_id_check', sql`length(${t.providerEventId}) between 1 and 200`),
+    check('payment_provider_events_outcome_check', sql`${t.outcome} in ('applied', 'ignored')`),
+  ],
+);
+
 /**
  * Manual payment records (FIN-003). Append-only: a mistake is corrected by a reversal (P1,
  * FIN-007), never by editing or deleting. `idempotency_key` makes a retried submit harmless.
@@ -245,10 +348,18 @@ export const payments = pgTable(
     notes: text().notNull().default(''),
     idempotencyKey: uuid().notNull(),
     recordedByUserId: uuid().references(() => users.id),
+    /** FIN-006: set when the payment came from a successful online payment. */
+    onlinePaymentId: uuid(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     unique('payments_idempotency_unique').on(t.organizationId, t.idempotencyKey),
+    unique('payments_online_payment_unique').on(t.onlinePaymentId),
+    foreignKey({
+      name: 'payments_online_payment_fk',
+      columns: [t.organizationId, t.onlinePaymentId],
+      foreignColumns: [onlinePayments.organizationId, onlinePayments.id],
+    }),
     unique('payments_org_id_unique').on(t.organizationId, t.id),
     foreignKey({
       name: 'payments_invoice_fk',

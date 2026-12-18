@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type FormEvent } from 'react';
 import type { BusinessSettings } from '@fsm/contracts';
-import { displayFormatter } from '@fsm/domain';
+import { displayFormatter, PAYMENT_PROVIDER_LABELS } from '@fsm/domain';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
 import { useFeedback } from '@/components/feedback';
 import { fieldErrors, sendJson } from '@/lib/client-api';
@@ -523,6 +523,25 @@ export function BusinessSettingsForm({
                 <option value="before_job">Required before the job is created</option>
               </Select>
             </Field>
+            {draft.paymentProvider ? (
+              <div className="grid content-start gap-1">
+                <label className="inline-flex items-center gap-2 font-medium">
+                  <input
+                    id="onlinePayments"
+                    type="checkbox"
+                    className="size-4"
+                    checked={draft.onlinePayments}
+                    onChange={(ev) => set('onlinePayments', ev.target.checked)}
+                  />
+                  Let customers pay invoices online
+                </label>
+                <p className="text-label text-secondary">
+                  Adds a pay button to the invoice page customers open from their link. Payments go
+                  through {PAYMENT_PROVIDER_LABELS[draft.paymentProvider]} and count once the
+                  provider confirms them.
+                </p>
+              </div>
+            ) : null}
           </div>
           <p className="text-label">
             <span className="text-secondary">Preview: </span>

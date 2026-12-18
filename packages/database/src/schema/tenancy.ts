@@ -287,6 +287,11 @@ export const organizationSettings = pgTable(
     depositPolicy: text({ enum: ['advisory', 'before_job'] })
       .notNull()
       .default('advisory'),
+    /**
+     * FIN-006 / CUS-003: customers may pay issued invoices online through the configured
+     * payment provider. Has no effect while the server has no provider configured.
+     */
+    onlinePayments: boolean().notNull().default(false),
     /** Printed at the bottom of quotes and invoices (ORG-004); snapshotted when a document is issued. */
     documentFooter: text(),
     /** Object-storage key of the current logo (ORG-004), under organizations/<id>/. */

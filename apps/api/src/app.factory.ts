@@ -57,7 +57,15 @@ export async function createApp(
   const server = app.getHttpAdapter().getInstance() as express.Express;
   server.all('/api/auth/{*path}', toNodeHandler(app.get<Auth>(AUTH)));
   app.use(`/${API_PREFIX}`, originCheck([config.webOrigin, config.publicUrl]));
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      // FIN-006: provider webhooks are verified over the exact bytes received.
+      verify: (req, _res, buf) => {
+        (req as unknown as { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
   app.enableCors({ origin: config.webOrigin, credentials: true });
   app.setGlobalPrefix(API_PREFIX);
   app.useGlobalFilters(new ProblemFilter(logger));

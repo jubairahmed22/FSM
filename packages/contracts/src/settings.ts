@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   DATE_FORMATS,
   DEPOSIT_POLICIES,
+  PAYMENT_PROVIDERS,
   TIME_FORMATS,
   WATERMARK_OPACITY,
   WATERMARK_POSITIONS,
@@ -100,6 +101,8 @@ const SettingsFields = {
   invoiceDueDays: z.int().min(0).max(365),
   /** QUO-007: `before_job` stops a quote with an unpaid deposit becoming a job without a reason. */
   depositPolicy: z.enum(DEPOSIT_POLICIES),
+  /** FIN-006 / CUS-003: let customers pay issued invoices online through the payment provider. */
+  onlinePayments: z.boolean(),
 };
 
 export const BusinessSettingsSchema = z
@@ -113,6 +116,8 @@ export const BusinessSettingsSchema = z
       job: z.string(),
       invoice: z.string(),
     }),
+    /** The payment provider this server is configured with, or null (no online payments). */
+    paymentProvider: z.enum(PAYMENT_PROVIDERS).nullable(),
     /** Short-lived URL of the current logo, or null. Changed through the logo routes. */
     logoUrl: z.string().nullable(),
     /** Increments on every save; send it back to detect concurrent edits. */
@@ -129,6 +134,7 @@ export const UpdateBusinessSettingsSchema = z
     quoteValidityDays: true,
     invoiceDueDays: true,
     depositPolicy: true,
+    onlinePayments: true,
   })
   .meta({ id: 'UpdateBusinessSettings' });
 

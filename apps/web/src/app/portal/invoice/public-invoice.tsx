@@ -8,6 +8,7 @@ import { PdfDownload } from '@/components/pdf-download';
 import { formatMoney } from '@/components/ui';
 import { sendJson } from '@/lib/client-api';
 import { documentDates } from '@/lib/format';
+import { PaymentReturn, PayOnlineButton, returningPaymentId, storedToken } from './online-payment';
 
 type State =
   | { kind: 'loading' }
@@ -19,13 +20,29 @@ const subscribe = (onChange: () => void) => {
   window.addEventListener('hashchange', onChange);
   return () => window.removeEventListener('hashchange', onChange);
 };
-const readToken = () => decodeURIComponent(window.location.hash.slice(1));
+/** The fragment; on the return from a payment provider, the token saved before leaving. */
+const readToken = () =>
+  decodeURIComponent(window.location.hash.slice(1)) || storedToken(returningPaymentId());
 /** The server never sees the fragment; null until the browser reads it. */
 const serverToken = () => null;
+const noPayment = () => null;
 
 export function PublicInvoiceView() {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const token = useSyncExternalStore(subscribe, readToken, serverToken);
+  const paymentId = useSyncExternalStore(subscribe, returningPaymentId, noPayment);
+  const [reloads, setReloads] = useState(0);
+
+  useEffect(() => {
+    // Put the token back in the fragment so a reload of the return page still works.
+    if (token && !window.location.hash) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}#${token}`,
+      );
+    }
+  }, [token]);
 
   useEffect(() => {
     if (!token) return;
@@ -38,7 +55,7 @@ export function PublicInvoiceView() {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, reloads]);
 
   if (token === '' || state.kind === 'missing') {
     return (
@@ -98,6 +115,13 @@ export function PublicInvoiceView() {
             };
   return (
     <div className="grid gap-6">
+      {paymentId ? (
+        <PaymentReturn
+          token={token}
+          paymentId={paymentId}
+          onSettled={() => setReloads((n) => n + 1)}
+        />
+      ) : null}
       <div
         role="status"
         data-testid="public-invoice-status"
@@ -111,8 +135,11 @@ export function PublicInvoiceView() {
           <p className="text-body text-secondary">{banner.body}</p>
         </div>
       </div>
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-start justify-end gap-3">
         <PdfDownload path="/api/v1/public/invoices/pdf" token={token} />
+        {invoice.canPayOnline ? (
+          <PayOnlineButton token={token} label={`Pay ${money(invoice.balance)} online`} />
+        ) : null}
       </div>
       <InvoiceDocumentView
         document={d}

@@ -43,6 +43,12 @@ const EnvSchema = z
     DATA_ENCRYPTION_KEY: z.string().min(1).optional(),
     /** Allow http:// and private-network webhook URLs (defaults on outside production). */
     WEBHOOK_ALLOW_INSECURE_URLS: z.stringbool().optional(),
+    /**
+     * FIN-006: payment provider for online invoice payments. `none` turns them off. `sandbox` is
+     * a simulated provider for development and tests, refused in production. Defaults to
+     * `sandbox` outside production and `none` in production until a provider is chosen (D-4).
+     */
+    PAYMENT_PROVIDER: z.enum(['none', 'sandbox']).optional(),
   })
   .transform((env, ctx) => {
     const databaseUrl =
@@ -69,6 +75,15 @@ const EnvSchema = z
         code: 'custom',
         path: ['DATA_ENCRYPTION_KEY'],
         message: 'Required in production',
+      });
+      return z.NEVER;
+    }
+    const paymentProvider = env.PAYMENT_PROVIDER ?? (production ? 'none' : 'sandbox');
+    if (production && paymentProvider === 'sandbox') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_PROVIDER'],
+        message: 'The sandbox provider takes no real money and is refused in production',
       });
       return z.NEVER;
     }
@@ -99,6 +114,7 @@ const EnvSchema = z
       trustProxy: env.TRUST_PROXY,
       dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
       webhookAllowInsecureUrls: env.WEBHOOK_ALLOW_INSECURE_URLS ?? !production,
+      paymentProvider: paymentProvider === 'none' ? null : paymentProvider,
     };
   });
 

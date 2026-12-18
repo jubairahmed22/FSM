@@ -32,6 +32,7 @@ import { webhookRoutes } from './webhooks.js';
 import { collaboratorRoutes } from './collaborators.js';
 import { textScanRoutes } from './text-scans.js';
 import { measurementRoutes } from './measurements.js';
+import { onlinePaymentRoutes } from './online-payments.js';
 import { jobStatusRoutes } from './job-statuses.js';
 import { showcaseRoutes } from './showcases.js';
 import { reviewRequestRoutes } from './review-requests.js';
@@ -71,6 +72,7 @@ export const ROUTES: readonly RouteContract[] = [
   ...Object.values(collaboratorRoutes),
   ...Object.values(textScanRoutes),
   ...Object.values(measurementRoutes),
+  ...Object.values(onlinePaymentRoutes),
   ...Object.values(jobStatusRoutes),
   ...Object.values(showcaseRoutes),
   ...Object.values(reviewRequestRoutes),

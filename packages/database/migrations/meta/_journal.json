@@ -414,6 +414,13 @@
       "when": 1797367474179,
       "tag": "0058_project_measurements",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797590864056,
+      "tag": "0059_online_payments",
+      "breakpoints": true
     }
   ]
 }

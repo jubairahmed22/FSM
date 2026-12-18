@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { FileText, Pencil } from 'lucide-react';
-import type { Customer, Invoice } from '@fsm/contracts';
+import type { Customer, Invoice, OnlinePayment } from '@fsm/contracts';
 import { instantToWallTime } from '@fsm/domain';
 import { PageHeader } from '@fsm/design-system';
 import { PdfDownload } from '@/components/pdf-download';
@@ -11,6 +11,7 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS } from '../../quotes/status';
 import { InvoiceStatusBadge, PAYMENT_METHOD_LABELS } from '../status';
 import { InvoiceActions } from './invoice-actions';
+import { OnlinePayments } from './online-payments';
 import { RefundPayment } from './refund-payment';
 import { formatterFor } from '@/lib/format';
 
@@ -42,6 +43,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ invoic
   const today = todayIn(organization.timezone);
   const canRefund = permissions.includes('payment.refund') && issued;
   const credited = !/^0(\.0+)?$/.test(inv.credited);
+  const onlinePayments =
+    permissions.includes('payment.read') && inv.lifecycle !== 'draft'
+      ? ((
+          await apiGet<{ items: OnlinePayment[] }>(
+            `/invoices/${invoiceId}/online-payments`,
+            organization.id,
+          )
+        ).body?.items ?? [])
+      : [];
 
   return (
     <>
@@ -316,6 +326,17 @@ export default async function InvoicePage({ params }: { params: Promise<{ invoic
                 </table>
               )}
             </section>
+          ) : null}
+
+          {onlinePayments.length > 0 ? (
+            <OnlinePayments
+              organizationId={organization.id}
+              invoiceId={inv.id}
+              locale={organization.locale}
+              items={onlinePayments}
+              canCheck={permissions.includes('payment.record')}
+              when={Object.fromEntries(onlinePayments.map((p) => [p.id, fmt(p.createdAt)]))}
+            />
           ) : null}
 
           {inv.creditNotes.length > 0 ? (

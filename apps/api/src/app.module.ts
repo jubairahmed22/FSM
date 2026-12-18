@@ -20,6 +20,7 @@ import { SchedulingModule } from './modules/scheduling/scheduling.module.js';
 import { FieldModule } from './modules/field/field.module.js';
 import { ChecklistsModule } from './modules/checklists/checklists.module.js';
 import { InvoicesModule } from './modules/invoices/invoices.module.js';
+import { OnlinePaymentsModule } from './modules/payments/online-payments.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { SharingModule } from './modules/sharing/sharing.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
@@ -68,6 +69,7 @@ export class AppModule {
         FieldModule,
         ChecklistsModule,
         InvoicesModule,
+        OnlinePaymentsModule,
         ReportsModule,
         SharingModule,
         NotificationsModule,

@@ -73,6 +73,8 @@ Outside development, set `AUTH_SECRET` (32+ random characters) and `PUBLIC_URL` 
 
 Webhook signing secrets (VIS-032) are sealed with `DATA_ENCRYPTION_KEY` (32 bytes, base64; `openssl rand -base64 32`). Set the same value on the API and the worker; both refuse to start in production without it, and changing it makes existing secrets unreadable (rotate every endpoint's secret afterwards). In development a fixed key is used, and http:// and localhost endpoints are allowed (`WEBHOOK_ALLOW_INSECURE_URLS` on the API, `WEBHOOK_ALLOW_PRIVATE_NETWORK` on the worker).
 
+Online invoice payments (FIN-006) use `PAYMENT_PROVIDER` on the API. Outside production it defaults to `sandbox`, a simulated provider whose checkout page is `/sandbox-checkout` on the web app; no real money moves. In production it defaults to `none` and the sandbox is refused. Turn payments on per business under Settings → Business.
+
 ## Checks
 
 | Command              | What it runs                                                                               |

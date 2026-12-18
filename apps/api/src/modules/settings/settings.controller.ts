@@ -33,11 +33,12 @@ import { Input } from '../../common/contract.interceptor.js';
 import { Tenant, type TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
+import { PAYMENT_PROVIDER, type PaymentProviderAdapter } from '../payments/payment-provider.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
 import { isOwnUploadKey, sniffImageType, uploadPrefix } from './branding-rules.js';
 import { loadWatermarkProfile } from './watermark.js';
 
-type Settings = Omit<BusinessSettings, 'logoUrl'> & { logoKey: string | null };
+type Settings = Omit<BusinessSettings, 'logoUrl' | 'paymentProvider'> & { logoKey: string | null };
 
 /**
  * ORG-004: issued quotes and invoices and generated reports keep the logo they were made with, so
@@ -84,6 +85,7 @@ export class SettingsController {
   constructor(
     @Inject(DATABASE) private readonly database: DatabaseHandle,
     @Inject(STORAGE) private readonly storage: ObjectStorage,
+    @Inject(PAYMENT_PROVIDER) private readonly paymentProvider: PaymentProviderAdapter | null,
   ) {}
 
   @Contract(settingsRoutes.getBusiness)
@@ -305,6 +307,7 @@ export class SettingsController {
   private async present({ logoKey, ...settings }: Settings): Promise<BusinessSettings> {
     return {
       ...settings,
+      paymentProvider: this.paymentProvider?.name ?? null,
       logoUrl: logoKey ? await this.storage.presignDownload(logoKey) : null,
     };
   }
@@ -361,6 +364,7 @@ async function load(tx: Transaction, organizationId: string, forUpdate = false):
     quoteValidityDays: s.quoteValidityDays,
     invoiceDueDays: s.invoiceDueDays,
     depositPolicy: s.depositPolicy,
+    onlinePayments: s.onlinePayments,
     nextDocumentNumbers: next,
     logoKey: s.logoKey ?? null,
     version: s.version,

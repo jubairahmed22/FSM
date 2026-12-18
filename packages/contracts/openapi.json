@@ -14804,6 +14804,246 @@
         "x-permission": "invoice.issue"
       }
     },
+    "/invoices/{invoiceId}/online-payments": {
+      "get": {
+        "operationId": "listInvoiceOnlinePayments",
+        "summary": "Online payment attempts on an invoice, newest first (FIN-006)",
+        "tags": [
+          "Invoices"
+        ],
+        "parameters": [
+          {
+            "name": "invoiceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnlinePaymentList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "payment.read"
+      }
+    },
+    "/invoices/{invoiceId}/online-payments/{paymentId}/check": {
+      "post": {
+        "operationId": "checkInvoiceOnlinePayment",
+        "summary": "Ask the provider for the status of a waiting attempt and apply its answer (FIN-006)",
+        "tags": [
+          "Invoices"
+        ],
+        "parameters": [
+          {
+            "name": "invoiceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnlinePayment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "payment.record"
+      }
+    },
     "/invoices/{invoiceId}/payments": {
       "post": {
         "operationId": "recordPayment",
@@ -34194,6 +34434,176 @@
         }
       }
     },
+    "/public/invoices/pay": {
+      "post": {
+        "operationId": "startPublicInvoicePayment",
+        "summary": "Start paying the balance online; returns the provider page to send the customer to",
+        "tags": [
+          "Public"
+        ],
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedInvoicePayment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-access": "public",
+        "x-permission": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartInvoicePayment"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/invoices/payment-status": {
+      "post": {
+        "operationId": "getPublicInvoicePaymentStatus",
+        "summary": "Status of an online payment, confirmed with the provider when still waiting (CUS-003)",
+        "tags": [
+          "Public"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePaymentStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-access": "public",
+        "x-permission": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoicePaymentStatusQuery"
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/invoices/pdf": {
       "post": {
         "operationId": "getPublicInvoicePdf",
@@ -40583,6 +40993,166 @@
         "x-permission": "users.read"
       }
     },
+    "/sandbox-payments/complete": {
+      "post": {
+        "operationId": "completeSandboxCheckout",
+        "summary": "Pay, decline or cancel on the simulated provider page (development and tests only)",
+        "tags": [
+          "Public"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedSandboxCheckout"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-access": "public",
+        "x-permission": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteSandboxCheckout"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sandbox-payments/view": {
+      "post": {
+        "operationId": "viewSandboxCheckout",
+        "summary": "The simulated provider page (development and tests only)",
+        "tags": [
+          "Public"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxCheckout"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-access": "public",
+        "x-permission": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxCheckoutLookup"
+              }
+            }
+          }
+        }
+      }
+    },
     "/schedule": {
       "get": {
         "operationId": "getSchedule",
@@ -46340,6 +46910,91 @@
         "x-access": "organization",
         "x-permission": "integrations.manage"
       }
+    },
+    "/webhooks/provider/{provider}": {
+      "post": {
+        "operationId": "receivePaymentProviderEvent",
+        "summary": "Payment provider webhook: signature-verified, deduplicated on the provider event id (FIN-006)",
+        "tags": [
+          "Public"
+        ],
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 40
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderEventReceived"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-access": "public",
+        "x-permission": null
+      }
     }
   },
   "components": {
@@ -49420,6 +50075,9 @@
                   "before_job"
                 ]
               },
+              "onlinePayments": {
+                "type": "boolean"
+              },
               "nextDocumentNumbers": {
                 "type": "object",
                 "properties": {
@@ -49443,6 +50101,19 @@
                   "invoice"
                 ],
                 "additionalProperties": false
+              },
+              "paymentProvider": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "sandbox"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "logoUrl": {
                 "type": [
@@ -49479,7 +50150,9 @@
               "quoteValidityDays",
               "invoiceDueDays",
               "depositPolicy",
+              "onlinePayments",
               "nextDocumentNumbers",
+              "paymentProvider",
               "logoUrl",
               "version",
               "updatedAt"
@@ -52217,6 +52890,23 @@
           }
         }
       },
+      "CompletedSandboxCheckout": {
+        "$ref": "#/$defs/CompletedSandboxCheckout",
+        "$defs": {
+          "CompletedSandboxCheckout": {
+            "type": "object",
+            "properties": {
+              "returnUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "returnUrl"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
       "CompleteJob": {
         "$ref": "#/$defs/CompleteJob",
         "$defs": {
@@ -52244,6 +52934,37 @@
             },
             "required": [
               "version"
+            ]
+          }
+        }
+      },
+      "CompleteSandboxCheckout": {
+        "$ref": "#/$defs/CompleteSandboxCheckout",
+        "$defs": {
+          "CompleteSandboxCheckout": {
+            "type": "object",
+            "properties": {
+              "reference": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "succeeded",
+                  "failed",
+                  "cancelled"
+                ]
+              },
+              "notify": {
+                "default": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "reference",
+              "outcome"
             ]
           }
         }
@@ -61992,6 +62713,79 @@
           }
         }
       },
+      "InvoicePaymentStatus": {
+        "$ref": "#/$defs/InvoicePaymentStatus",
+        "$defs": {
+          "InvoicePaymentStatus": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "expired"
+                ]
+              },
+              "amount": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "invoiceStatus": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "issued",
+                  "partially_paid",
+                  "paid",
+                  "overdue",
+                  "credited",
+                  "void"
+                ]
+              },
+              "balance": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "amount",
+              "currency",
+              "invoiceStatus",
+              "balance"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "InvoicePaymentStatusQuery": {
+        "$ref": "#/$defs/InvoicePaymentStatusQuery",
+        "$defs": {
+          "InvoicePaymentStatusQuery": {
+            "type": "object",
+            "properties": {
+              "token": {
+                "type": "string",
+                "minLength": 20,
+                "maxLength": 100
+              },
+              "paymentId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "token",
+              "paymentId"
+            ]
+          }
+        }
+      },
       "InvoiceReport": {
         "$ref": "#/$defs/InvoiceReport",
         "$defs": {
@@ -65212,6 +66006,239 @@
           }
         }
       },
+      "OnlinePayment": {
+        "$ref": "#/$defs/OnlinePayment",
+        "$defs": {
+          "OnlinePayment": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "sandbox"
+                ]
+              },
+              "providerReference": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "expired"
+                ]
+              },
+              "allocated": {
+                "type": "string"
+              },
+              "unallocated": {
+                "type": "string"
+              },
+              "allocation": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "unallocated",
+                      "partially_allocated",
+                      "allocated"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "failureReason": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "completedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "checkedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "provider",
+              "providerReference",
+              "amount",
+              "currency",
+              "status",
+              "allocated",
+              "unallocated",
+              "allocation",
+              "failureReason",
+              "createdAt",
+              "completedAt",
+              "checkedAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "OnlinePaymentList": {
+        "$ref": "#/$defs/OnlinePaymentList",
+        "$defs": {
+          "OnlinePaymentList": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/OnlinePayment"
+                }
+              }
+            },
+            "required": [
+              "items"
+            ],
+            "additionalProperties": false
+          },
+          "OnlinePayment": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "sandbox"
+                ]
+              },
+              "providerReference": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "expired"
+                ]
+              },
+              "allocated": {
+                "type": "string"
+              },
+              "unallocated": {
+                "type": "string"
+              },
+              "allocation": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "unallocated",
+                      "partially_allocated",
+                      "allocated"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "failureReason": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "completedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "checkedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "provider",
+              "providerReference",
+              "amount",
+              "currency",
+              "status",
+              "allocated",
+              "unallocated",
+              "allocation",
+              "failureReason",
+              "createdAt",
+              "completedAt",
+              "checkedAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
       "Organization": {
         "$ref": "#/$defs/Organization",
         "$defs": {
@@ -66899,6 +67926,24 @@
           }
         }
       },
+      "ProviderEventReceived": {
+        "$ref": "#/$defs/ProviderEventReceived",
+        "$defs": {
+          "ProviderEventReceived": {
+            "type": "object",
+            "properties": {
+              "received": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "received"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
       "PublicEmailPreferences": {
         "$ref": "#/$defs/PublicEmailPreferences",
         "$defs": {
@@ -67044,6 +68089,9 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "canPayOnline": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -67054,7 +68102,8 @@
               "balance",
               "payments",
               "refunds",
-              "creditNotes"
+              "creditNotes",
+              "canPayOnline"
             ],
             "additionalProperties": false
           },
@@ -73911,6 +74960,64 @@
           }
         }
       },
+      "SandboxCheckout": {
+        "$ref": "#/$defs/SandboxCheckout",
+        "$defs": {
+          "SandboxCheckout": {
+            "type": "object",
+            "properties": {
+              "reference": {
+                "type": "string"
+              },
+              "amount": {
+                "type": "string"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "expired"
+                ]
+              }
+            },
+            "required": [
+              "reference",
+              "amount",
+              "currency",
+              "description",
+              "status"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "SandboxCheckoutLookup": {
+        "$ref": "#/$defs/SandboxCheckoutLookup",
+        "$defs": {
+          "SandboxCheckoutLookup": {
+            "type": "object",
+            "properties": {
+              "reference": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "reference"
+            ]
+          }
+        }
+      },
       "SaveAnnotation": {
         "$ref": "#/$defs/SaveAnnotation",
         "$defs": {
@@ -76092,6 +77199,47 @@
           }
         }
       },
+      "StartedInvoicePayment": {
+        "$ref": "#/$defs/StartedInvoicePayment",
+        "$defs": {
+          "StartedInvoicePayment": {
+            "type": "object",
+            "properties": {
+              "paymentId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "checkoutUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "paymentId",
+              "checkoutUrl"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "StartInvoicePayment": {
+        "$ref": "#/$defs/StartInvoicePayment",
+        "$defs": {
+          "StartInvoicePayment": {
+            "type": "object",
+            "properties": {
+              "token": {
+                "type": "string",
+                "minLength": 20,
+                "maxLength": 100
+              }
+            },
+            "required": [
+              "token"
+            ]
+          }
+        }
+      },
       "TagMedia": {
         "$ref": "#/$defs/TagMedia",
         "$defs": {
@@ -77155,6 +78303,9 @@
                   "advisory",
                   "before_job"
                 ]
+              },
+              "onlinePayments": {
+                "type": "boolean"
               },
               "version": {
                 "type": "integer",

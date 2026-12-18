@@ -343,6 +343,8 @@ export const PublicInvoiceSchema = z
     creditNotes: z.array(
       z.object({ number: z.string(), amount: z.string(), issuedOn: IsoDate, reason: z.string() }),
     ),
+    /** CUS-003: the business accepts online payment and something is still owed. */
+    canPayOnline: z.boolean(),
   })
   .meta({ id: 'PublicInvoice' });
 

@@ -111,6 +111,11 @@ const EVENT_LABELS: Record<string, string> = {
   'invoice.link_shared': 'Shared an invoice link',
   'invoice.link_revoked': 'Turned off an invoice link',
   'payment.recorded': 'Recorded a payment',
+  'invoice.online_payment_started': 'Customer started paying online',
+  'invoice.online_payment_failed': 'Online payment failed',
+  'invoice.online_payment_cancelled': 'Online payment cancelled',
+  'invoice.online_payment_expired': 'Online payment expired',
+  'invoice.online_payment_unallocated': 'Online payment exceeded the balance',
 };
 
 export default async function CustomerPage({
