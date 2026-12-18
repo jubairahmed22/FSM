@@ -148,6 +148,7 @@ export class SandboxPaymentProvider implements PaymentProviderAdapter {
       id: e.id,
       type: e.type,
       reference: e.data.reference,
+      account: null,
       status: e.data.status as OnlinePaymentStatus,
       failureReason: typeof e.data.failureReason === 'string' ? e.data.failureReason : '',
     };

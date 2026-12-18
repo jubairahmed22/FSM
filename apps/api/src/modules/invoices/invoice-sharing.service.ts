@@ -47,6 +47,7 @@ import { currentRequestContext } from '../../common/request-context.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
 import { DATABASE } from '../../database/database.module.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
+import { PaymentAccountsService } from '../payments/payment-accounts.service.js';
 import { PAYMENT_PROVIDER, type PaymentProviderAdapter } from '../payments/payment-provider.js';
 import { renderDocumentPdf } from '../quotes/quote-pdf.js';
 import {
@@ -83,6 +84,7 @@ export class InvoiceSharingService {
     @Inject(STORAGE) private readonly storage: ObjectStorage,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(PAYMENT_PROVIDER) private readonly paymentProvider: PaymentProviderAdapter | null,
+    @Inject(PaymentAccountsService) private readonly paymentAccounts: PaymentAccountsService,
   ) {}
 
   /** The customer-facing document; internal notes and costs are deliberately not copied. */
@@ -563,14 +565,18 @@ export class InvoiceSharingService {
     });
   }
 
-  /** CUS-003: a provider is configured, the business turned online payments on, and money is owed. */
+  /**
+   * CUS-003: a provider is configured, the business turned online payments on, money is owed and,
+   * with Stripe, the business's own Stripe account can take card payments (D-4).
+   */
   private async canPayOnline(tx: Transaction, organizationId: string, balance: string) {
     if (!this.paymentProvider || /^0(\.0+)?$/.test(balance)) return false;
     const [row] = await tx
       .select({ enabled: organizationSettings.onlinePayments })
       .from(organizationSettings)
       .where(eq(organizationSettings.organizationId, organizationId));
-    return row?.enabled ?? false;
+    if (!row?.enabled) return false;
+    return this.paymentAccounts.canTakePayments(tx, organizationId);
   }
 
   async publicPdf(token: string) {

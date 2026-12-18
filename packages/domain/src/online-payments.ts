@@ -23,14 +23,29 @@ export const ONLINE_PAYMENT_STATUS_LABELS: Record<OnlinePaymentStatus, string> =
 };
 
 /**
- * Providers the app has an adapter for. `sandbox` is a simulated provider for development and
- * tests only; it is never offered in production. A real provider is added here once D-4 is made.
+ * Providers the app has an adapter for (decision D-4: Stripe). `sandbox` is a simulated provider
+ * for development and tests only; it is never offered in production.
  */
-export const PAYMENT_PROVIDERS = ['sandbox'] as const;
+export const PAYMENT_PROVIDERS = ['sandbox', 'stripe'] as const;
 export type PaymentProviderName = (typeof PAYMENT_PROVIDERS)[number];
 
 export const PAYMENT_PROVIDER_LABELS: Record<PaymentProviderName, string> = {
   sandbox: 'Sandbox (test payments only)',
+  stripe: 'Stripe',
+};
+
+/**
+ * D-4: with Stripe, each business is paid into its own Stripe account (Connect, direct charges),
+ * connected through Stripe-hosted onboarding. Customers can only pay online once Stripe says the
+ * account can take card payments.
+ */
+export const PAYMENT_ACCOUNT_STATUSES = ['onboarding', 'ready', 'restricted'] as const;
+export type PaymentAccountStatus = (typeof PAYMENT_ACCOUNT_STATUSES)[number];
+
+export const PAYMENT_ACCOUNT_STATUS_LABELS: Record<PaymentAccountStatus, string> = {
+  onboarding: 'Setup not finished',
+  ready: 'Ready to take payments',
+  restricted: 'Stripe needs more information',
 };
 
 /** A started attempt is reused for this long instead of starting another, so a double click charges once. */

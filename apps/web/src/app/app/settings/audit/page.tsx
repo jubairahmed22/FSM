@@ -13,6 +13,8 @@ const ACTION_LABELS: Record<string, string> = {
   ...ACTIVITY_LABELS,
   'organization.created': 'Created the organization',
   'organization.settings_updated': 'Changed business settings',
+  'payment_account.connected': 'Connected a Stripe account',
+  'payment_account.status_changed': 'Stripe account status changed',
   'organization.logo_updated': 'Changed the logo',
   'organization.logo_removed': 'Removed the logo',
   'organization.watermark_updated': 'Changed the logo watermark',

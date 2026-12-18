@@ -235,7 +235,40 @@ export const ONLINE_PAYMENT_STATUSES = [
   'cancelled',
   'expired',
 ] as const;
-export const PAYMENT_PROVIDERS = ['sandbox'] as const;
+export const PAYMENT_PROVIDERS = ['sandbox', 'stripe'] as const;
+export const PAYMENT_ACCOUNT_STATUSES = ['onboarding', 'ready', 'restricted'] as const;
+
+/**
+ * D-4: the business's own account at the payment provider (a Stripe connected account), which
+ * customers' payments go to. One per organization; `external_account_id` is the provider's id.
+ * `status` is Stripe's answer the last time it was asked (`checked_at`).
+ */
+export const paymentAccounts = pgTable(
+  'payment_accounts',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    provider: text({ enum: PAYMENT_PROVIDERS }).notNull(),
+    externalAccountId: text().notNull(),
+    status: text({ enum: PAYMENT_ACCOUNT_STATUSES }).notNull().default('onboarding'),
+    /** What Stripe still needs, in a sentence, for the office. */
+    detail: text().notNull().default(''),
+    checkedAt: timestamp({ withTimezone: true }),
+    createdByUserId: uuid().references(() => users.id),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('payment_accounts_org_unique').on(t.organizationId),
+    unique('payment_accounts_external_unique').on(t.provider, t.externalAccountId),
+    check('payment_accounts_provider_check', sql`${t.provider} in ('stripe')`),
+    check(
+      'payment_accounts_status_check',
+      sql`${t.status} in ('onboarding', 'ready', 'restricted')`,
+    ),
+    check('payment_accounts_external_check', sql`length(${t.externalAccountId}) between 1 and 200`),
+  ],
+);
 
 /**
  * FIN-006 / CUS-003: one attempt by a customer to pay an invoice through the payment provider.
@@ -253,6 +286,8 @@ export const onlinePayments = pgTable(
     invoiceId: uuid().notNull(),
     provider: text({ enum: PAYMENT_PROVIDERS }).notNull(),
     providerReference: text().notNull(),
+    /** D-4: the business's provider account the checkout was opened on (Stripe connected account). */
+    providerAccount: text(),
     amountMinor: bigint({ mode: 'bigint' }).notNull(),
     currency: text().notNull(),
     status: text({ enum: ONLINE_PAYMENT_STATUSES }).notNull().default('pending'),
@@ -289,7 +324,7 @@ export const onlinePayments = pgTable(
       'online_payments_status_check',
       sql`${t.status} in ('pending', 'succeeded', 'failed', 'cancelled', 'expired')`,
     ),
-    check('online_payments_provider_check', sql`${t.provider} in ('sandbox')`),
+    check('online_payments_provider_check', sql`${t.provider} in ('sandbox', 'stripe')`),
     check('online_payments_reference_check', sql`length(${t.providerReference}) between 1 and 200`),
     check(
       'online_payments_completed_check',

@@ -539,6 +539,9 @@ export function BusinessSettingsForm({
                   Adds a pay button to the invoice page customers open from their link. Payments go
                   through {PAYMENT_PROVIDER_LABELS[draft.paymentProvider]} and count once the
                   provider confirms them.
+                  {draft.paymentProvider === 'stripe'
+                    ? ' Connect your Stripe account below first.'
+                    : ''}
                 </p>
               </div>
             ) : null}

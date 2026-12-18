@@ -51,6 +51,7 @@ import {
   ProviderSignatureError,
   ProviderUnavailableError,
 } from './payment-provider.js';
+import { PaymentAccountsService } from './payment-accounts.service.js';
 import { SandboxPaymentProvider } from './sandbox-provider.js';
 
 type OnlinePaymentRow = typeof onlinePayments.$inferSelect;
@@ -89,6 +90,7 @@ export class OnlinePaymentsService {
     @Inject(DATABASE) private readonly database: DatabaseHandle,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProviderAdapter | null,
+    @Inject(PaymentAccountsService) private readonly accounts: PaymentAccountsService,
   ) {}
 
   // ---- Office ----------------------------------------------------------------------------------
@@ -129,7 +131,19 @@ export class OnlinePaymentsService {
     const link = await this.resolveLink(token);
     const provider = this.provider;
     if (!provider) throw unavailable();
-    return withTenant(this.database.db, { organizationId: link.organizationId }, async (tx) => {
+    const scope = { organizationId: link.organizationId };
+    // D-4: with Stripe, the money goes to the business's own connected account, which Stripe must
+    // have cleared for card payments. Checked (and Stripe's answer stored) in its own transaction,
+    // so a refusal still records what Stripe said, and no lock is held while Stripe answers.
+    const payable = await withTenant(this.database.db, scope, async (tx) => {
+      const [enabled] = await tx
+        .select({ on: organizationSettings.onlinePayments })
+        .from(organizationSettings)
+        .where(eq(organizationSettings.organizationId, link.organizationId));
+      return enabled?.on ? this.accounts.payableAccount(tx, link.organizationId) : null;
+    });
+    if (!payable) throw unavailable();
+    return withTenant(this.database.db, scope, async (tx) => {
       const org = link.organizationId;
       // The lock serialises starts for one invoice, so a double click reuses one attempt.
       const [invoice] = await tx
@@ -179,6 +193,13 @@ export class OnlinePaymentsService {
           description: `Invoice ${invoice.number} from ${settings.name}`,
           returnUrl: `${this.config.publicUrl.replace(/\/$/, '')}/portal/invoice?payment=${id}`,
           idempotencyKey: id,
+          account: payable.account,
+          metadata: {
+            fsm_organization_id: org,
+            fsm_invoice_id: invoice.id,
+            fsm_online_payment_id: id,
+            invoice_number: invoice.number,
+          },
         });
       } catch (error) {
         this.logger.warn(`Payment provider refused a checkout: ${String(error)}`);
@@ -190,6 +211,7 @@ export class OnlinePaymentsService {
         invoiceId: invoice.id,
         provider: provider.name,
         providerReference: checkout.reference,
+        providerAccount: payable.account,
         amountMinor: due,
         currency: invoice.currency,
         checkoutUrl: checkout.checkoutUrl,
@@ -285,6 +307,11 @@ export class OnlinePaymentsService {
     }
     await withTenant(this.database.db, { organizationId: match.organization_id }, async (tx) => {
       const row = await this.lock(tx, match.organization_id, match.online_payment_id);
+      // A Stripe event must come from the business account the checkout was opened on.
+      if (provider.accounts && event.account !== row.providerAccount) {
+        this.logger.warn(`Provider event ${event.id} came from another account; ignored`);
+        return;
+      }
       const outcome = nextOnlinePaymentStatus(row.status, event.status).changed
         ? 'applied'
         : 'ignored';
@@ -356,7 +383,7 @@ export class OnlinePaymentsService {
     const provider = this.provider;
     if (!provider || provider.name !== row.provider) throw providerDown();
     try {
-      return await provider.fetchStatus(row.providerReference);
+      return await provider.fetchStatus(row.providerReference, row.providerAccount);
     } catch (error) {
       if (!(error instanceof ProviderUnavailableError)) {
         this.logger.warn(`Payment provider status query failed: ${String(error)}`);

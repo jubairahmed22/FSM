@@ -44,11 +44,21 @@ const EnvSchema = z
     /** Allow http:// and private-network webhook URLs (defaults on outside production). */
     WEBHOOK_ALLOW_INSECURE_URLS: z.stringbool().optional(),
     /**
-     * FIN-006: payment provider for online invoice payments. `none` turns them off. `sandbox` is
-     * a simulated provider for development and tests, refused in production. Defaults to
-     * `sandbox` outside production and `none` in production until a provider is chosen (D-4).
+     * FIN-006: payment provider for online invoice payments. `none` turns them off. `stripe` is
+     * the real provider (D-4). `sandbox` is a simulated provider for development and tests,
+     * refused in production. Defaults to `sandbox` outside production and `none` in production.
      */
-    PAYMENT_PROVIDER: z.enum(['none', 'sandbox']).optional(),
+    PAYMENT_PROVIDER: z.enum(['none', 'sandbox', 'stripe']).optional(),
+    /** D-4: a restricted Stripe key (rk_…) for the platform account; keep it in a secrets vault. */
+    STRIPE_SECRET_KEY: z
+      .string()
+      .regex(/^(sk|rk)_(test|live)_\w+$/, 'Must be a Stripe secret or restricted key')
+      .optional(),
+    /** D-4: signing secret (whsec_…) of the Connect webhook endpoint for connected accounts. */
+    STRIPE_WEBHOOK_SECRET: z
+      .string()
+      .regex(/^whsec_\w+$/, 'Must be a Stripe webhook signing secret')
+      .optional(),
   })
   .transform((env, ctx) => {
     const databaseUrl =
@@ -87,6 +97,18 @@ const EnvSchema = z
       });
       return z.NEVER;
     }
+    if (paymentProvider === 'stripe') {
+      for (const key of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'] as const) {
+        if (!env[key]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Required with PAYMENT_PROVIDER=stripe',
+          });
+          return z.NEVER;
+        }
+      }
+    }
     const storageEndpoint = env.STORAGE_ENDPOINT ?? LOCAL_STORAGE.endpoint;
     return {
       redisUrl: env.REDIS_URL,
@@ -115,8 +137,18 @@ const EnvSchema = z
       dataEncryptionKey: env.DATA_ENCRYPTION_KEY,
       webhookAllowInsecureUrls: env.WEBHOOK_ALLOW_INSECURE_URLS ?? !production,
       paymentProvider: paymentProvider === 'none' ? null : paymentProvider,
+      stripe: (paymentProvider === 'stripe'
+        ? { secretKey: env.STRIPE_SECRET_KEY!, webhookSecret: env.STRIPE_WEBHOOK_SECRET! }
+        : null) as StripeConfig | null,
     };
   });
+
+/** D-4. `httpClient` is a test seam only (a fake Stripe); it never comes from the environment. */
+export interface StripeConfig {
+  secretKey: string;
+  webhookSecret: string;
+  httpClient?: unknown;
+}
 
 export type AppConfig = z.output<typeof EnvSchema>;
 

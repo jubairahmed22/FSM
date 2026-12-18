@@ -291,6 +291,8 @@ describe('[FIN-006] [CUS-003] online invoice payments through a provider', () =>
       description: 'Not ours',
       returnUrl: 'http://localhost:3000/',
       idempotencyKey: randomUUID(),
+      account: null,
+      metadata: {},
     });
     provider.complete(reference, 'succeeded');
     const event = provider.signedEvent(reference);

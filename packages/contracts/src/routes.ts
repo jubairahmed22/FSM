@@ -33,6 +33,7 @@ import { collaboratorRoutes } from './collaborators.js';
 import { textScanRoutes } from './text-scans.js';
 import { measurementRoutes } from './measurements.js';
 import { onlinePaymentRoutes } from './online-payments.js';
+import { paymentAccountRoutes } from './payment-accounts.js';
 import { jobStatusRoutes } from './job-statuses.js';
 import { showcaseRoutes } from './showcases.js';
 import { reviewRequestRoutes } from './review-requests.js';
@@ -73,6 +74,7 @@ export const ROUTES: readonly RouteContract[] = [
   ...Object.values(textScanRoutes),
   ...Object.values(measurementRoutes),
   ...Object.values(onlinePaymentRoutes),
+  ...Object.values(paymentAccountRoutes),
   ...Object.values(jobStatusRoutes),
   ...Object.values(showcaseRoutes),
   ...Object.values(reviewRequestRoutes),

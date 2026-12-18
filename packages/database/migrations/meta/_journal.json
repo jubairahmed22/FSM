@@ -421,6 +421,13 @@
       "when": 1797590864056,
       "tag": "0059_online_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797629368942,
+      "tag": "0060_stripe_payment_accounts",
+      "breakpoints": true
     }
   ]
 }

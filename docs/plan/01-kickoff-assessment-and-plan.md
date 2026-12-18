@@ -525,7 +525,7 @@ Automated tests after 15H: 896 unit/integration (domain 98, contracts 9, databas
 | Revision 2 approved, job created once from it                             | `quote-sharing.test.ts` `[CUS-001][QUO-005][PRD 17.2]`: two concurrent conversions, one job with revision 2's lines                                                                                   |
 | Two visits, three technicians, separate histories                         | `field.test.ts` `[JOB-003][TEC-004][PRD 17.2]`: each visit keeps its own crew, per-person status and time entries                                                                                     |
 | Offline checklist synced once                                             | `checklists.test.ts` `[JOB-005][TEC-003][PRD 17.2]` (replayed answer recorded and audited once); E2E offline sync in S11/S12                                                                          |
-| Payment webhook delivered twice, balance updated once                     | Partly done: `online-payments.test.ts` `[FIN-006]` delivers the same signed event twice and the balance moves once (events are recorded by provider event id); a real provider still **waits on D-4** |
+| Payment webhook delivered twice, balance updated once                     | Done: `online-payments.test.ts` and `stripe-payments.test.ts` `[FIN-006]` deliver the same signed event twice (sandbox and Stripe) and the balance moves once; events are stored by provider event id |
 | Failed email does not undo quote issuance and is visible                  | `notifications.test.ts` `[NOT-001][PRD 17.2]`; worker `consumers.test.ts` records the failure, then the retry                                                                                         |
 | Issued quote and invoice keep their snapshot                              | `settings.test.ts` (business settings), `catalog.test.ts` `[CAT-001]` (archived services), `invoices.test.ts` `[FIN-002][PRD 17.2]` (customer renamed and moved)                                      |
 | Cancelled or rescheduled visit consistent across calendar, notices, audit | `notifications.test.ts` `[SCH-002][PRD 17.2]`                                                                                                                                                         |
@@ -756,6 +756,16 @@ Automated tests after online payments: 1398 unit/integration (domain 173, contra
 
 Automated tests after project billing: 1402 unit/integration (domain 177, contracts 9, database 38, worker 37, API 1141) and 87 Playwright E2E.
 
+**D-4 Stripe (migration 0060).** The product owner chose Stripe, with Apple Pay and the other common payment methods. Stripe is a second adapter behind the provider interface from C-7, so the payment flow, webhook pipeline and reconciliation did not change.
+
+- **Each business is paid into its own Stripe account** (Stripe Connect, Accounts v2, SaaS model): full Stripe Dashboard, Stripe collects its fees from the business and owns losses, and payments are direct charges on the business's account. Under Settings → Business, an owner or admin presses "Connect Stripe" and finishes Stripe-hosted onboarding; the app keeps only Stripe's account id and Stripe's answer to "can this account take card payments?" (`payment_accounts`, never deleted, tenant RLS, every change audited). The status is checked on return from Stripe, on "Check status with Stripe", and again before a payment when the stored answer is over ten minutes old or not ready. Customers are offered online payment only while the account is ready.
+- **Payment methods.** Customers pay on Stripe-hosted Checkout. The integration never lists payment methods (Stripe's dynamic payment methods), so cards, Apple Pay, Google Pay, Link, bank debits (ACH, SEPA, Bacs…) and the other methods each business turns on in its Stripe Dashboard appear wherever the customer's device, country and currency support them. Hosted Checkout needs no Apple Pay domain verification. Card details never reach this app.
+- **Events.** The Connect webhook endpoint (`/api/v1/webhooks/provider/stripe`) verifies Stripe's signature over the raw body with a five-minute tolerance. `checkout.session.completed` records the payment when the session is paid; an unpaid one (a bank debit still clearing) stays pending until `checkout.session.async_payment_succeeded`, and `async_payment_failed` marks it failed. An event must come from the business account the checkout was opened on, or it is ignored. Reconciliation asks Stripe for the session on that account.
+- **Configuration.** `PAYMENT_PROVIDER=stripe` with `STRIPE_SECRET_KEY` (a restricted `rk_` key) and `STRIPE_WEBHOOK_SECRET`; the API refuses to start without both. Setup steps are in `docs/runbooks/local-setup.md`.
+- **Not built yet.** Refunds still have to be made in the Stripe Dashboard and then recorded in the app (FIN-007); a platform fee (`application_fee_amount`) is not charged; Stripe's embedded notification banner is not shown. Tests use a fake Stripe served through the SDK's own transport, because this environment cannot reach Stripe; a run against a Stripe sandbox is needed before launch.
+
+Automated tests after Stripe: 1425 unit/integration (domain 177, contracts 9, database 38, worker 37, API 1164) and 87 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |
@@ -788,7 +798,7 @@ Automated tests after project billing: 1402 unit/integration (domain 177, contra
 | D-1 | Launch jurisdiction → tax display, rounding rule, invoice numbering/retention | Sprint 4 (catalog tax codes); hard stop before EPIC-10      |
 | D-2 | Pilot industries (2–3) → templates and checklist defaults                     | EPIC-07 checklists (~Sprint 8)                              |
 | D-3 | Working product name                                                          | Public marketing only. Code uses `fsm`                      |
-| D-4 | Customer payment provider                                                     | EPIC-10 (~Sprint 10); manual payments ship regardless (C-7) |
+| D-4 | Customer payment provider — **decided: Stripe** (Connect, hosted Checkout)    | EPIC-10 (~Sprint 10); manual payments ship regardless (C-7) |
 | D-5 | SaaS subscription billing provider                                            | Paid beta                                                   |
 | D-6 | Email provider (transactional)                                                | EPIC-11; Mailpit locally until then                         |
 | D-7 | Rulings on C-1 … C-11 above                                                   | Before the epic that each one touches                       |
