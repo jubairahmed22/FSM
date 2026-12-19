@@ -3,7 +3,7 @@ import type { DbExecutor } from './client.js';
 import { enqueueOutboxEvent } from './outbox.js';
 import { customers } from './schema/crm.js';
 import { users } from './schema/identity.js';
-import { memberships } from './schema/tenancy.js';
+import { memberships, rolePermissions } from './schema/tenancy.js';
 import {
   notificationMessages,
   notificationPreferences,
@@ -118,6 +118,33 @@ export async function activeStaff(
         eq(memberships.status, 'active'),
         eq(users.status, 'active'),
         inArray(memberships.userId, ids),
+      ),
+    );
+}
+
+/** Active members whose role grants `permission`, e.g. who can approve a refund. */
+export async function staffWithPermission(
+  tx: DbExecutor,
+  organizationId: string,
+  permission: string,
+): Promise<StaffRecipient[]> {
+  return tx
+    .select({ userId: users.id, email: users.email, name: users.name })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .innerJoin(
+      rolePermissions,
+      and(
+        eq(rolePermissions.organizationId, memberships.organizationId),
+        eq(rolePermissions.roleId, memberships.roleId),
+        eq(rolePermissions.permissionKey, permission),
+      ),
+    )
+    .where(
+      and(
+        eq(memberships.organizationId, organizationId),
+        eq(memberships.status, 'active'),
+        eq(users.status, 'active'),
       ),
     );
 }

@@ -120,4 +120,58 @@ test.describe('[FIN-006] [CUS-003] online invoice payments', () => {
     await expect(page.getByText('The provider is still waiting for the customer.')).toBeVisible();
     await expect(page.getByTestId('invoice-status')).not.toHaveText('Paid');
   });
+
+  test('[FIN-007] the office refunds an online payment to where it came from, with an approval amount', async ({
+    page,
+    browser,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Refund Roofing');
+    const org = user.organization.id;
+    await page.goto('/app/settings/business');
+    await page.getByLabel('Let customers pay invoices online').check();
+    await page.getByLabel('Second approval for refunds of').fill('50');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByRole('status').filter({ hasText: /^Saved at/ })).toBeVisible();
+
+    const invoice = await issuedInvoice(page, org, 'Roof patch');
+    const customer = await (await browser.newContext()).newPage();
+    await customer.goto(invoice.customerUrl);
+    await customer.getByRole('button', { name: 'Pay $100.00 online' }).click();
+    await customer.getByRole('button', { name: 'Pay', exact: true }).click();
+    await expect(customer.getByTestId('public-invoice-status')).toContainText('Paid in full');
+
+    // Under the approval amount: refunded at once, back to the card, never "in cash".
+    await page.goto(`/app/invoices/${invoice.id}`);
+    await page.getByRole('button', { name: /Refund or reverse the \$100\.00 payment/ }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByTestId('refund-destination')).toContainText(
+      "the customer's Sandbox test card ending 4242",
+    );
+    await expect(dialog.getByTestId('refund-destination')).toContainText(
+      'keeps its processing fee',
+    );
+    await expect(dialog.getByText('Refunds of $50.00 or more wait for someone else')).toBeVisible();
+    await expect(dialog.getByLabel('Paid back by')).toHaveCount(0);
+    await expectNoA11yViolations(page);
+    await dialog.getByLabel('Amount (USD)').fill('20');
+    await dialog.getByLabel('Reason (internal)').fill('One tile not replaced');
+    await dialog.getByRole('button', { name: 'Refund to Sandbox test card ending 4242' }).click();
+    await expect(page.getByText('Refunded through Sandbox')).toBeVisible();
+    await expect(page.getByTestId('refund-row')).toContainText('Refunded by card');
+    await expect(page.getByTestId('invoice-status')).toHaveText('Partially paid');
+
+    // At or above it: held for someone else; the person who asked can only withdraw.
+    await page.getByRole('button', { name: /Refund or reverse the \$100\.00 payment/ }).click();
+    await dialog.getByLabel('Amount (USD)').fill('60');
+    await dialog.getByLabel('Reason (internal)').fill('Customer unhappy with finish');
+    await dialog.getByRole('button', { name: 'Refund to Sandbox test card ending 4242' }).click();
+    await expect(page.getByText('Sent for approval. Nothing is refunded yet.')).toBeVisible();
+    const held = page.getByTestId('refund-request-row');
+    await expect(held).toContainText('Waiting for approval');
+    await expect(held.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    await expectNoA11yViolations(page);
+    await held.getByRole('button', { name: 'Withdraw' }).click();
+    await expect(held).toContainText('Withdrawn');
+    await expect(page.getByTestId('refund-row')).toHaveCount(1);
+  });
 });

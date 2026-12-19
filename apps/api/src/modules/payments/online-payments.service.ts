@@ -52,6 +52,7 @@ import {
   ProviderUnavailableError,
 } from './payment-provider.js';
 import { PaymentAccountsService } from './payment-accounts.service.js';
+import { RefundsService } from './refunds.service.js';
 import { SandboxPaymentProvider } from './sandbox-provider.js';
 
 type OnlinePaymentRow = typeof onlinePayments.$inferSelect;
@@ -91,6 +92,7 @@ export class OnlinePaymentsService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProviderAdapter | null,
     @Inject(PaymentAccountsService) private readonly accounts: PaymentAccountsService,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
   ) {}
 
   // ---- Office ----------------------------------------------------------------------------------
@@ -296,6 +298,10 @@ export class OnlinePaymentsService {
       throw error;
     }
     if (!event) return { received: true as const };
+    if (event.object === 'refund') {
+      await this.refunds.receive(provider, event);
+      return { received: true as const };
+    }
     const lookup = await this.database.db.execute<{
       organization_id: string;
       online_payment_id: string;

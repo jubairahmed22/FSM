@@ -80,8 +80,8 @@ Online invoice payments (FIN-006) use `PAYMENT_PROVIDER` on the API. Outside pro
 Production takes real payments through Stripe, with each business paid into its own Stripe account (Connect). To set it up:
 
 1. In the platform's Stripe account, enable Connect for a SaaS platform. Use a separate Stripe sandbox for development and CI.
-2. Create a **restricted key** (`rk_…`) with write access to Checkout Sessions, Accounts (v2) and Account Links, and nothing else. Keep it in the hosting platform's secrets vault as `STRIPE_SECRET_KEY`. Never use a full-access `sk_` key, and never commit either key.
-3. Add a webhook endpoint that **listens to events on connected accounts**, pointing at `https://<api host>/api/v1/webhooks/provider/stripe`, for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`. Store its signing secret as `STRIPE_WEBHOOK_SECRET`.
+2. Create a **restricted key** (`rk_…`) with write access to Checkout Sessions, Refunds, Accounts (v2) and Account Links, read access to Charges and Payment Intents (to show where a refund goes and whether the payment is disputed), and nothing else. Keep it in the hosting platform's secrets vault as `STRIPE_SECRET_KEY`. Never use a full-access `sk_` key, and never commit either key.
+3. Add a webhook endpoint that **listens to events on connected accounts**, pointing at `https://<api host>/api/v1/webhooks/provider/stripe`, for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated` and `refund.failed`. Store its signing secret as `STRIPE_WEBHOOK_SECRET`.
 4. Set `PAYMENT_PROVIDER=stripe` on the API. It will not start without both secrets.
 5. Each business then presses **Connect Stripe** under Settings → Business and completes Stripe's onboarding. The payment methods its customers see (cards, Apple Pay, Google Pay, Link, bank debits and others) are switched on in that business's own Stripe Dashboard; nothing in this app lists them.
 

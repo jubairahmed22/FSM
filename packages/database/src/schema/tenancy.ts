@@ -292,6 +292,11 @@ export const organizationSettings = pgTable(
      * payment provider. Has no effect while the server has no provider configured.
      */
     onlinePayments: boolean().notNull().default(false),
+    /**
+     * FIN-007: refunds of at least this amount wait for a second person to approve them. Null
+     * (the default) means no approval step.
+     */
+    refundApprovalThreshold: numeric({ precision: 18, scale: 6 }),
     /** Printed at the bottom of quotes and invoices (ORG-004); snapshotted when a document is issued. */
     documentFooter: text(),
     /** Object-storage key of the current logo (ORG-004), under organizations/<id>/. */
@@ -325,6 +330,7 @@ export const organizationSettings = pgTable(
       sql`${t.logoKey} like 'organizations/' || ${t.organizationId}::text || '/%'`,
     ),
     check('organization_settings_tax_rate_check', sql`${t.defaultTaxRate} between 0 and 100`),
+    check('organization_settings_refund_threshold_check', sql`${t.refundApprovalThreshold} >= 0`),
     check(
       'organization_settings_invoice_due_days_check',
       sql`${t.invoiceDueDays} between 0 and 365`,

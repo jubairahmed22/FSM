@@ -523,6 +523,26 @@ export function BusinessSettingsForm({
                 <option value="before_job">Required before the job is created</option>
               </Select>
             </Field>
+            <Field
+              id="refundApprovalThreshold"
+              label="Second approval for refunds of"
+              hint="Refunds of this amount or more wait for an owner or admin other than the person asking. Leave empty for no approval step."
+              error={e('refundApprovalThreshold')}
+            >
+              <TextInput
+                id="refundApprovalThreshold"
+                inputMode="decimal"
+                placeholder="No approval step"
+                value={draft.refundApprovalThreshold ?? ''}
+                onChange={(ev) =>
+                  set(
+                    'refundApprovalThreshold',
+                    ev.target.value.trim() === '' ? null : ev.target.value,
+                  )
+                }
+                error={e('refundApprovalThreshold')}
+              />
+            </Field>
             {draft.paymentProvider ? (
               <div className="grid content-start gap-1">
                 <label className="inline-flex items-center gap-2 font-medium">

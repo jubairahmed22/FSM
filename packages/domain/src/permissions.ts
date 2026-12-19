@@ -57,6 +57,7 @@ export const PERMISSIONS = {
   'payment.read': 'View payments',
   'payment.record': 'Record payments',
   'payment.refund': 'Refund payments',
+  'payment.refund.approve': "Approve other people's refunds above the business's approval amount",
   // Visual documentation (PRD v1.1 Appendix C.9)
   'project.read': 'View all work projects and their media',
   'project.read_assigned': 'View work projects of assigned jobs only',

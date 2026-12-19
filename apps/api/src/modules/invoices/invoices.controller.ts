@@ -8,6 +8,7 @@ import {
   type CreateCreditNoteInput,
   type RecordPaymentInput,
   type RecordRefundInput,
+  type DecideRefundInput,
   type ShareInvoiceInput,
   type UpdateInvoiceInput,
   type VoidInvoiceInput,
@@ -118,6 +119,40 @@ export class InvoicesController {
     @Input('body') body: RecordRefundInput,
   ) {
     return this.invoices.recordRefund(t, p.invoiceId, p.paymentId, body);
+  }
+
+  @Contract(invoiceRoutes.previewRefund)
+  previewRefund(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { invoiceId: string; paymentId: string },
+  ) {
+    return this.invoices.previewRefund(t, p.invoiceId, p.paymentId);
+  }
+
+  @Contract(invoiceRoutes.approveRefund)
+  approveRefund(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { invoiceId: string; requestId: string },
+    @Input('body') body: DecideRefundInput,
+  ) {
+    return this.invoices.approveRefund(t, p.invoiceId, p.requestId, body);
+  }
+
+  @Contract(invoiceRoutes.rejectRefund)
+  rejectRefund(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { invoiceId: string; requestId: string },
+    @Input('body') body: DecideRefundInput,
+  ) {
+    return this.invoices.rejectRefund(t, p.invoiceId, p.requestId, body);
+  }
+
+  @Contract(invoiceRoutes.checkRefund)
+  checkRefund(
+    @Tenant() t: TenantContext,
+    @Input('params') p: { invoiceId: string; requestId: string },
+  ) {
+    return this.invoices.checkRefund(t, p.invoiceId, p.requestId);
   }
 
   @Contract(invoiceRoutes.createCreditNote)

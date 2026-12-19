@@ -9,7 +9,7 @@ import {
   WATERMARK_SCALE,
   businessHoursProblems,
 } from '@fsm/domain';
-import { TaxRateSchema } from './catalog.js';
+import { DecimalAmountSchema, TaxRateSchema } from './catalog.js';
 import { CreateOrganizationSchema } from './organizations.js';
 import { defineRoute } from './route.js';
 
@@ -103,6 +103,11 @@ const SettingsFields = {
   depositPolicy: z.enum(DEPOSIT_POLICIES),
   /** FIN-006 / CUS-003: let customers pay issued invoices online through the payment provider. */
   onlinePayments: z.boolean(),
+  /**
+   * FIN-007: refunds of at least this amount need a second person to approve them. Null (the
+   * default) turns the approval step off.
+   */
+  refundApprovalThreshold: DecimalAmountSchema.nullable(),
 };
 
 export const BusinessSettingsSchema = z
@@ -135,6 +140,7 @@ export const UpdateBusinessSettingsSchema = z
     invoiceDueDays: true,
     depositPolicy: true,
     onlinePayments: true,
+    refundApprovalThreshold: true,
   })
   .meta({ id: 'UpdateBusinessSettings' });
 

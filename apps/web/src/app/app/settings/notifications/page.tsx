@@ -28,6 +28,7 @@ const TEMPLATE_LABELS: Record<NotificationMessage['template'], string> = {
   quote_response: 'Quote response',
   request_acknowledgement: 'Request received (customer)',
   review_request: 'Review request (customer)',
+  refund_update: 'Refund approval or failure',
   test: 'Test email',
 };
 

@@ -411,3 +411,64 @@ describe('[VIS-030] review request consumer', () => {
     );
   });
 });
+
+describe('[FIN-007] refund update consumer', () => {
+  it('asks an approver once, escaped, and tells the requester when a refund fails', async () => {
+    const sent: OutgoingEmail[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({
+        mailer: { send: async (m) => void sent.push(m) },
+        redis,
+        recordDelivery: async () => undefined,
+      }),
+    );
+    const base = {
+      eventType: 'refund.update_email_requested',
+      organizationId: '0190a0a0-0000-7000-8000-000000000001',
+      aggregateType: 'invoice',
+      aggregateId: '0190a0a0-0000-7000-8000-000000000004',
+      occurredAt: new Date().toISOString(),
+      schemaVersion: 1,
+    };
+    const payload = {
+      to: 'olive@example.test',
+      organizationDisplayName: 'Acme',
+      recipientName: 'Olive <Owner>',
+      invoiceNumber: 'INV-0007',
+      amount: '400.00',
+      currency: 'USD',
+      requestedByName: 'Fin Finance',
+      invoiceUrl: 'http://localhost:3000/app/invoices/0190a0a0-0000-7000-8000-000000000004',
+      messageId: '0190a0a0-0000-7000-8000-000000000012',
+    };
+    const approval: DomainEventJob = {
+      ...base,
+      eventId: `evt-${Date.now()}-${Math.random()}`,
+      payload: { ...payload, event: 'approval_needed', detail: 'Job <cancelled>' },
+    };
+    await process({ data: approval } as unknown as Job<DomainEventJob>);
+    await process({ data: approval } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toBe('Refund of USD 400.00 on INV-0007 needs your approval');
+    expect(sent[0]!.text).toContain('Fin Finance asked to refund USD 400.00 on invoice INV-0007.');
+    expect(sent[0]!.html).toContain('Job &#60;cancelled&#62;');
+    expect(sent[0]!.html).toContain('Olive &#60;Owner&#62;');
+
+    const failed: DomainEventJob = {
+      ...base,
+      eventId: `evt-${Date.now()}-${Math.random()}`,
+      payload: {
+        ...payload,
+        event: 'failed',
+        requestedByName: null,
+        detail: "The customer's card has expired or was cancelled.",
+      },
+    };
+    await process({ data: failed } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.subject).toBe('Refund of USD 400.00 on INV-0007 did not go through');
+    expect(sent[1]!.text).toContain('the customer has not been paid back');
+    expect(sent[1]!.text).toContain("The customer's card has expired or was cancelled.");
+  });
+});

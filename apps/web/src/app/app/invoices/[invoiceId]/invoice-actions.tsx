@@ -195,7 +195,7 @@ export function useModal() {
 }
 
 export const dialogClass =
-  'm-auto w-full max-w-md rounded-lg border border-border bg-surface p-5 text-primary shadow-[var(--fsm-shadow-overlay)] backdrop:bg-black/40';
+  'm-auto w-full max-w-md rounded-lg border border-border bg-surface p-5 text-left text-primary shadow-[var(--fsm-shadow-overlay)] backdrop:bg-black/40';
 export const inputClass =
   'h-10 rounded-md border border-border-strong bg-surface px-3 text-body font-normal';
 

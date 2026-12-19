@@ -306,6 +306,67 @@ export function quoteResponseEmail(input: QuoteResponseEmailInput): OutgoingEmai
   };
 }
 
+export interface RefundUpdateEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  recipientName: string;
+  event: 'approval_needed' | 'rejected' | 'failed';
+  invoiceNumber: string;
+  amount: string;
+  currency: string;
+  requestedByName: string | null;
+  /** The refund's reason, the approver's note, or why the refund failed. */
+  detail: string;
+  invoiceUrl: string;
+}
+
+/** FIN-007: a refund waiting for this person's approval, turned down, or failed. */
+export function refundUpdateEmail(input: RefundUpdateEmailInput): OutgoingEmail {
+  const money = `${input.currency} ${input.amount}`;
+  const who = input.requestedByName ?? 'Someone';
+  const { subject, lines } = {
+    approval_needed: {
+      subject: `Refund of ${money} on ${input.invoiceNumber} needs your approval`,
+      lines: [
+        `${who} asked to refund ${money} on invoice ${input.invoiceNumber}.`,
+        `Reason: ${input.detail}`,
+      ],
+    },
+    rejected: {
+      subject: `Refund of ${money} on ${input.invoiceNumber} was not approved`,
+      lines: [
+        `Your refund of ${money} on invoice ${input.invoiceNumber} was not approved. Nothing was refunded.`,
+        ...(input.detail ? [`Note: ${input.detail}`] : []),
+      ],
+    },
+    failed: {
+      subject: `Refund of ${money} on ${input.invoiceNumber} did not go through`,
+      lines: [
+        `The refund of ${money} on invoice ${input.invoiceNumber} did not go through, so the customer has not been paid back.`,
+        input.detail,
+      ],
+    },
+  }[input.event];
+  return {
+    to: input.to,
+    subject,
+    text: [
+      `Hi ${input.recipientName},`,
+      '',
+      ...lines,
+      '',
+      `Open the invoice: ${input.invoiceUrl}`,
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.recipientName)},</p>`,
+        ...lines.map((l) => `<p>${escapeHtml(l)}</p>`),
+        button(input.invoiceUrl, 'Open invoice'),
+      ].join('\n'),
+    ),
+  };
+}
+
 export interface TestEmailInput {
   to: string;
   organizationDisplayName: string;

@@ -365,6 +365,8 @@ async function load(tx: Transaction, organizationId: string, forUpdate = false):
     invoiceDueDays: s.invoiceDueDays,
     depositPolicy: s.depositPolicy,
     onlinePayments: s.onlinePayments,
+    refundApprovalThreshold:
+      s.refundApprovalThreshold === null ? null : normalizeDecimal(s.refundApprovalThreshold),
     nextDocumentNumbers: next,
     logoKey: s.logoKey ?? null,
     version: s.version,

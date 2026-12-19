@@ -8,6 +8,7 @@ import type {
   DocumentLineInput,
   RecordPaymentInput,
   RecordRefundInput,
+  DecideRefundInput,
   CreateCreditNoteInput,
   UpdateInvoiceInput,
   VoidInvoiceInput,
@@ -17,7 +18,7 @@ import {
   checkCredit,
   checkPayment,
   checkProgress,
-  checkRefund,
+  OPEN_REFUND_REQUEST_STATUSES,
   computeTotals,
   currencyMinorDigits,
   formatTotals,
@@ -54,7 +55,9 @@ import {
   or,
   organizations,
   organizationSettings,
+  onlinePayments,
   paymentRefunds,
+  refundRequests,
   payments,
   quoteDeposits,
   recordAuditEvent,
@@ -72,6 +75,7 @@ import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { likeEscape } from '../customers/customer-rules.js';
 import { catalogCosts, totalsOrThrow, validateServiceLocation } from '../quotes/quotes.service.js';
+import { RefundsService } from '../payments/refunds.service.js';
 
 export const invoiceNotFound = () => new ApiError(404, 'invoice_not_found', 'Invoice not found.');
 export const invoiceConflict = () =>
@@ -100,7 +104,10 @@ type Row = {
 /** Invoices and payment records (FIN-001…005, JOB-006). */
 @Injectable()
 export class InvoicesService {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseHandle) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: DatabaseHandle,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
+  ) {}
 
   tx<T>(tenant: TenantContext, fn: (tx: Transaction) => Promise<T>) {
     return withTenant(this.database.db, tenant, fn);
@@ -244,6 +251,30 @@ export class InvoicesService {
           .where(and(eq(paymentRefunds.organizationId, org), eq(paymentRefunds.invoiceId, id)))
           .orderBy(asc(paymentRefunds.createdAt), asc(paymentRefunds.id))
       : [];
+    const requestRows = paymentRows.length
+      ? await tx
+          .select({
+            request: refundRequests,
+            requestedByName: sql<
+              string | null
+            >`(select u.name from users u where u.id = "refund_requests"."requested_by_user_id")`,
+            decidedByName: sql<
+              string | null
+            >`(select u.name from users u where u.id = "refund_requests"."decided_by_user_id")`,
+          })
+          .from(refundRequests)
+          .where(and(eq(refundRequests.organizationId, org), eq(refundRequests.invoiceId, id)))
+          .orderBy(asc(refundRequests.createdAt), asc(refundRequests.id))
+      : [];
+    const onlineIds = paymentRows
+      .map((p) => p.payment.onlinePaymentId)
+      .filter((v): v is string => Boolean(v));
+    const onlineRows = onlineIds.length
+      ? await tx
+          .select({ id: onlinePayments.id, provider: onlinePayments.provider })
+          .from(onlinePayments)
+          .where(and(eq(onlinePayments.organizationId, org), inArray(onlinePayments.id, onlineIds)))
+      : [];
     const creditRows = await tx
       .select({
         note: creditNotes,
@@ -311,6 +342,10 @@ export class InvoicesService {
       payments: paymentRows.map(({ payment: p, recordedByName }) => {
         const refunds = refundRows.filter((r) => r.refund.paymentId === p.id);
         const refunded = refunds.reduce((sum, r) => sum + r.refund.amountMinor, 0n);
+        const requests = requestRows.filter((r) => r.request.paymentId === p.id);
+        const held = requests
+          .filter((r) => OPEN_REFUND_REQUEST_STATUSES.includes(r.request.status))
+          .reduce((sum, r) => sum + r.request.amountMinor, 0n);
         return {
           id: p.id,
           amount: fromMinor(p.amountMinor, digits),
@@ -334,7 +369,32 @@ export class InvoicesService {
             recordedBy: r.recordedByUserId && by ? { id: r.recordedByUserId, name: by } : null,
             createdAt: r.createdAt.toISOString(),
           })),
-          refundable: fromMinor(p.amountMinor - refunded, digits),
+          refundable: fromMinor(p.amountMinor - refunded - held, digits),
+          onlineProvider: onlineRows.find((o) => o.id === p.onlinePaymentId)?.provider ?? null,
+          refundRequests: requests.map(({ request: r, requestedByName, decidedByName }) => ({
+            id: r.id,
+            kind: r.kind,
+            amount: fromMinor(r.amountMinor, digits),
+            method: r.method,
+            channel: r.channel,
+            status: r.status,
+            refundedOn: r.refundedOn,
+            reason: r.reason,
+            reference: r.reference,
+            failureReason: r.failureReason,
+            requestedBy:
+              r.requestedByUserId && requestedByName
+                ? { id: r.requestedByUserId, name: requestedByName }
+                : null,
+            decidedBy:
+              r.decidedByUserId && decidedByName
+                ? { id: r.decidedByUserId, name: decidedByName }
+                : null,
+            decidedAt: r.decidedAt?.toISOString() ?? null,
+            decisionNote: r.decisionNote,
+            createdAt: r.createdAt.toISOString(),
+            allowedActions: refundRequestActions(tenant, r),
+          })),
         };
       }),
       creditNotes: creditRows.map(({ note: c, createdByName }) => ({
@@ -1056,108 +1116,47 @@ export class InvoicesService {
 
   /**
    * FIN-007: money given back on a payment, or a payment taken back. The payment stays; the
-   * refund is its own record and lowers the paid amount (trigger). Idempotent by the browser's key.
+   * refund is its own record. Online payments go back through the provider and count once it
+   * confirms; refunds at or above the business's approval amount wait for a second person
+   * (RefundsService). Idempotent by the browser's key.
    */
-  recordRefund(
+  async recordRefund(
     tenant: TenantContext,
     id: string,
     paymentId: string,
     input: RecordRefundInput,
   ): Promise<Invoice> {
-    return this.tx(tenant, async (tx) => {
-      const org = tenant.organizationId;
-      const before = await this.lockAndLoad(tx, tenant, id);
-      const [replay] = await tx
-        .select({ paymentId: paymentRefunds.paymentId })
-        .from(paymentRefunds)
-        .where(
-          and(
-            eq(paymentRefunds.organizationId, org),
-            eq(paymentRefunds.idempotencyKey, input.idempotencyKey),
-          ),
-        );
-      if (replay) {
-        if (replay.paymentId !== paymentId) {
-          throw new ApiError(409, 'idempotency_conflict', 'This refund was already recorded.');
-        }
-        return this.load(tx, tenant, id);
-      }
-      const [payment] = await tx
-        .select()
-        .from(payments)
-        .where(
-          and(
-            eq(payments.organizationId, org),
-            eq(payments.invoiceId, id),
-            eq(payments.id, paymentId),
-          ),
-        );
-      if (!payment) throw new ApiError(404, 'payment_not_found', 'Payment not found.');
-      if (before.lifecycle !== 'issued') {
-        throw new ApiError(409, 'invoice_not_issued', 'Refunds need an issued invoice.');
-      }
-      const digits = currencyMinorDigits(before.currency);
-      const amountMinor = this.amountMinor(input.amount, digits);
-      const today = await this.orgTodayText(tx, tenant);
-      if (input.refundedOn > today) {
-        throw invalid('body.refundedOn', 'date_in_future', 'The date cannot be in the future');
-      }
-      if (input.refundedOn < payment.receivedOn) {
-        throw invalid(
-          'body.refundedOn',
-          'before_payment',
-          'The date cannot be before the payment was received',
-        );
-      }
-      const [{ refunded }] = (await tx
-        .select({ refunded: sql<string>`coalesce(sum(${paymentRefunds.amountMinor}), 0)::text` })
-        .from(paymentRefunds)
-        .where(
-          and(eq(paymentRefunds.organizationId, org), eq(paymentRefunds.paymentId, paymentId)),
-        )) as [{ refunded: string }];
-      const check = checkRefund(payment.amountMinor, BigInt(refunded), amountMinor);
-      if (!check.ok) {
-        throw check.code === 'amount_not_positive'
-          ? invalid('body.amount', 'amount_not_positive', 'Enter an amount above zero')
-          : invalid(
-              'body.amount',
-              'exceeds_payment',
-              `The most you can ${input.kind === 'refund' ? 'refund' : 'reverse'} is ${fromMinor(
-                payment.amountMinor - BigInt(refunded),
-                digits,
-              )}`,
-            );
-      }
-      // The payment_refunds_apply trigger lowers paid_minor in the same statement.
-      await tx.insert(paymentRefunds).values({
-        organizationId: org,
-        paymentId,
-        invoiceId: id,
-        kind: input.kind,
-        amountMinor,
-        currency: before.currency,
-        method: input.kind === 'refund' ? input.method : null,
-        refundedOn: input.refundedOn,
-        reason: input.reason,
-        reference: input.reference,
-        idempotencyKey: input.idempotencyKey,
-        recordedByUserId: tenant.userId,
-      });
-      await this.audit(
-        tx,
-        tenant,
-        input.kind === 'refund' ? 'payment.refunded' : 'payment.reversed',
-        ids(before),
-        {
-          paymentId,
-          amount: fromMinor(amountMinor, digits),
-          ...(input.kind === 'refund' ? { method: input.method } : {}),
-          refundedOn: input.refundedOn,
-          reason: input.reason,
-        },
-      );
-      return this.load(tx, tenant, id);
-    });
+    await this.refunds.record(tenant, id, paymentId, input);
+    return this.get(tenant, id);
+  }
+
+  async approveRefund(
+    tenant: TenantContext,
+    id: string,
+    requestId: string,
+    input: DecideRefundInput,
+  ) {
+    await this.refunds.approve(tenant, id, requestId, input);
+    return this.get(tenant, id);
+  }
+
+  async rejectRefund(
+    tenant: TenantContext,
+    id: string,
+    requestId: string,
+    input: DecideRefundInput,
+  ) {
+    await this.refunds.reject(tenant, id, requestId, input);
+    return this.get(tenant, id);
+  }
+
+  async checkRefund(tenant: TenantContext, id: string, requestId: string) {
+    await this.refunds.check(tenant, id, requestId);
+    return this.get(tenant, id);
+  }
+
+  previewRefund(tenant: TenantContext, id: string, paymentId: string) {
+    return this.refunds.preview(tenant, id, paymentId);
   }
 
   /**
@@ -1309,3 +1308,18 @@ export function revokeInvoiceLinks(tx: Transaction, organizationId: string, invo
 }
 
 export const ids = (i: Invoice) => ({ id: i.id, customerId: i.customer.id, number: i.number });
+
+/** What the viewer may do with a refund request (FIN-007). */
+function refundRequestActions(
+  tenant: TenantContext,
+  r: typeof refundRequests.$inferSelect,
+): ('approve' | 'reject' | 'withdraw' | 'check')[] {
+  if (!tenant.permissions.has('payment.refund')) return [];
+  const own = r.requestedByUserId === tenant.userId;
+  const approver = tenant.permissions.has('payment.refund.approve');
+  if (r.status === 'awaiting_approval') {
+    if (own) return ['withdraw'];
+    return approver ? ['approve', 'reject'] : [];
+  }
+  return r.status === 'processing' && r.channel === 'provider' ? ['check'] : [];
+}

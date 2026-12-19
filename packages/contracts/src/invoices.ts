@@ -4,6 +4,8 @@ import {
   INVOICE_DISPLAY_STATUSES,
   INVOICE_LIFECYCLE,
   PAYMENT_METHODS,
+  PAYMENT_PROVIDERS,
+  REFUND_REQUEST_STATUSES,
 } from '@fsm/domain';
 import {
   CATALOG_ITEM_TYPES,
@@ -156,6 +158,34 @@ export const PaymentRefundSchema = z
   })
   .meta({ id: 'PaymentRefund' });
 
+/**
+ * FIN-007: a refund that is not settled yet, or that did not happen: waiting for a second person
+ * to approve it, pending at the payment provider, not approved, or failed.
+ */
+export const RefundRequestSchema = z
+  .object({
+    id: z.uuid(),
+    kind: z.enum(['refund', 'reversal']),
+    amount: z.string(),
+    method: z.enum(PAYMENT_METHODS).nullable(),
+    /** `provider`: the money goes back through the payment provider to where it came from. */
+    channel: z.enum(['manual', 'provider']),
+    status: z.enum(REFUND_REQUEST_STATUSES),
+    refundedOn: IsoDate,
+    reason: z.string(),
+    reference: z.string(),
+    /** Why the provider declined or the refund failed. */
+    failureReason: z.string(),
+    requestedBy: Ref.nullable(),
+    decidedBy: Ref.nullable(),
+    decidedAt: Instant.nullable(),
+    decisionNote: z.string(),
+    createdAt: Instant,
+    /** What the current user may do with it. */
+    allowedActions: z.array(z.enum(['approve', 'reject', 'withdraw', 'check'])),
+  })
+  .meta({ id: 'RefundRequest' });
+
 export const PaymentSchema = z
   .object({
     id: z.uuid(),
@@ -168,10 +198,33 @@ export const PaymentSchema = z
     createdAt: Instant,
     /** FIN-007: refunds and reversals of this payment, oldest first. */
     refunds: z.array(PaymentRefundSchema),
-    /** What is left of the payment to refund or reverse. */
+    /** What is left of the payment to refund or reverse, after refunds still in progress. */
     refundable: z.string(),
+    /** D-4: paid online through this provider; refunds go back through it, to the same card. */
+    onlineProvider: z.enum(PAYMENT_PROVIDERS).nullable(),
+    /** Refunds of this payment waiting for approval or the provider, and ones that did not happen. */
+    refundRequests: z.array(RefundRequestSchema),
   })
   .meta({ id: 'Payment' });
+
+/** What the office sees before confirming a refund (FIN-007). */
+export const RefundPreviewSchema = z
+  .object({
+    channel: z.enum(['manual', 'provider']),
+    provider: z.enum(PAYMENT_PROVIDERS).nullable(),
+    /** Where an online refund lands, e.g. "Visa ending 4242"; null when unknown. */
+    destination: z.string().nullable(),
+    /** The customer disputed the payment with their bank; it cannot be refunded here. */
+    disputed: z.boolean(),
+    refundable: z.string(),
+    /** Refunds of at least this amount need a second person's approval; null when off. */
+    approvalThreshold: z.string().nullable(),
+  })
+  .meta({ id: 'RefundPreview' });
+
+export const DecideRefundSchema = z
+  .object({ note: z.string().trim().max(2000).default('') })
+  .meta({ id: 'DecideRefund' });
 
 /** FIN-007: reduce what is owed on an issued invoice without changing it. */
 export const CreateCreditNoteSchema = z
@@ -358,6 +411,9 @@ export type RecordPaymentInput = z.output<typeof RecordPaymentSchema>;
 export type RecordRefundInput = z.output<typeof RecordRefundSchema>;
 export type CreateCreditNoteInput = z.output<typeof CreateCreditNoteSchema>;
 export type PaymentRefund = z.infer<typeof PaymentRefundSchema>;
+export type RefundRequest = z.infer<typeof RefundRequestSchema>;
+export type RefundPreview = z.infer<typeof RefundPreviewSchema>;
+export type DecideRefundInput = z.output<typeof DecideRefundSchema>;
 export type CreditNote = z.infer<typeof CreditNoteSchema>;
 export type Payment = z.infer<typeof PaymentSchema>;
 export type InvoiceSummary = z.infer<typeof InvoiceSummarySchema>;
@@ -372,6 +428,7 @@ const write = { kind: 'organization', permission: 'invoice.create' } as const;
 const issue = { kind: 'organization', permission: 'invoice.issue' } as const;
 const params = z.object({ invoiceId: z.uuid() });
 const paymentParams = z.object({ invoiceId: z.uuid(), paymentId: z.uuid() });
+const refundRequestParams = z.object({ invoiceId: z.uuid(), requestId: z.uuid() });
 const PdfSchema = z.string().meta({ format: 'binary' });
 
 export const invoiceRoutes = {
@@ -518,7 +575,51 @@ export const invoiceRoutes = {
     access: { kind: 'organization', permission: 'payment.refund' },
     request: { params: paymentParams, body: RecordRefundSchema },
     responses: { 201: InvoiceSchema },
+    errors: [404, 409, 503],
+  }),
+  previewRefund: defineRoute({
+    operationId: 'previewRefund',
+    method: 'get',
+    path: '/invoices/{invoiceId}/payments/{paymentId}/refund-preview',
+    summary: 'Where a refund of this payment goes and whether it needs approval (FIN-007)',
+    tags: ['Invoices'],
+    access: { kind: 'organization', permission: 'payment.refund' },
+    request: { params: paymentParams },
+    responses: { 200: RefundPreviewSchema },
+    errors: [404, 503],
+  }),
+  approveRefund: defineRoute({
+    operationId: 'approveRefund',
+    method: 'post',
+    path: '/invoices/{invoiceId}/refund-requests/{requestId}/approve',
+    summary: "Approve someone else's refund above the business's approval amount (FIN-007)",
+    tags: ['Invoices'],
+    access: { kind: 'organization', permission: 'payment.refund.approve' },
+    request: { params: refundRequestParams, body: DecideRefundSchema },
+    responses: { 200: InvoiceSchema },
+    errors: [404, 409, 503],
+  }),
+  rejectRefund: defineRoute({
+    operationId: 'rejectRefund',
+    method: 'post',
+    path: '/invoices/{invoiceId}/refund-requests/{requestId}/reject',
+    summary: 'Turn down a refund waiting for approval, or withdraw your own (FIN-007)',
+    tags: ['Invoices'],
+    access: { kind: 'organization', permission: 'payment.refund' },
+    request: { params: refundRequestParams, body: DecideRefundSchema },
+    responses: { 200: InvoiceSchema },
     errors: [404, 409],
+  }),
+  checkRefund: defineRoute({
+    operationId: 'checkRefund',
+    method: 'post',
+    path: '/invoices/{invoiceId}/refund-requests/{requestId}/check',
+    summary: 'Ask the payment provider where a pending refund stands (FIN-007)',
+    tags: ['Invoices'],
+    access: { kind: 'organization', permission: 'payment.refund' },
+    request: { params: refundRequestParams },
+    responses: { 200: InvoiceSchema },
+    errors: [404, 409, 503],
   }),
   createCreditNote: defineRoute({
     operationId: 'createCreditNote',

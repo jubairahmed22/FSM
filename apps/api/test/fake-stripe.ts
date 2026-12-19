@@ -28,6 +28,18 @@ interface FakeSession {
   failure: string | null;
   amount: number;
   currency: string;
+  disputed: boolean;
+  wallet: string | null;
+}
+
+export interface FakeRefund {
+  id: string;
+  account: string;
+  payment_intent: string;
+  amount: number;
+  status: 'pending' | 'succeeded' | 'failed' | 'canceled' | 'requires_action';
+  failure_reason: string | null;
+  metadata: Record<string, string>;
 }
 
 export class FakeStripe {
@@ -39,6 +51,14 @@ export class FakeStripe {
   readonly sessions = new Map<string, FakeSession>();
   /** Make the next checkout creation fail with this HTTP status. */
   failNextCheckout: number | null = null;
+  readonly refunds = new Map<string, FakeRefund>();
+  private readonly refundKeys = new Map<string, string>();
+  /** The status new refunds start in (Stripe: card refunds usually succeed at once). */
+  nextRefundStatus: FakeRefund['status'] = 'succeeded';
+  /** Answer refund creation with a server error this many times (Stripe not answering). */
+  failRefunds = 0;
+  /** Refuse the next refund with this Stripe error code, e.g. `balance_insufficient`. */
+  refuseNextRefund: string | null = null;
 
   /** Passed to the adapter as its transport (typed loosely: the SDK does not export the type). */
   readonly httpClient: unknown = Stripe.createFetchHttpClient((async (
@@ -120,6 +140,8 @@ export class FakeStripe {
         failure: null,
         amount: Number(call.form['line_items[0][price_data][unit_amount]']),
         currency: call.form['line_items[0][price_data][currency]'] ?? '',
+        disputed: false,
+        wallet: null,
       };
       this.sessions.set(id, session);
       return json(this.sessionBody(session));
@@ -132,6 +154,59 @@ export class FakeStripe {
         return error(404, 'invalid_request_error', 'No such checkout.session');
       }
       return json(this.sessionBody(session));
+    }
+    if (call.method === 'POST' && pathname === '/v1/refunds') {
+      if (this.failRefunds > 0) {
+        this.failRefunds -= 1;
+        return error(500, 'api_error', 'Simulated outage');
+      }
+      const key = `${call.account}:${call.idempotencyKey}`;
+      const replay = this.refundKeys.get(key);
+      if (replay) return json(this.refundBody(this.refunds.get(replay)!));
+      const session = [...this.sessions.values()].find(
+        (x) => `pi_${x.id.slice(8)}` === call.form.payment_intent && x.account === call.account,
+      );
+      if (!session) return error(404, 'invalid_request_error', 'No such payment_intent');
+      if (this.refuseNextRefund) {
+        const code = this.refuseNextRefund;
+        this.refuseNextRefund = null;
+        return error(400, 'invalid_request_error', `Simulated ${code}`, code);
+      }
+      if (session.disputed) {
+        return error(400, 'invalid_request_error', 'Charge has been disputed', 'charge_disputed');
+      }
+      const amount = Number(call.form.amount);
+      const already = [...this.refunds.values()]
+        .filter((r) => r.payment_intent === call.form.payment_intent && r.status !== 'failed')
+        .reduce((sum, r) => sum + r.amount, 0);
+      if (already + amount > session.amount) {
+        return error(400, 'invalid_request_error', 'Refund too large', 'amount_too_large');
+      }
+      const metadata: Record<string, string> = {};
+      for (const [k, v] of Object.entries(call.form)) {
+        const m = /^metadata\[(\w+)\]$/.exec(k);
+        if (m) metadata[m[1]!] = v;
+      }
+      const refund: FakeRefund = {
+        id: `re_${randomBytes(10).toString('hex')}`,
+        account: call.account ?? '',
+        payment_intent: call.form.payment_intent!,
+        amount,
+        status: this.nextRefundStatus,
+        failure_reason: null,
+        metadata,
+      };
+      this.refunds.set(refund.id, refund);
+      this.refundKeys.set(key, refund.id);
+      return json(this.refundBody(refund));
+    }
+    const refundMatch = /^\/v1\/refunds\/(re_\w+)$/.exec(pathname);
+    if (call.method === 'GET' && refundMatch) {
+      const refund = this.refunds.get(refundMatch[1]!);
+      if (!refund || refund.account !== call.account) {
+        return error(404, 'invalid_request_error', 'No such refund');
+      }
+      return json(this.refundBody(refund));
     }
     return error(404, 'invalid_request_error', `Unrecognized request URL (${pathname})`);
   }
@@ -156,7 +231,40 @@ export class FakeStripe {
         object: 'payment_intent',
         status: s.intentStatus,
         last_payment_error: s.failure ? { message: s.failure } : null,
+        latest_charge:
+          s.payment_status === 'paid'
+            ? {
+                id: `ch_${s.id.slice(8)}`,
+                object: 'charge',
+                disputed: s.disputed,
+                payment_method_details: {
+                  type: 'card',
+                  card: {
+                    brand: 'visa',
+                    last4: '4242',
+                    wallet: s.wallet ? { type: s.wallet } : null,
+                  },
+                },
+              }
+            : null,
       },
+    };
+  }
+
+  /** Stripe settles (or fails) a refund later, as it does for some cards and bank debits. */
+  settleRefund(id: string, status: FakeRefund['status'], failureReason: string | null = null) {
+    Object.assign(this.refunds.get(id)!, { status, failure_reason: failureReason });
+  }
+
+  refundBody(r: FakeRefund) {
+    return {
+      id: r.id,
+      object: 'refund',
+      amount: r.amount,
+      payment_intent: r.payment_intent,
+      status: r.status,
+      failure_reason: r.failure_reason,
+      metadata: r.metadata,
     };
   }
 }
@@ -168,8 +276,8 @@ function json(body: unknown, status = 200) {
   });
 }
 
-function error(status: number, type: string, message: string) {
-  return json({ error: { type, message } }, status);
+function error(status: number, type: string, message: string, code?: string) {
+  return json({ error: { type, message, ...(code ? { code } : {}) } }, status);
 }
 
 /** A signed Connect event for a checkout session, as Stripe would send it. */

@@ -6,6 +6,7 @@ import { OnlinePaymentsService } from './online-payments.service.js';
 import { PAYMENT_PROVIDER, type PaymentProviderAdapter } from './payment-provider.js';
 import { PaymentAccountsController } from './payment-accounts.controller.js';
 import { PaymentAccountsService } from './payment-accounts.service.js';
+import { RefundsService } from './refunds.service.js';
 import { SandboxPaymentProvider } from './sandbox-provider.js';
 import { StripePaymentProvider, type StripeProviderOptions } from './stripe-provider.js';
 
@@ -35,8 +36,9 @@ export function createPaymentProvider(config: AppConfig): PaymentProviderAdapter
   providers: [
     OnlinePaymentsService,
     PaymentAccountsService,
+    RefundsService,
     { provide: PAYMENT_PROVIDER, useFactory: createPaymentProvider, inject: [APP_CONFIG] },
   ],
-  exports: [PAYMENT_PROVIDER, PaymentAccountsService],
+  exports: [PAYMENT_PROVIDER, PaymentAccountsService, RefundsService],
 })
 export class OnlinePaymentsModule {}

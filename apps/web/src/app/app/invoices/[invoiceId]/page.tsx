@@ -13,6 +13,7 @@ import { InvoiceStatusBadge, PAYMENT_METHOD_LABELS } from '../status';
 import { InvoiceActions } from './invoice-actions';
 import { OnlinePayments } from './online-payments';
 import { RefundPayment } from './refund-payment';
+import { RefundRequestRows } from './refund-requests';
 import { formatterFor } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Invoice' };
@@ -321,6 +322,26 @@ export default async function InvoicePage({ params }: { params: Promise<{ invoic
                           {canRefund ? <td /> : null}
                         </tr>
                       )),
+                      <RefundRequestRows
+                        key={`${p.id}-requests`}
+                        organizationId={organization.id}
+                        locale={organization.locale}
+                        invoice={inv}
+                        requests={p.refundRequests}
+                        when={Object.fromEntries(
+                          p.refundRequests.map((r) => [r.id, fmt(r.createdAt)]),
+                        )}
+                        created={Object.fromEntries(
+                          p.refundRequests.map((r) => [
+                            r.id,
+                            date(
+                              instantToWallTime(Date.parse(r.createdAt), organization.timezone)
+                                .date,
+                            ),
+                          ]),
+                        )}
+                        showActionsColumn={canRefund}
+                      />,
                     ])}
                   </tbody>
                 </table>

@@ -3,8 +3,12 @@ import type { OnlinePaymentStatus } from '@fsm/domain';
 import {
   type CheckoutRequest,
   type PaymentProviderAdapter,
+  type ProviderPaymentDetails,
   type ProviderPaymentState,
+  type ProviderRefundState,
+  ProviderRefusedError,
   ProviderSignatureError,
+  type RefundRequest,
   type VerifiedProviderEvent,
 } from './payment-provider.js';
 
@@ -37,6 +41,10 @@ export class SandboxPaymentProvider implements PaymentProviderAdapter {
   readonly name = 'sandbox' as const;
   private readonly sessions = new Map<string, SandboxSession>();
   private readonly byKey = new Map<string, string>();
+  private readonly refunds = new Map<string, ProviderRefundState & { reference: string }>();
+  private readonly refundsByKey = new Map<string, string>();
+  /** Tests and development: how the next refund turns out. Settles at once by default. */
+  nextRefund: 'succeeded' | 'pending' | 'refused' = 'succeeded';
 
   constructor(
     private readonly secret: string,
@@ -145,6 +153,7 @@ export class SandboxPaymentProvider implements PaymentProviderAdapter {
       return null;
     }
     return {
+      object: 'checkout',
       id: e.id,
       type: e.type,
       reference: e.data.reference,
@@ -161,5 +170,56 @@ export class SandboxPaymentProvider implements PaymentProviderAdapter {
         ? { status: session.status, failureReason: session.failureReason }
         : { status: 'expired', failureReason: 'The provider has no record of this payment' },
     );
+  }
+
+  refund(request: RefundRequest): Promise<ProviderRefundState> {
+    const existing = this.refundsByKey.get(request.idempotencyKey);
+    if (existing) return Promise.resolve(this.refunds.get(existing)!);
+    const session = this.sessions.get(request.reference);
+    if (!session || session.status !== 'succeeded') {
+      return Promise.reject(
+        new ProviderRefusedError('The sandbox has no paid checkout to refund.'),
+      );
+    }
+    const outcome = this.nextRefund;
+    this.nextRefund = 'succeeded';
+    if (outcome === 'refused') {
+      return Promise.reject(
+        new ProviderRefusedError('The sandbox refused this refund (test outcome).'),
+      );
+    }
+    const refund = {
+      id: `sbr_${randomBytes(12).toString('hex')}`,
+      reference: request.reference,
+      status: outcome,
+    } as const;
+    this.refunds.set(refund.id, { ...refund });
+    this.refundsByKey.set(request.idempotencyKey, refund.id);
+    return Promise.resolve({ id: refund.id, status: refund.status });
+  }
+
+  /** Tests and development: the provider settles a pending refund. */
+  settleRefund(refundId: string, status: 'succeeded' | 'failed') {
+    const refund = this.refunds.get(refundId);
+    if (!refund) throw new Error('Unknown sandbox refund');
+    refund.status = status;
+    refund.failureReason = status === 'failed' ? 'The card was closed (sandbox)' : '';
+  }
+
+  fetchRefund(refundId: string): Promise<ProviderRefundState> {
+    const refund = this.refunds.get(refundId);
+    if (!refund) return Promise.reject(new ProviderRefusedError('The sandbox has no such refund.'));
+    return Promise.resolve({
+      id: refund.id,
+      status: refund.status,
+      failureReason: refund.failureReason ?? '',
+    });
+  }
+
+  paymentDetails(reference: string): Promise<ProviderPaymentDetails> {
+    return Promise.resolve({
+      destination: this.sessions.has(reference) ? 'Sandbox test card ending 4242' : null,
+      disputed: false,
+    });
   }
 }

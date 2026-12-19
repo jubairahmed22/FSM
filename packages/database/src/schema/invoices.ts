@@ -519,6 +519,101 @@ export const paymentRefunds = pgTable(
   ],
 );
 
+export const REFUND_REQUEST_STATUSES = [
+  'awaiting_approval',
+  'rejected',
+  'processing',
+  'succeeded',
+  'failed',
+] as const;
+export const REFUND_CHANNELS = ['manual', 'provider'] as const;
+
+/**
+ * FIN-007 with D-4: a refund that is not settled the moment it is recorded, either because a
+ * second person must approve it (the business's approval amount) or because the money goes back
+ * through the payment provider. Open requests hold their amount so a payment cannot be refunded
+ * twice; only a confirmed request becomes a `payment_refunds` row (which lowers the paid amount).
+ * Never deleted: a rejected or failed request stays as the record of what was tried.
+ */
+export const refundRequests = pgTable(
+  'refund_requests',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    invoiceId: uuid().notNull(),
+    paymentId: uuid().notNull(),
+    kind: text({ enum: PAYMENT_REFUND_KINDS }).notNull(),
+    amountMinor: bigint({ mode: 'bigint' }).notNull(),
+    currency: text().notNull(),
+    /** How the money goes back; for `provider`, the payment's own method. None for a reversal. */
+    method: text({ enum: PAYMENT_METHODS }),
+    /** The date asked for; a provider refund is dated the day the provider confirms it. */
+    refundedOn: date().notNull(),
+    reason: text().notNull(),
+    reference: text().notNull().default(''),
+    idempotencyKey: uuid().notNull(),
+    /** `provider`: refunded through the provider to where the money came from. */
+    channel: text({ enum: REFUND_CHANNELS }).notNull(),
+    status: text({ enum: REFUND_REQUEST_STATUSES }).notNull(),
+    provider: text({ enum: PAYMENT_PROVIDERS }),
+    providerAccount: text(),
+    /** The provider's id for the refund, once it made one. */
+    providerRefundId: text(),
+    /** Why the provider refused or the refund failed, in words for the office. */
+    failureReason: text().notNull().default(''),
+    requestedByUserId: uuid().references(() => users.id),
+    decidedByUserId: uuid().references(() => users.id),
+    decidedAt: timestamp({ withTimezone: true }),
+    decisionNote: text().notNull().default(''),
+    /** The refund this request became, once confirmed. */
+    paymentRefundId: uuid().references(() => paymentRefunds.id),
+    /** The payment that put the money back when a confirmed refund was later returned. */
+    returnPaymentId: uuid().references(() => payments.id),
+    completedAt: timestamp({ withTimezone: true }),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('refund_requests_org_id_unique').on(t.organizationId, t.id),
+    unique('refund_requests_idempotency_unique').on(t.organizationId, t.idempotencyKey),
+    unique('refund_requests_provider_refund_unique').on(t.provider, t.providerRefundId),
+    foreignKey({
+      name: 'refund_requests_payment_fk',
+      columns: [t.organizationId, t.paymentId],
+      foreignColumns: [payments.organizationId, payments.id],
+    }),
+    foreignKey({
+      name: 'refund_requests_invoice_fk',
+      columns: [t.organizationId, t.invoiceId],
+      foreignColumns: [invoices.organizationId, invoices.id],
+    }),
+    index('refund_requests_invoice_idx').on(t.organizationId, t.invoiceId),
+    index('refund_requests_open_idx')
+      .on(t.organizationId, t.status)
+      .where(sql`${t.status} in ('awaiting_approval', 'processing')`),
+    check('refund_requests_kind_check', sql`${t.kind} in ('refund', 'reversal')`),
+    check('refund_requests_amount_check', sql`${t.amountMinor} > 0`),
+    check('refund_requests_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      'refund_requests_method_check',
+      sql`(${t.kind} = 'refund') = (${t.method} is not null) and (${t.method} is null or ${t.method} in ('cash', 'check', 'bank_transfer', 'card', 'other'))`,
+    ),
+    check('refund_requests_channel_check', sql`${t.channel} in ('manual', 'provider')`),
+    check(
+      'refund_requests_status_check',
+      sql`${t.status} in ('awaiting_approval', 'rejected', 'processing', 'succeeded', 'failed')`,
+    ),
+    check(
+      'refund_requests_provider_check',
+      sql`(${t.channel} = 'provider') = (${t.provider} is not null) and (${t.channel} = 'manual' or ${t.kind} = 'refund')`,
+    ),
+    check('refund_requests_reason_check', sql`length(${t.reason}) between 1 and 2000`),
+    check('refund_requests_reference_check', sql`length(${t.reference}) <= 200`),
+    check('refund_requests_failure_check', sql`length(${t.failureReason}) <= 500`),
+    check('refund_requests_note_check', sql`length(${t.decisionNote}) <= 2000`),
+  ],
+);
+
 /**
  * FIN-007: a credit note reduces what is owed on an issued invoice without changing the invoice.
  * Numbered per invoice (`INV-0004-C1`). Append-only; a trigger raises the invoice's credited

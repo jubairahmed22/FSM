@@ -9,6 +9,7 @@ import {
   invoiceEmail,
   quoteEmail,
   quoteResponseEmail,
+  refundUpdateEmail,
   portalSignInEmail,
   collaboratorInvitationEmail,
   requestAcknowledgementEmail,
@@ -85,6 +86,19 @@ const QuoteResponseEmailPayload = z.object({
   signerName: z.string(),
   comment: z.string().nullable(),
   quoteUrl: z.url(),
+});
+
+const RefundUpdateEmailPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  recipientName: z.string(),
+  event: z.enum(['approval_needed', 'rejected', 'failed']),
+  invoiceNumber: z.string(),
+  amount: z.string(),
+  currency: z.string(),
+  requestedByName: z.string().nullable(),
+  detail: z.string(),
+  invoiceUrl: z.url(),
 });
 
 const TestEmailPayload = z.object({
@@ -238,6 +252,13 @@ export function createHandlers({
         log,
         quoteResponseEmail(QuoteResponseEmailPayload.parse(event.payload)),
         'quote response',
+      ),
+    'refund.update_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        refundUpdateEmail(RefundUpdateEmailPayload.parse(event.payload)),
+        'refund update',
       ),
     'visit.staff_email_requested': (event, log) =>
       sendOnce(event, log, visitStaffEmail(VisitEmailPayload.parse(event.payload)), 'visit'),
