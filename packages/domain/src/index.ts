@@ -34,3 +34,4 @@ export * from './job-custom-statuses.js';
 export * from './online-payments.js';
 export * from './job-billing.js';
 export * from './refunds.js';
+export * from './audit-labels.js';

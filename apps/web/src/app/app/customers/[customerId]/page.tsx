@@ -1,3 +1,4 @@
+import { AUDIT_ACTION_LABELS } from '@fsm/domain';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -51,72 +52,6 @@ const TABS = [
   { key: 'equipment', label: 'Equipment' },
   { key: 'invoices', label: 'Invoices and payments' },
 ] as const;
-
-/** Readable label for a timeline event's audit action. */
-const EVENT_LABELS: Record<string, string> = {
-  'customer.created': 'Created the customer',
-  'customer.updated': 'Edited customer details',
-  'customer.archived': 'Archived the customer',
-  'customer.restored': 'Restored the customer',
-  'customer.contact_added': 'Added a contact',
-  'customer.contact_updated': 'Edited a contact',
-  'customer.contact_removed': 'Removed a contact',
-  'location.created': 'Added a service location',
-  'location.updated': 'Edited a service location',
-  'location.deactivated': 'Deactivated a service location',
-  'location.reactivated': 'Reactivated a service location',
-  'request.created': 'Logged a request',
-  'request.updated': 'Edited a request',
-  'request.assigned': 'Assigned a request',
-  'request.status_changed': 'Changed a request status',
-  'request.reopened': 'Reopened a request',
-  'quote.created': 'Created a quote',
-  'quote.updated': 'Edited a quote',
-  'quote.voided': 'Voided a quote',
-  'quote.sent': 'Sent a quote',
-  'quote.revised': 'Reopened a quote for revision',
-  'quote.viewed': 'Customer opened a quote',
-  'quote.approved': 'Customer approved a quote',
-  'quote.changes_requested': 'Customer asked for quote changes',
-  'quote.declined': 'Customer declined a quote',
-  'quote.expired': 'A quote expired',
-  'quote.converted': 'Turned a quote into a job',
-  'quote.link_shared': 'Shared a quote link',
-  'quote.link_revoked': 'Turned off a quote link',
-  'job.created': 'Created a job',
-  'job.updated': 'Edited a job',
-  'job.status_changed': 'Changed a job status',
-  'job.custom_status_changed': 'Changed a job stage',
-  'job.completed': 'Completed a job',
-  'job.completed_with_override': 'Completed a job with an override',
-  'time_entry.edited': 'Edited a time entry',
-  'visit.en_route': 'On the way to a visit',
-  'visit.arrived': 'Arrived for a visit',
-  'visit.work_started': 'Started work on a visit',
-  'visit.completed': 'Completed a visit',
-  'visit.created': 'Added a visit',
-  'visit.rescheduled': 'Rescheduled a visit',
-  'visit.unscheduled': 'Unscheduled a visit',
-  'visit.updated': 'Edited a visit',
-  'visit.cancelled': 'Cancelled a visit',
-  'visit.assigned': 'Assigned a technician',
-  'visit.unassigned': 'Removed a technician',
-  'visit.conflict_overridden': 'Booked over a scheduling conflict',
-  'project.created': 'Created a project',
-  'invoice.created': 'Created an invoice',
-  'invoice.updated': 'Edited an invoice',
-  'invoice.issued': 'Issued an invoice',
-  'invoice.viewed': 'Customer opened an invoice',
-  'invoice.voided': 'Voided an invoice',
-  'invoice.link_shared': 'Shared an invoice link',
-  'invoice.link_revoked': 'Turned off an invoice link',
-  'payment.recorded': 'Recorded a payment',
-  'invoice.online_payment_started': 'Customer started paying online',
-  'invoice.online_payment_failed': 'Online payment failed',
-  'invoice.online_payment_cancelled': 'Online payment cancelled',
-  'invoice.online_payment_expired': 'Online payment expired',
-  'invoice.online_payment_unallocated': 'Online payment exceeded the balance',
-};
 
 export default async function CustomerPage({
   params,
@@ -447,7 +382,7 @@ export default async function CustomerPage({
                     <EmailEntry entry={entry} />
                   ) : (
                     <p className="text-body">
-                      {EVENT_LABELS[entry.body] ?? readableAction(entry.body)}
+                      {AUDIT_ACTION_LABELS[entry.body] ?? readableAction(entry.body)}
                     </p>
                   )}
                   <EntityLink entry={entry} />
