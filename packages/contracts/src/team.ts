@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ALL_PERMISSION_KEYS } from '@fsm/domain';
 import { defineRoute } from './route.js';
 import { BusinessHoursSchema } from './settings.js';
 
@@ -9,8 +10,31 @@ export const RoleSummarySchema = z
     systemKey: z.string().nullable(),
     description: z.string(),
     permissions: z.array(z.string()),
+    /** Active and deactivated members holding the role. */
+    memberCount: z.int(),
+    version: z.int(),
   })
   .meta({ id: 'RoleSummary' });
+
+const RoleFields = {
+  name: z.string().trim().min(1, 'Give the role a name').max(60),
+  description: z.string().trim().max(300).default(''),
+  permissions: z
+    .array(z.enum(ALL_PERMISSION_KEYS as [string, ...string[]]))
+    .max(ALL_PERMISSION_KEYS.length)
+    .transform((keys) => [...new Set(keys)].sort()),
+};
+
+/** A custom role (PRD 5.2): any set of catalog permissions the person creating it holds. */
+export const CreateRoleSchema = z.object(RoleFields).meta({ id: 'CreateRole' });
+
+/** System roles keep their name; the Owner role cannot be changed. */
+export const UpdateRoleSchema = z
+  .object({ ...RoleFields, version: z.int().min(1) })
+  .meta({ id: 'UpdateRole' });
+
+export type CreateRoleInput = z.output<typeof CreateRoleSchema>;
+export type UpdateRoleInput = z.output<typeof UpdateRoleSchema>;
 
 export const MemberSchema = z
   .object({
@@ -103,5 +127,39 @@ export const teamRoutes = {
     tags: ['Team'],
     access: { kind: 'organization', permission: 'users.read' },
     responses: { 200: z.object({ data: z.array(RoleSummarySchema) }) },
+  }),
+  createRole: defineRoute({
+    operationId: 'createRole',
+    method: 'post',
+    path: '/roles',
+    summary: 'Create a custom role from permissions the caller holds',
+    tags: ['Team'],
+    access: { kind: 'organization', permission: 'roles.manage' },
+    request: { body: CreateRoleSchema },
+    responses: { 201: RoleSummarySchema },
+    errors: [409],
+  }),
+  updateRole: defineRoute({
+    operationId: 'updateRole',
+    method: 'put',
+    path: '/roles/{roleId}',
+    summary:
+      "Change a role's name, description and permissions; the Owner role and the caller's own role are locked",
+    tags: ['Team'],
+    access: { kind: 'organization', permission: 'roles.manage' },
+    request: { params: z.object({ roleId: z.uuid() }), body: UpdateRoleSchema },
+    responses: { 200: RoleSummarySchema },
+    errors: [404, 409],
+  }),
+  deleteRole: defineRoute({
+    operationId: 'deleteRole',
+    method: 'delete',
+    path: '/roles/{roleId}',
+    summary: 'Delete a custom role that no member or pending invitation uses',
+    tags: ['Team'],
+    access: { kind: 'organization', permission: 'roles.manage' },
+    request: { params: z.object({ roleId: z.uuid() }) },
+    responses: { 204: null },
+    errors: [404, 409],
   }),
 } as const;

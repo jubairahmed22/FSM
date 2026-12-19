@@ -167,3 +167,12 @@ describe('[PRD 5.2] system role templates', () => {
     }
   });
 });
+
+describe('permission groups', () => {
+  it('place every catalog permission in exactly one named group', async () => {
+    const { PERMISSION_GROUPS } = await import('./permissions.js');
+    const keys = PERMISSION_GROUPS.flatMap((g) => g.keys);
+    expect(keys).toEqual(ALL_PERMISSION_KEYS);
+    expect(PERMISSION_GROUPS.map((g) => g.label)).not.toContain('Other');
+  });
+});

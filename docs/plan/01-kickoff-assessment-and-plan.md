@@ -780,6 +780,10 @@ Automated tests after Stripe refunds: 1459 unit/integration (domain 184, contrac
 
 Automated tests after the portfolio: 1471 unit/integration (domain 185, contracts 9, database 38, worker 38, API 1201) and 89 Playwright E2E.
 
+**Interconnection sweep.** A review for loose ends added four things. Customers now get a payment receipt, and the office hears about online payments and new web requests (NOT-001). The office can view and correct visit time entries (TEC-004). The API runs scheduled sweeps for day-before visit reminders and quote expiry (PRD 15.3). There is now a roles screen under Settings → Roles (PRD 5.2): it shows the permission matrix, and with "Manage roles" you can create custom roles and edit built-in ones other than Owner. Nobody can give or take away a permission they don't hold, nobody can change their own role, built-in roles keep their names, and a role can be deleted only while no member or invitation uses it. Every change is audited (`roles.test.ts`, `roles.spec.ts`).
+
+Automated tests after the sweep: 1491 unit/integration (domain 186, contracts 9, database 38, worker 40, API 1218) and 91 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

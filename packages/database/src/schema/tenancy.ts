@@ -102,9 +102,11 @@ export const roles = pgTable(
     systemKey: text(),
     name: text().notNull(),
     description: text().notNull().default(''),
+    version: integer().notNull().default(1),
     ...timestamps(),
   },
   (t) => [
+    check('roles_name_check', sql`length(${t.name}) between 1 and 60`),
     unique('roles_org_id_unique').on(t.organizationId, t.id),
     unique('roles_org_name_unique').on(t.organizationId, t.name),
     uniqueIndex('roles_org_system_key_unique')

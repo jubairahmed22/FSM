@@ -6,11 +6,12 @@ import {
   type Invitation,
   type InvitationPreview,
   type Member,
+  type CreateRoleInput,
   type RoleSummary,
+  type UpdateRoleInput,
   type UpdateMemberInput,
   type UpdateMemberProfileInput,
 } from '@fsm/contracts';
-import { asc, rolePermissions, roles, withTenant, type DatabaseHandle } from '@fsm/database';
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
 import {
@@ -19,14 +20,14 @@ import {
   type AuthenticatedUser,
   type TenantContext,
 } from '../../common/request-auth.js';
-import { DATABASE } from '../../database/database.module.js';
 import { InvitationsService } from './invitations.service.js';
 import { MembersService } from './members.service.js';
+import { RolesService } from './roles.service.js';
 
 @Controller()
 export class TeamController {
   constructor(
-    @Inject(DATABASE) private readonly database: DatabaseHandle,
+    @Inject(RolesService) private readonly roles: RolesService,
     @Inject(InvitationsService) private readonly invitations: InvitationsService,
     @Inject(MembersService) private readonly members: MembersService,
   ) {}
@@ -56,29 +57,32 @@ export class TeamController {
 
   @Contract(teamRoutes.listRoles)
   async listRoles(@Tenant() tenant: TenantContext): Promise<{ data: RoleSummary[] }> {
-    return withTenant(this.database.db, tenant, async (tx) => {
-      const roleRows = await tx
-        .select({
-          id: roles.id,
-          name: roles.name,
-          systemKey: roles.systemKey,
-          description: roles.description,
-        })
-        .from(roles)
-        .orderBy(asc(roles.createdAt));
-      const grants = await tx
-        .select({ roleId: rolePermissions.roleId, key: rolePermissions.permissionKey })
-        .from(rolePermissions);
-      return {
-        data: roleRows.map((role) => ({
-          ...role,
-          permissions: grants
-            .filter((g) => g.roleId === role.id)
-            .map((g) => g.key)
-            .sort(),
-        })),
-      };
-    });
+    return { data: await this.roles.list(tenant) };
+  }
+
+  @Contract(teamRoutes.createRole)
+  createRole(
+    @Tenant() tenant: TenantContext,
+    @Input('body') body: CreateRoleInput,
+  ): Promise<RoleSummary> {
+    return this.roles.create(tenant, body);
+  }
+
+  @Contract(teamRoutes.updateRole)
+  updateRole(
+    @Tenant() tenant: TenantContext,
+    @Input('params') params: { roleId: string },
+    @Input('body') body: UpdateRoleInput,
+  ): Promise<RoleSummary> {
+    return this.roles.update(tenant, params.roleId, body);
+  }
+
+  @Contract(teamRoutes.deleteRole)
+  deleteRole(
+    @Tenant() tenant: TenantContext,
+    @Input('params') params: { roleId: string },
+  ): Promise<void> {
+    return this.roles.remove(tenant, params.roleId);
   }
 
   @Contract(invitationRoutes.list)

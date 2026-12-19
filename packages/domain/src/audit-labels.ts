@@ -4,6 +4,9 @@
  * so a new action cannot reach the audit log as a raw code.
  */
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  'role.created': 'Role created',
+  'role.updated': 'Role permissions changed',
+  'role.deleted': 'Role deleted',
   'album.archived': 'Archived an album',
   'album.created': 'Created an album',
   'album.items_added': 'Added photos to an album',

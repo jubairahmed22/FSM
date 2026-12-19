@@ -42204,6 +42204,16 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "memberCount": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
                         }
                       },
                       "required": [
@@ -42211,7 +42221,9 @@
                         "name",
                         "systemKey",
                         "description",
-                        "permissions"
+                        "permissions",
+                        "memberCount",
+                        "version"
                       ],
                       "additionalProperties": false
                     }
@@ -42278,6 +42290,365 @@
         ],
         "x-access": "organization",
         "x-permission": "users.read"
+      },
+      "post": {
+        "operationId": "createRole",
+        "summary": "Create a custom role from permissions the caller holds",
+        "tags": [
+          "Team"
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "roles.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRole"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/roles/{roleId}": {
+      "put": {
+        "operationId": "updateRole",
+        "summary": "Change a role's name, description and permissions; the Owner role and the caller's own role are locked",
+        "tags": [
+          "Team"
+        ],
+        "parameters": [
+          {
+            "name": "roleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "roles.manage",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRole"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRole",
+        "summary": "Delete a custom role that no member or pending invitation uses",
+        "tags": [
+          "Team"
+        ],
+        "parameters": [
+          {
+            "name": "roleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "roles.manage"
       }
     },
     "/sandbox-payments/complete": {
@@ -57036,6 +57407,101 @@
                 "maxLength": 1000
               }
             }
+          }
+        }
+      },
+      "CreateRole": {
+        "$ref": "#/$defs/CreateRole",
+        "$defs": {
+          "CreateRole": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "description": {
+                "default": "",
+                "type": "string",
+                "maxLength": 300
+              },
+              "permissions": {
+                "maxItems": 62,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "organization.settings.manage",
+                    "subscription.manage",
+                    "users.read",
+                    "users.invite",
+                    "users.manage",
+                    "roles.manage",
+                    "audit.read",
+                    "data.export",
+                    "integrations.manage",
+                    "customer.read",
+                    "customer.read_assigned",
+                    "customer.create",
+                    "customer.update",
+                    "customer.archive",
+                    "customer.note.create",
+                    "request.read",
+                    "request.create",
+                    "request.update",
+                    "request.convert",
+                    "request.reopen",
+                    "service.read",
+                    "service.manage",
+                    "quote.read",
+                    "quote.create",
+                    "quote.send",
+                    "quote.approve_internal",
+                    "quote.void",
+                    "job.read",
+                    "job.read_assigned",
+                    "job.create",
+                    "job.update",
+                    "job.execute_assigned",
+                    "job.assign",
+                    "job.complete",
+                    "job.complete_override",
+                    "visit.complete_assigned",
+                    "schedule.read",
+                    "schedule.manage",
+                    "schedule.override_conflict",
+                    "invoice.read",
+                    "invoice.create",
+                    "invoice.issue",
+                    "invoice.void",
+                    "payment.read",
+                    "payment.record",
+                    "payment.refund",
+                    "payment.refund.approve",
+                    "project.read",
+                    "project.read_assigned",
+                    "project.manage",
+                    "media.upload",
+                    "media.manage",
+                    "media.delete",
+                    "task.manage",
+                    "checklist.template.manage",
+                    "report.create",
+                    "report.approve",
+                    "share.manage",
+                    "collaborator.manage",
+                    "showcase.manage",
+                    "showcase.publish",
+                    "reports.view"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "permissions"
+            ]
           }
         }
       },
@@ -77043,6 +77509,59 @@
           }
         }
       },
+      "RoleSummary": {
+        "$ref": "#/$defs/RoleSummary",
+        "$defs": {
+          "RoleSummary": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "systemKey": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": "string"
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "memberCount": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "version": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "systemKey",
+              "description",
+              "permissions",
+              "memberCount",
+              "version"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
       "RotatePortfolioLink": {
         "$ref": "#/$defs/RotatePortfolioLink",
         "$defs": {
@@ -82471,6 +82990,107 @@
               }
             },
             "required": [
+              "version"
+            ]
+          }
+        }
+      },
+      "UpdateRole": {
+        "$ref": "#/$defs/UpdateRole",
+        "$defs": {
+          "UpdateRole": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "description": {
+                "default": "",
+                "type": "string",
+                "maxLength": 300
+              },
+              "permissions": {
+                "maxItems": 62,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "organization.settings.manage",
+                    "subscription.manage",
+                    "users.read",
+                    "users.invite",
+                    "users.manage",
+                    "roles.manage",
+                    "audit.read",
+                    "data.export",
+                    "integrations.manage",
+                    "customer.read",
+                    "customer.read_assigned",
+                    "customer.create",
+                    "customer.update",
+                    "customer.archive",
+                    "customer.note.create",
+                    "request.read",
+                    "request.create",
+                    "request.update",
+                    "request.convert",
+                    "request.reopen",
+                    "service.read",
+                    "service.manage",
+                    "quote.read",
+                    "quote.create",
+                    "quote.send",
+                    "quote.approve_internal",
+                    "quote.void",
+                    "job.read",
+                    "job.read_assigned",
+                    "job.create",
+                    "job.update",
+                    "job.execute_assigned",
+                    "job.assign",
+                    "job.complete",
+                    "job.complete_override",
+                    "visit.complete_assigned",
+                    "schedule.read",
+                    "schedule.manage",
+                    "schedule.override_conflict",
+                    "invoice.read",
+                    "invoice.create",
+                    "invoice.issue",
+                    "invoice.void",
+                    "payment.read",
+                    "payment.record",
+                    "payment.refund",
+                    "payment.refund.approve",
+                    "project.read",
+                    "project.read_assigned",
+                    "project.manage",
+                    "media.upload",
+                    "media.manage",
+                    "media.delete",
+                    "task.manage",
+                    "checklist.template.manage",
+                    "report.create",
+                    "report.approve",
+                    "share.manage",
+                    "collaborator.manage",
+                    "showcase.manage",
+                    "showcase.publish",
+                    "reports.view"
+                  ]
+                }
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "name",
+              "permissions",
               "version"
             ]
           }

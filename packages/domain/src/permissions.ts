@@ -84,3 +84,43 @@ export const ALL_PERMISSION_KEYS = Object.keys(PERMISSIONS) as PermissionKey[];
 export function isPermissionKey(value: string): value is PermissionKey {
   return Object.prototype.hasOwnProperty.call(PERMISSIONS, value);
 }
+
+const GROUP_BY_PREFIX: Record<string, string> = {
+  organization: 'Workspace',
+  subscription: 'Workspace',
+  users: 'Workspace',
+  roles: 'Workspace',
+  audit: 'Workspace',
+  data: 'Workspace',
+  integrations: 'Workspace',
+  customer: 'Customers',
+  request: 'Requests',
+  service: 'Services and pricing',
+  quote: 'Quotes',
+  job: 'Jobs',
+  visit: 'Jobs',
+  schedule: 'Schedule',
+  invoice: 'Invoices and payments',
+  payment: 'Invoices and payments',
+  project: 'Photos and projects',
+  media: 'Photos and projects',
+  task: 'Photos and projects',
+  checklist: 'Photos and projects',
+  report: 'Photos and projects',
+  share: 'Photos and projects',
+  collaborator: 'Photos and projects',
+  showcase: 'Photos and projects',
+  reports: 'Reports',
+};
+
+/** The catalog in display groups, in catalog order, for the roles screen. */
+export const PERMISSION_GROUPS: { label: string; keys: PermissionKey[] }[] = (() => {
+  const groups: { label: string; keys: PermissionKey[] }[] = [];
+  for (const key of ALL_PERMISSION_KEYS) {
+    const label = GROUP_BY_PREFIX[key.split('.')[0]!] ?? 'Other';
+    let group = groups.find((g) => g.label === label);
+    if (!group) groups.push((group = { label, keys: [] }));
+    group.keys.push(key);
+  }
+  return groups;
+})();
