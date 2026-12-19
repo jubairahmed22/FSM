@@ -170,6 +170,7 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
             canSchedule={permissions.includes('schedule.manage')}
             canOverride={permissions.includes('schedule.override_conflict')}
             canAssign={canAssign}
+            canEditTime={permissions.includes('job.update')}
             assignees={assignees.body?.data ?? []}
           />
           <RequirementsPanel

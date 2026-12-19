@@ -20,6 +20,7 @@ import { sendJson } from '@/lib/client-api';
 import { formatWindow, VisitStatusBadge } from '../status';
 import { CreateSeriesDialog, SeriesList } from './visit-series';
 import { SuggestionsDialog } from './suggestions-dialog';
+import { TimeEntries } from './time-entries';
 
 const inputClass = 'h-10 rounded-md border border-border-strong bg-surface px-3 text-body';
 const timeZones = Intl.supportedValuesOf('timeZone');
@@ -40,6 +41,7 @@ export function VisitsPanel({
   canSchedule,
   canAssign,
   canOverride,
+  canEditTime = false,
   assignees,
 }: {
   organizationId: string;
@@ -49,6 +51,8 @@ export function VisitsPanel({
   canAssign: boolean;
   /** `schedule.override_conflict`: may book over conflicts with a reason (SCH-003). */
   canOverride: boolean;
+  /** `job.update`: may correct technicians' time entries (TEC-004). */
+  canEditTime?: boolean;
   assignees: Assignee[];
 }) {
   const router = useRouter();
@@ -141,6 +145,7 @@ export function VisitsPanel({
               organizationTimezone={organizationTimezone}
               canSchedule={open && canSchedule}
               canAssign={open && canAssign && isVisitAssignable(v.status)}
+              canEditTime={canEditTime}
               assignees={assignees}
               busy={busy}
               onEdit={() => setEditing(v)}
@@ -257,6 +262,7 @@ function VisitCard({
   canSchedule,
   canAssign,
   assignees,
+  canEditTime,
   busy,
   onEdit,
   onUnschedule,
@@ -271,6 +277,7 @@ function VisitCard({
   canSchedule: boolean;
   canAssign: boolean;
   assignees: Assignee[];
+  canEditTime: boolean;
   busy: boolean;
   onEdit: () => void;
   onUnschedule: () => void;
@@ -412,6 +419,7 @@ function VisitCard({
           </span>
         ) : null}
       </div>
+      <TimeEntries organizationId={organizationId} visit={v} label={label} canEdit={canEditTime} />
       {suggesting ? (
         <SuggestionsDialog
           organizationId={organizationId}

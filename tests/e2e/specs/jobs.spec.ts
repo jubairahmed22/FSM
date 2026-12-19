@@ -180,4 +180,81 @@ test.describe('[QUO-005] approved quote to job', () => {
     await expect(page.getByRole('button', { name: 'Convert to job' })).toHaveCount(0);
     await expect(page.getByTestId('linked-job')).toContainText('J-0001');
   });
+
+  test('[TEC-004] the office sees the time clocked on a visit and corrects it with a reason', async ({
+    page,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Clocked Plumbing');
+    const org = user.organization.id;
+    const me = (await (await page.request.get('/api/v1/me')).json()) as { user: { id: string } };
+    const customer = await customerWithLocation(page, org);
+    const location = (
+      (await (
+        await page.request.get(`/api/v1/customers/${customer.id}`, {
+          headers: { 'x-organization-id': org },
+        })
+      ).json()) as { locations: { id: string }[] }
+    ).locations[0]!;
+    const job = await api<{ id: string }>(page, org, '/jobs', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Boiler service',
+    });
+    const now = Date.now() - (Date.now() % 60_000);
+    const booked = await api<{ visits: { id: string }[] }>(page, org, `/jobs/${job.id}/visits`, {
+      startAt: new Date(now - 2 * 3600_000).toISOString(),
+      endAt: new Date(now + 3600_000).toISOString(),
+      assigneeIds: [me.user.id],
+    });
+    const visitId = booked.visits[0]!.id;
+    // The technician's day, sent as the field app would: 30 min travel, 1 h on site.
+    const steps: [string, number][] = [
+      ['en_route', 120],
+      ['arrive', 90],
+      ['start_work', 89],
+      ['complete', 30],
+    ];
+    for (const [action, minutesAgo] of steps) {
+      await api(
+        page,
+        org,
+        `/field/visits/${visitId}/actions`,
+        {
+          operationId: crypto.randomUUID(),
+          occurredAt: new Date(now - minutesAgo * 60_000).toISOString(),
+          action,
+        },
+        200,
+      );
+    }
+
+    await page.goto(`/app/jobs/${job.id}`);
+    const time = page.getByRole('region', { name: 'Visit 1 time' });
+    await expect(time.getByTestId('time-entry')).toHaveCount(2);
+    await expect(time.getByTestId('time-entry').first()).toContainText('Travel');
+    await expect(time.getByTestId('time-entry').first()).toContainText('30 min');
+    await expect(time.getByTestId('time-totals')).toHaveText(
+      'Total: Travel 30 min · On site 1 h 00 min',
+    );
+
+    await time.getByRole('button', { name: /Correct on site time of/ }).click();
+    const dialog = page.getByRole('dialog', { name: /Correct on site time of/ });
+    // 15 minutes earlier, carrying the date back when that crosses midnight.
+    const endDate = dialog.getByLabel('End date');
+    const endTime = dialog.getByLabel('End time');
+    const wall = new Date(`${await endDate.inputValue()}T${await endTime.inputValue()}:00Z`);
+    const earlier = new Date(wall.getTime() - 15 * 60_000).toISOString();
+    await endDate.fill(earlier.slice(0, 10));
+    await endTime.fill(earlier.slice(11, 16));
+    await dialog.getByRole('button', { name: 'Save correction' }).click();
+    await expect(dialog.getByText('Give a reason')).toHaveCount(0);
+    await dialog.getByLabel('Reason').fill('Left site earlier; clocked out late');
+    await dialog.getByRole('button', { name: 'Save correction' }).click();
+    await expect(page.getByText('Time corrected.')).toBeVisible();
+    await expect(time.getByTestId('time-entry').nth(1)).toContainText('corrected');
+    await expect(time.getByTestId('time-totals')).toHaveText(
+      'Total: Travel 30 min · On site 45 min',
+    );
+    await expectNoA11yViolations(page);
+  });
 });
