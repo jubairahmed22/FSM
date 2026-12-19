@@ -6,7 +6,11 @@ import type {
   NotificationSettings,
   UpdateNotificationSettingsInput,
 } from '@fsm/contracts';
-import { NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_LABELS } from '@fsm/domain';
+import {
+  NOTIFICATION_CATEGORIES,
+  NOTIFICATION_CATEGORY_LABELS,
+  NOTIFICATION_CATEGORY_PERMISSION,
+} from '@fsm/domain';
 import {
   and,
   customers,
@@ -88,7 +92,10 @@ export class NotificationsService {
       );
     const stored = new Map(rows.map((r) => [r.category, r.email]));
     return {
-      preferences: NOTIFICATION_CATEGORIES.map((category) => ({
+      preferences: NOTIFICATION_CATEGORIES.filter((category) => {
+        const needs = NOTIFICATION_CATEGORY_PERMISSION[category];
+        return !needs || tenant.permissions.has(needs);
+      }).map((category) => ({
         category,
         ...NOTIFICATION_CATEGORY_LABELS[category],
         // Staff emails are on until the member turns them off.

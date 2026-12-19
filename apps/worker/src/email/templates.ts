@@ -553,3 +553,140 @@ export function collaboratorInvitationEmail(
 </body></html>`,
   };
 }
+
+export interface PaymentReceiptEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  customerName: string;
+  invoiceNumber: string;
+  title: string;
+  /** Already formatted in the organization's currency and locale. */
+  amount: string;
+  method: string;
+  receivedOn: string;
+  balance: string;
+  paidInFull: boolean;
+}
+
+/** FIN-006: confirms to a customer that a payment on their invoice was received. */
+export function paymentReceiptEmail(input: PaymentReceiptEmailInput): OutgoingEmail {
+  const headline = `Thank you. We received your payment of ${input.amount}.`;
+  const details = [
+    `Invoice: ${input.invoiceNumber} (${input.title})`,
+    `Amount: ${input.amount}`,
+    `Method: ${input.method}`,
+    `Date: ${input.receivedOn}`,
+    input.paidInFull ? 'This invoice is now paid in full.' : `Still to pay: ${input.balance}`,
+  ];
+  return {
+    to: input.to,
+    subject: `${input.organizationDisplayName}: payment received for invoice ${input.invoiceNumber}`,
+    text: [
+      `Hi ${input.customerName},`,
+      '',
+      headline,
+      '',
+      ...details,
+      '',
+      `Keep this email as your receipt. Questions? Reply to this email or contact ${input.organizationDisplayName}.`,
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.customerName)},</p>`,
+        `<p><strong>${escapeHtml(headline)}</strong></p>`,
+        `<p>${details.map(escapeHtml).join('<br>')}</p>`,
+        `<p style="color:#555">Keep this email as your receipt. Questions? Reply to this email or contact ${escapeHtml(input.organizationDisplayName)}.</p>`,
+      ].join('\n'),
+    ),
+  };
+}
+
+export interface PaymentReceivedEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  recipientName: string;
+  customerName: string;
+  invoiceNumber: string;
+  title: string;
+  amount: string;
+  method: string;
+  receivedOn: string;
+  balance: string;
+  paidInFull: boolean;
+  invoiceUrl: string;
+}
+
+/** NOT-001: tells the office that a customer paid an invoice online. */
+export function paymentReceivedEmail(input: PaymentReceivedEmailInput): OutgoingEmail {
+  const who = input.customerName || 'A customer';
+  const headline = `${who} paid ${input.amount} on invoice ${input.invoiceNumber}`;
+  const state = input.paidInFull
+    ? 'The invoice is now paid in full.'
+    : `Still owed: ${input.balance}.`;
+  return {
+    to: input.to,
+    subject: `${headline}`,
+    text: [
+      `Hi ${input.recipientName},`,
+      '',
+      `${headline} (${input.title}). ${state}`,
+      '',
+      `Open the invoice: ${input.invoiceUrl}`,
+      '',
+      'You can turn these emails off under My notifications.',
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.recipientName)},</p>`,
+        `<p><strong>${escapeHtml(headline)}</strong> (${escapeHtml(input.title)}). ${escapeHtml(state)}</p>`,
+        button(input.invoiceUrl, 'Open invoice'),
+        '<p style="color:#555">You can turn these emails off under My notifications.</p>',
+      ].join('\n'),
+    ),
+  };
+}
+
+export interface NewRequestEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  recipientName: string;
+  requestNumber: string;
+  title: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  requestUrl: string;
+}
+
+/** NOT-001: tells the people who handle requests that one arrived through the web form. */
+export function newRequestEmail(input: NewRequestEmailInput): OutgoingEmail {
+  const headline = `New web request ${input.requestNumber} from ${input.customerName}`;
+  const details = [
+    `Request: ${input.title}`,
+    `Email: ${input.customerEmail}`,
+    ...(input.customerPhone ? [`Phone: ${input.customerPhone}`] : []),
+  ];
+  return {
+    to: input.to,
+    subject: headline,
+    text: [
+      `Hi ${input.recipientName},`,
+      '',
+      `${headline}.`,
+      ...details,
+      '',
+      `Open the request: ${input.requestUrl}`,
+      '',
+      'You can turn these emails off under My notifications.',
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.recipientName)},</p>`,
+        `<p><strong>${escapeHtml(headline)}</strong></p>`,
+        `<p>${details.map(escapeHtml).join('<br>')}</p>`,
+        button(input.requestUrl, 'Open request'),
+        '<p style="color:#555">You can turn these emails off under My notifications.</p>',
+      ].join('\n'),
+    ),
+  };
+}

@@ -56,7 +56,7 @@ describe('[REQ-006] request acknowledgement email', () => {
 
   const outboxFor = (requestId: string) =>
     sql.query<{ event_type: string; payload: Record<string, unknown> }>(
-      `select event_type, payload from outbox_events where aggregate_id = $1`,
+      `select event_type, payload from outbox_events where aggregate_id = $1 and event_type = 'request.acknowledgement_requested'`,
       [requestId],
     );
 
@@ -96,6 +96,39 @@ describe('[REQ-006] request acknowledgement email', () => {
       .send({ customerId: r.customer.id, title: 'Phoned in', source: 'phone' })
       .expect(201);
     expect(typed.body.acknowledgement).toBeNull();
+  });
+
+  it('[NOT-001] tells the people who handle requests, unless they turned it off', async () => {
+    const s = await setup();
+    await s.submit();
+    const r = await s.latest();
+    const alerts = await sql.query<{ payload: Record<string, unknown> }>(
+      `select payload from outbox_events where aggregate_id = $1 and event_type = 'request.received_email_requested'`,
+      [r.id],
+    );
+    expect(alerts.rows).toHaveLength(1);
+    expect(alerts.rows[0]!.payload).toMatchObject({
+      to: s.owner.email,
+      requestNumber: r.number,
+      title: 'Radiator cold at the top',
+      customerName: 'Robin Receipt',
+      customerEmail: 'robin@example.test',
+    });
+    expect(alerts.rows[0]!.payload.requestUrl).toMatch(new RegExp(`/app/requests/${r.id}$`));
+
+    await s.owner.agent
+      .put('/api/v1/me/notification-preferences')
+      .set(s.h)
+      .send({ preferences: [{ category: 'new_requests', email: false }] })
+      .expect(200);
+    await s.submit({ description: 'Second radiator too' });
+    const second = await s.latest();
+    const log = await s.owner.agent
+      .get('/api/v1/notifications?template=new_request')
+      .set(s.h)
+      .expect(200);
+    const latest = log.body.data.find((m: { entity: { id: string } }) => m.entity.id === second.id);
+    expect(latest).toMatchObject({ status: 'suppressed', suppressReason: 'opted_out' });
   });
 
   it('respects the customer opt-out and the organization switch, recording why nothing went', async () => {

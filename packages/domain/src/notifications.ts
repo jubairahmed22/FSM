@@ -15,6 +15,9 @@ export const NOTIFICATION_TEMPLATES = [
   'collaborator_invitation',
   'review_request',
   'refund_update',
+  'payment_receipt',
+  'payment_received',
+  'new_request',
   'test',
 ] as const;
 export type NotificationTemplate = (typeof NOTIFICATION_TEMPLATES)[number];
@@ -32,12 +35,29 @@ export const NOTIFICATION_TEMPLATE_LABELS: Record<NotificationTemplate, string> 
   collaborator_invitation: 'Project collaborator invitation',
   review_request: 'Review request to a customer',
   refund_update: 'Refund needs approval or did not go through',
+  payment_receipt: 'Payment receipt to a customer',
+  payment_received: 'Customer paid online, to the office',
+  new_request: 'New web request, to the office',
   test: 'Test email',
 };
 
 /** Staff notifications a member may turn off. Everything else is part of the job itself. */
-export const NOTIFICATION_CATEGORIES = ['schedule', 'quote_responses'] as const;
+export const NOTIFICATION_CATEGORIES = [
+  'schedule',
+  'quote_responses',
+  'payments',
+  'new_requests',
+] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+
+/**
+ * Categories only some members can receive: the list a member sees leaves out the ones their
+ * role never gets.
+ */
+export const NOTIFICATION_CATEGORY_PERMISSION: Partial<Record<NotificationCategory, string>> = {
+  payments: 'payment.record',
+  new_requests: 'request.update',
+};
 
 export const NOTIFICATION_CATEGORY_LABELS: Record<
   NotificationCategory,
@@ -51,6 +71,15 @@ export const NOTIFICATION_CATEGORY_LABELS: Record<
   quote_responses: {
     label: 'Quote responses',
     description: 'When a customer approves, declines or asks for changes to a quote I created.',
+  },
+  payments: {
+    label: 'Online payments',
+    description: 'When a customer pays an invoice online. Sent to people who record payments.',
+  },
+  new_requests: {
+    label: 'New web requests',
+    description:
+      'When a customer sends a request through the web form. Sent to people who triage requests.',
   },
 };
 

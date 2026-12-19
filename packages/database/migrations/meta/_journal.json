@@ -442,6 +442,13 @@
       "when": 1797679395228,
       "tag": "0062_portfolios",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797708659111,
+      "tag": "0063_notification_receipts_and_alerts",
+      "breakpoints": true
     }
   ]
 }

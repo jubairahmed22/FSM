@@ -25484,6 +25484,9 @@
                 "collaborator_invitation",
                 "review_request",
                 "refund_update",
+                "payment_receipt",
+                "payment_received",
+                "new_request",
                 "test"
               ]
             }
@@ -25555,6 +25558,9 @@
                             "collaborator_invitation",
                             "review_request",
                             "refund_update",
+                            "payment_receipt",
+                            "payment_received",
+                            "new_request",
                             "test"
                           ]
                         },
@@ -25564,7 +25570,9 @@
                               "type": "string",
                               "enum": [
                                 "schedule",
-                                "quote_responses"
+                                "quote_responses",
+                                "payments",
+                                "new_requests"
                               ]
                             },
                             {
@@ -67454,6 +67462,9 @@
                   "collaborator_invitation",
                   "review_request",
                   "refund_update",
+                  "payment_receipt",
+                  "payment_received",
+                  "new_request",
                   "test"
                 ]
               },
@@ -67463,7 +67474,9 @@
                     "type": "string",
                     "enum": [
                       "schedule",
-                      "quote_responses"
+                      "quote_responses",
+                      "payments",
+                      "new_requests"
                     ]
                   },
                   {
@@ -67639,7 +67652,9 @@
                 "type": "string",
                 "enum": [
                   "schedule",
-                  "quote_responses"
+                  "quote_responses",
+                  "payments",
+                  "new_requests"
                 ]
               },
               "label": {
@@ -74310,6 +74325,10 @@
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "sendReceipt": {
+                "default": false,
+                "type": "boolean"
               }
             },
             "required": [
@@ -81669,7 +81688,7 @@
             "properties": {
               "preferences": {
                 "minItems": 1,
-                "maxItems": 2,
+                "maxItems": 4,
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -81678,7 +81697,9 @@
                       "type": "string",
                       "enum": [
                         "schedule",
-                        "quote_responses"
+                        "quote_responses",
+                        "payments",
+                        "new_requests"
                       ]
                     },
                     "email": {

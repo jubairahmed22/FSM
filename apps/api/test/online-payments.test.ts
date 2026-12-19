@@ -62,7 +62,7 @@ describe('[FIN-006] [CUS-003] online invoice payments through a provider', () =>
   }
 
   /** An issued invoice for 100.00, its customer token and helpers. */
-  async function issued(options: { online?: boolean } = {}) {
+  async function issued(options: { online?: boolean; email?: string } = {}) {
     const owner = await ownerWithOrg();
     const h = { 'X-Organization-Id': owner.organizationId };
     if (options.online !== false) await enableOnlinePayments(owner);
@@ -70,7 +70,12 @@ describe('[FIN-006] [CUS-003] online invoice payments through a provider', () =>
       await owner.agent
         .post('/api/v1/customers')
         .set(h)
-        .send({ customerType: 'individual', firstName: 'Paula', lastName: 'Payer' })
+        .send({
+          customerType: 'individual',
+          firstName: 'Paula',
+          lastName: 'Payer',
+          ...(options.email ? { email: options.email } : {}),
+        })
         .expect(201)
     ).body;
     const location = (
@@ -226,6 +231,72 @@ describe('[FIN-006] [CUS-003] online invoice payments through a provider', () =>
 
     // Nothing left to pay.
     expect((await t.start().expect(409)).body.code).toBe('nothing_due');
+  });
+
+  it('[NOT-001] emails the customer a receipt and tells the office, once', async () => {
+    const t = await issued({ email: 'paula@example.test' });
+    const started = (await t.start().expect(201)).body;
+    const reference = t.referenceOf(started.checkoutUrl);
+    await anonymous()
+      .post('/api/v1/sandbox-payments/complete')
+      .send({ reference, outcome: 'succeeded', notify: false })
+      .expect(200);
+    await t.status(started.paymentId).expect(200);
+    // Asking again changes nothing and sends nothing more.
+    await t.status(started.paymentId).expect(200);
+
+    const events = await sql.query<{ event_type: string; payload: Record<string, unknown> }>(
+      `select event_type, payload from outbox_events where aggregate_id = $1 and event_type like 'payment.%' order by event_type`,
+      [t.invoiceId],
+    );
+    expect(events.rows.map((r) => r.event_type)).toEqual([
+      'payment.receipt_email_requested',
+      'payment.received_email_requested',
+    ]);
+    expect(events.rows[0]!.payload).toMatchObject({
+      to: 'paula@example.test',
+      customerName: 'Paula Payer',
+      title: 'Boiler service',
+      amount: '£100.00',
+      method: 'Paid online',
+      paidInFull: true,
+    });
+    expect(events.rows[1]!.payload).toMatchObject({
+      to: t.owner.email,
+      customerName: 'Paula Payer',
+      amount: '£100.00',
+      paidInFull: true,
+    });
+    expect(events.rows[1]!.payload.invoiceUrl).toMatch(new RegExp(`/app/invoices/${t.invoiceId}$`));
+  });
+
+  it('[FIN-006] sends a receipt for a payment the office records only when asked', async () => {
+    const t = await issued({ online: false, email: 'paula@example.test' });
+    const record = (amount: string, sendReceipt?: boolean) =>
+      t.owner.agent
+        .post(`${t.at}/payments`)
+        .set(t.h)
+        .send({
+          amount,
+          method: 'cash',
+          receivedOn: today(),
+          idempotencyKey: randomUUID(),
+          ...(sendReceipt === undefined ? {} : { sendReceipt }),
+        })
+        .expect(201);
+    await record('40.00');
+    await record('25.00', true);
+    const events = await sql.query<{ payload: Record<string, unknown> }>(
+      `select payload from outbox_events where aggregate_id = $1 and event_type = 'payment.receipt_email_requested'`,
+      [t.invoiceId],
+    );
+    expect(events.rows).toHaveLength(1);
+    expect(events.rows[0]!.payload).toMatchObject({
+      amount: '£25.00',
+      method: 'Cash',
+      balance: '£35.00',
+      paidInFull: false,
+    });
   });
 
   it('applies a webhook delivered twice only once (PRD 17.2)', async () => {

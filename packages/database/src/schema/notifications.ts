@@ -29,9 +29,17 @@ export const NOTIFICATION_TEMPLATES = [
   'collaborator_invitation',
   'review_request',
   'refund_update',
+  'payment_receipt',
+  'payment_received',
+  'new_request',
   'test',
 ] as const;
-export const NOTIFICATION_CATEGORIES = ['schedule', 'quote_responses'] as const;
+export const NOTIFICATION_CATEGORIES = [
+  'schedule',
+  'quote_responses',
+  'payments',
+  'new_requests',
+] as const;
 export const NOTIFICATION_STATUSES = ['queued', 'sent', 'failed', 'suppressed'] as const;
 export const NOTIFICATION_SUPPRESS_REASONS = [
   'opted_out',

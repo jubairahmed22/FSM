@@ -29,6 +29,9 @@ const TEMPLATE_LABELS: Record<NotificationMessage['template'], string> = {
   request_acknowledgement: 'Request received (customer)',
   review_request: 'Review request (customer)',
   refund_update: 'Refund approval or failure',
+  payment_receipt: 'Payment receipt (customer)',
+  payment_received: 'Online payment received (team)',
+  new_request: 'New web request (team)',
   test: 'Test email',
 };
 

@@ -337,6 +337,7 @@ function PaymentDialog({
         reference: text('reference'),
         notes: text('notes'),
         idempotencyKey,
+        sendReceipt: data.get('sendReceipt') === 'on',
       },
       { organizationId },
     );
@@ -431,6 +432,11 @@ function PaymentDialog({
             maxLength={2000}
             className="rounded-md border border-border-strong bg-surface px-3 py-2 text-body font-normal"
           />
+        </label>
+        <label className="flex items-center gap-2 text-label font-medium">
+          <input type="checkbox" name="sendReceipt" className="size-4" />
+          Email a receipt to the customer
+          <span className="font-normal text-secondary">(if they have an email address)</span>
         </label>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className={secondaryButton}>

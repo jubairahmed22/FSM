@@ -52,6 +52,7 @@ import {
   ProviderUnavailableError,
 } from './payment-provider.js';
 import { PaymentAccountsService } from './payment-accounts.service.js';
+import { queuePaymentReceipt, queuePaymentReceivedAlert } from './payment-notices.js';
 import { RefundsService } from './refunds.service.js';
 import { SandboxPaymentProvider } from './sandbox-provider.js';
 
@@ -481,6 +482,25 @@ export class OnlinePaymentsService {
             ),
           },
         });
+        // FIN-006: a receipt to the customer, and NOT-001: a note to the office.
+        const notice = {
+          organizationId: org,
+          invoice: {
+            id: row.invoiceId,
+            number: invoice!.number,
+            title: invoice!.title,
+            customerId: invoice!.customerId,
+            currency: row.currency,
+            totalMinor: invoice!.totalMinor,
+            creditedMinor: invoice!.creditedMinor,
+            paidMinor: invoice!.paidMinor,
+          },
+          amountMinor: allocatedMinor,
+          method: 'online' as const,
+          receivedOn: today,
+        };
+        await queuePaymentReceipt(tx, notice);
+        await queuePaymentReceivedAlert(tx, notice, this.config.publicUrl);
       }
       if (allocation.unallocatedMinor > 0n) {
         await recordAuditEvent(tx, {

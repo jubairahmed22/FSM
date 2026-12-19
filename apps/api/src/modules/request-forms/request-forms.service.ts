@@ -18,6 +18,7 @@ import {
   organizations,
   organizationSettings,
   queueNotification,
+  staffWithPermission,
   recordAuditEvent,
   requestForms,
   requests,
@@ -364,6 +365,12 @@ export class RequestFormsService {
         customerId,
         input,
       });
+      await this.alertOffice(tx, organizationId, {
+        requestId: request!.id,
+        number,
+        title: firstLine.length > 80 ? `${firstLine.slice(0, 77)}…` : firstLine,
+        input,
+      });
       await recordAuditEvent(tx, {
         organizationId,
         actor: { type: 'system' },
@@ -382,6 +389,46 @@ export class RequestFormsService {
       });
     });
     return { received: true };
+  }
+
+  /**
+   * NOT-001: tells the people who handle requests that one arrived from the web form, unless
+   * they turned "New web requests" off under My notifications.
+   */
+  private async alertOffice(
+    tx: Transaction,
+    organizationId: string,
+    r: { requestId: string; number: string; title: string; input: PublicRequestSubmission },
+  ) {
+    const staff = await staffWithPermission(tx, organizationId, 'request.update');
+    if (staff.length === 0) return;
+    const [org] = await tx
+      .select({ name: organizations.displayName })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    const requestUrl = `${this.config.publicUrl.replace(/\/$/, '')}/app/requests/${r.requestId}`;
+    for (const person of staff) {
+      await queueNotification(tx, {
+        organizationId,
+        template: 'new_request',
+        category: 'new_requests',
+        eventType: 'request.received_email_requested',
+        aggregateType: 'request',
+        aggregateId: r.requestId,
+        recipient: { email: person.email, userId: person.userId },
+        entity: { type: 'request', id: r.requestId },
+        payload: {
+          organizationDisplayName: org!.name,
+          recipientName: person.name,
+          requestNumber: r.number,
+          title: r.title,
+          customerName: r.input.name.trim(),
+          customerEmail: r.input.email,
+          customerPhone: r.input.phone,
+          requestUrl,
+        },
+      });
+    }
   }
 
   /**

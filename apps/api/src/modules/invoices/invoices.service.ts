@@ -74,6 +74,7 @@ import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { likeEscape } from '../customers/customer-rules.js';
+import { queuePaymentReceipt } from '../payments/payment-notices.js';
 import { catalogCosts, totalsOrThrow, validateServiceLocation } from '../quotes/quotes.service.js';
 import { RefundsService } from '../payments/refunds.service.js';
 
@@ -1089,6 +1090,24 @@ export class InvoicesService {
         method: input.method,
         receivedOn: input.receivedOn,
         balance: fromMinor(balance, digits),
+        receiptEmailed: input.sendReceipt
+          ? await queuePaymentReceipt(tx, {
+              organizationId: tenant.organizationId,
+              invoice: {
+                id,
+                number: before.number,
+                title: before.title,
+                customerId: before.customer.id,
+                currency: before.currency,
+                totalMinor: toMinor(before.total, digits),
+                creditedMinor: toMinor(before.credited, digits),
+                paidMinor,
+              },
+              amountMinor,
+              method: input.method,
+              receivedOn: input.receivedOn,
+            })
+          : false,
       });
       return this.load(tx, tenant, id);
     });

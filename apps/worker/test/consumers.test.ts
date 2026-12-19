@@ -472,3 +472,91 @@ describe('[FIN-007] refund update consumer', () => {
     expect(sent[1]!.text).toContain("The customer's card has expired or was cancelled.");
   });
 });
+
+describe('[FIN-006] [NOT-001] payment receipt, payment alert and new request consumers', () => {
+  it('sends each once, escaped', async () => {
+    const sent: OutgoingEmail[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({
+        mailer: { send: async (m) => void sent.push(m) },
+        redis,
+        recordDelivery: async () => undefined,
+      }),
+    );
+    const base = {
+      organizationId: '0190a0a0-0000-7000-8000-000000000001',
+      aggregateType: 'invoice',
+      aggregateId: '0190a0a0-0000-7000-8000-000000000004',
+      occurredAt: new Date().toISOString(),
+      schemaVersion: 1,
+    };
+    const money = {
+      organizationDisplayName: 'Acme <Heating>',
+      invoiceNumber: 'INV-0009',
+      title: 'Boiler <service>',
+      amount: '£25.00',
+      method: 'Cash',
+      receivedOn: '4 March 2030',
+      balance: '£35.00',
+      paidInFull: false,
+    };
+    const receipt: DomainEventJob = {
+      ...base,
+      eventId: `evt-${Date.now()}-${Math.random()}`,
+      eventType: 'payment.receipt_email_requested',
+      payload: { ...money, to: 'paula@example.test', customerName: 'Paula <Payer>' },
+    };
+    await process({ data: receipt } as unknown as Job<DomainEventJob>);
+    await process({ data: receipt } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.subject).toBe('Acme <Heating>: payment received for invoice INV-0009');
+    expect(sent[0]!.text).toContain('Still to pay: £35.00');
+    expect(sent[0]!.html).toContain('Paula &#60;Payer&#62;');
+    expect(sent[0]!.html).not.toContain('<service>');
+
+    await process({
+      data: {
+        ...base,
+        eventId: `evt-${Date.now()}-${Math.random()}`,
+        eventType: 'payment.received_email_requested',
+        payload: {
+          ...money,
+          to: 'olive@example.test',
+          recipientName: 'Olive',
+          customerName: 'Paula Payer',
+          paidInFull: true,
+          balance: '£0.00',
+          invoiceUrl: 'http://localhost:3000/app/invoices/0190a0a0-0000-7000-8000-000000000004',
+        },
+      },
+    } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.subject).toBe('Paula Payer paid £25.00 on invoice INV-0009');
+    expect(sent[1]!.text).toContain('The invoice is now paid in full.');
+
+    await process({
+      data: {
+        ...base,
+        aggregateType: 'request',
+        eventId: `evt-${Date.now()}-${Math.random()}`,
+        eventType: 'request.received_email_requested',
+        payload: {
+          to: 'olive@example.test',
+          organizationDisplayName: 'Acme',
+          recipientName: 'Olive',
+          requestNumber: 'REQ-0003',
+          title: 'Radiator <cold>',
+          customerName: 'Robin',
+          customerEmail: 'robin@example.test',
+          customerPhone: '',
+          requestUrl: 'http://localhost:3000/app/requests/0190a0a0-0000-7000-8000-000000000005',
+        },
+      },
+    } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(3);
+    expect(sent[2]!.subject).toBe('New web request REQ-0003 from Robin');
+    expect(sent[2]!.text).not.toContain('Phone:');
+    expect(sent[2]!.html).toContain('Radiator &#60;cold&#62;');
+  });
+});

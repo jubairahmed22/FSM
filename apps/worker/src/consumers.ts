@@ -8,6 +8,9 @@ import {
   invitationEmail,
   invoiceEmail,
   quoteEmail,
+  newRequestEmail,
+  paymentReceiptEmail,
+  paymentReceivedEmail,
   quoteResponseEmail,
   refundUpdateEmail,
   portalSignInEmail,
@@ -99,6 +102,39 @@ const RefundUpdateEmailPayload = z.object({
   requestedByName: z.string().nullable(),
   detail: z.string(),
   invoiceUrl: z.url(),
+});
+
+const PaymentShared = {
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  invoiceNumber: z.string(),
+  title: z.string(),
+  amount: z.string(),
+  method: z.string(),
+  receivedOn: z.string(),
+  balance: z.string(),
+  paidInFull: z.boolean(),
+};
+
+const PaymentReceiptPayload = z.object({ ...PaymentShared, customerName: z.string() });
+
+const PaymentReceivedPayload = z.object({
+  ...PaymentShared,
+  recipientName: z.string(),
+  customerName: z.string(),
+  invoiceUrl: z.url(),
+});
+
+const NewRequestPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  recipientName: z.string(),
+  requestNumber: z.string(),
+  title: z.string(),
+  customerName: z.string(),
+  customerEmail: z.string(),
+  customerPhone: z.string(),
+  requestUrl: z.url(),
 });
 
 const TestEmailPayload = z.object({
@@ -260,6 +296,22 @@ export function createHandlers({
         refundUpdateEmail(RefundUpdateEmailPayload.parse(event.payload)),
         'refund update',
       ),
+    'payment.receipt_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        paymentReceiptEmail(PaymentReceiptPayload.parse(event.payload)),
+        'payment receipt',
+      ),
+    'payment.received_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        paymentReceivedEmail(PaymentReceivedPayload.parse(event.payload)),
+        'payment received',
+      ),
+    'request.received_email_requested': (event, log) =>
+      sendOnce(event, log, newRequestEmail(NewRequestPayload.parse(event.payload)), 'new request'),
     'visit.staff_email_requested': (event, log) =>
       sendOnce(event, log, visitStaffEmail(VisitEmailPayload.parse(event.payload)), 'visit'),
     'visit.customer_email_requested': (event, log) =>
