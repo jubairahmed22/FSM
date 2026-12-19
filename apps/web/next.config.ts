@@ -12,12 +12,18 @@ const nextConfig: NextConfig = {
     return [{ source: '/api/:path*', destination: `${API_INTERNAL_URL}/api/:path*` }];
   },
   async headers() {
+    const base = [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=()' },
+    ];
     return [
       {
-        source: '/:path*',
+        // Every page except the embeddable portfolio gallery, whose framing policy is set per
+        // portfolio in src/proxy.ts (VIS-029).
+        source: '/((?!portfolio/[^/]+/embed$).*)',
         headers: [
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          ...base,
           { key: 'X-Frame-Options', value: 'DENY' },
           // A baseline policy: no plugins, no <base> rewriting, forms post only here, never framed.
           // Script sources are not restricted yet: Next.js inlines scripts, which needs nonces.
@@ -25,9 +31,9 @@ const nextConfig: NextConfig = {
             key: 'Content-Security-Policy',
             value: "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
           },
-          { key: 'Permissions-Policy', value: 'camera=(self), geolocation=(self), microphone=()' },
         ],
       },
+      { source: '/portfolio/:token/embed', headers: base },
     ];
   },
 };

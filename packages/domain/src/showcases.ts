@@ -77,3 +77,32 @@ export function showcasePlace(
   const parts = [location.city, location.region].filter((p): p is string => Boolean(p?.trim()));
   return parts.length ? parts.join(', ') : null;
 }
+
+// ---- Portfolio (VIS-029) -----------------------------------------------------------------------
+
+export const PORTFOLIO_HEADLINE_MAX = 120;
+export const PORTFOLIO_INTRO_MAX = 1000;
+export const PORTFOLIO_EMBED_ORIGINS_MAX = 10;
+/** The newest published showcases a portfolio lists. */
+export const PORTFOLIO_MAX_SHOWCASES = 60;
+
+/**
+ * A site allowed to frame the embeddable gallery, as a bare origin (`https://example.com`), or
+ * null when the input is not one. Only https is accepted, except `http://localhost` for trying
+ * an embed on one's own computer. Paths, queries, credentials and wildcards are refused because
+ * the value goes into a `frame-ancestors` policy, where they would mean something else.
+ */
+export function normalizeEmbedOrigin(input: string): string | null {
+  const raw = input.trim().replace(/\/+$/, '').toLowerCase();
+  const m = /^(https?):\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::(\d{1,5}))?$/.exec(raw);
+  if (!m) return null;
+  const [, scheme, host, port] = m as unknown as [string, string, string, string | undefined];
+  const local = host === 'localhost' || host === '127.0.0.1';
+  if (scheme !== 'https' && !(scheme === 'http' && local)) return null;
+  if (!local && !host.includes('.')) return null;
+  if (host.split('.').some((label) => label.startsWith('-') || label.endsWith('-'))) return null;
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return null;
+  const defaultPort =
+    (scheme === 'https' && port === '443') || (scheme === 'http' && port === '80');
+  return `${scheme}://${host}${port && !defaultPort ? `:${port}` : ''}`;
+}

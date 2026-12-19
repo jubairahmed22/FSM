@@ -26347,6 +26347,338 @@
         "x-permission": "organization.settings.manage"
       }
     },
+    "/portfolio": {
+      "get": {
+        "operationId": "getPortfolio",
+        "summary": "The organization’s public portfolio settings (VIS-029)",
+        "tags": [
+          "Showcases"
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Portfolio"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": null,
+        "x-any-permission": [
+          "showcase.manage",
+          "showcase.publish"
+        ]
+      },
+      "put": {
+        "operationId": "updatePortfolio",
+        "summary": "Turn the portfolio on or off and change its text, listing and embed sites",
+        "tags": [
+          "Showcases"
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Portfolio"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "showcase.publish",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePortfolio"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/portfolio/rotate-link": {
+      "post": {
+        "operationId": "rotatePortfolioLink",
+        "summary": "Replace the portfolio link; the old link and embeds stop working",
+        "tags": [
+          "Showcases"
+        ],
+        "parameters": [
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Portfolio"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "showcase.publish",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotatePortfolioLink"
+              }
+            }
+          }
+        }
+      }
+    },
     "/project-boards": {
       "get": {
         "operationId": "listProjectBoards",
@@ -35987,6 +36319,91 @@
         }
       }
     },
+    "/public/portfolios/view": {
+      "post": {
+        "operationId": "viewPublicPortfolio",
+        "summary": "A switched-on portfolio: published, chosen showcases with their cover photo",
+        "tags": [
+          "Public"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPortfolio"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-access": "public",
+        "x-permission": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/quotes/pdf": {
       "post": {
         "operationId": "getPublicQuotePdf",
@@ -43601,6 +44018,9 @@
                         "publicPath": {
                           "type": "string"
                         },
+                        "inPortfolio": {
+                          "type": "boolean"
+                        },
                         "publishedAt": {
                           "anyOf": [
                             {
@@ -43636,6 +44056,7 @@
                         "itemCount",
                         "approvedCount",
                         "publicPath",
+                        "inPortfolio",
                         "publishedAt",
                         "archived",
                         "updatedAt",
@@ -68073,6 +68494,81 @@
           }
         }
       },
+      "Portfolio": {
+        "$ref": "#/$defs/Portfolio",
+        "$defs": {
+          "Portfolio": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "headline": {
+                "type": "string"
+              },
+              "intro": {
+                "type": "string"
+              },
+              "indexable": {
+                "type": "boolean"
+              },
+              "embedOrigins": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "publicPath": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "embedPath": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "listedCount": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "updatedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "version": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "enabled",
+              "headline",
+              "intro",
+              "indexable",
+              "embedOrigins",
+              "publicPath",
+              "embedPath",
+              "listedCount",
+              "updatedAt",
+              "version"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
       "PresignedUpload": {
         "$ref": "#/$defs/PresignedUpload",
         "$defs": {
@@ -69750,6 +70246,154 @@
             "required": [
               "token"
             ]
+          }
+        }
+      },
+      "PublicPortfolio": {
+        "$ref": "#/$defs/PublicPortfolio",
+        "$defs": {
+          "PublicPortfolio": {
+            "type": "object",
+            "properties": {
+              "headline": {
+                "type": "string"
+              },
+              "intro": {
+                "type": "string"
+              },
+              "indexable": {
+                "type": "boolean"
+              },
+              "embedOrigins": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "business": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "logoUrl": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "logoUrl",
+                  "email",
+                  "phone"
+                ],
+                "additionalProperties": false
+              },
+              "showcases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "serviceCategory": {
+                      "type": "string"
+                    },
+                    "place": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "publishedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "cover": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string"
+                        },
+                        "width": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "height": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "url",
+                        "width",
+                        "height"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "photoCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "serviceCategory",
+                    "place",
+                    "publishedAt",
+                    "path",
+                    "cover",
+                    "photoCount"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "headline",
+              "intro",
+              "indexable",
+              "embedOrigins",
+              "business",
+              "showcases"
+            ],
+            "additionalProperties": false
           }
         }
       },
@@ -76380,6 +77024,24 @@
           }
         }
       },
+      "RotatePortfolioLink": {
+        "$ref": "#/$defs/RotatePortfolioLink",
+        "$defs": {
+          "RotatePortfolioLink": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "version"
+            ]
+          }
+        }
+      },
       "SandboxCheckout": {
         "$ref": "#/$defs/SandboxCheckout",
         "$defs": {
@@ -78224,6 +78886,9 @@
               "publicPath": {
                 "type": "string"
               },
+              "inPortfolio": {
+                "type": "boolean"
+              },
               "publishedAt": {
                 "anyOf": [
                   {
@@ -78371,6 +79036,7 @@
               "itemCount",
               "approvedCount",
               "publicPath",
+              "inPortfolio",
               "publishedAt",
               "archived",
               "updatedAt",
@@ -81063,6 +81729,46 @@
           }
         }
       },
+      "UpdatePortfolio": {
+        "$ref": "#/$defs/UpdatePortfolio",
+        "$defs": {
+          "UpdatePortfolio": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "headline": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "intro": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "indexable": {
+                "type": "boolean"
+              },
+              "embedOrigins": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "version"
+            ]
+          }
+        }
+      },
       "UpdatePriceBook": {
         "$ref": "#/$defs/UpdatePriceBook",
         "$defs": {
@@ -81925,6 +82631,9 @@
                 ]
               },
               "indexable": {
+                "type": "boolean"
+              },
+              "inPortfolio": {
                 "type": "boolean"
               },
               "archived": {

@@ -57,6 +57,8 @@ const ACTION_LABELS: Record<string, string> = {
   'project.measurement_updated': 'Corrected a project measurement',
   'project.measurement_archived': 'Archived a project measurement',
   'project.measurement_restored': 'Restored a project measurement',
+  'portfolio.updated': 'Changed the public portfolio',
+  'portfolio.link_rotated': 'Replaced the portfolio link',
   'showcase.created': 'Started a showcase',
   'showcase.updated': 'Edited a showcase',
   'showcase.archived': 'Archived a showcase',

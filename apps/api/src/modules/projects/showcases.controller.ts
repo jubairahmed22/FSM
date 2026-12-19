@@ -7,10 +7,12 @@ import {
   type ShowcaseListQuery,
   type UpdateShowcaseInput,
   type UpdateShowcaseItemInput,
+  type UpdatePortfolioInput,
 } from '@fsm/contracts';
 import { Contract } from '../../common/contract.js';
 import { Input } from '../../common/contract.interceptor.js';
 import { Tenant, type TenantContext } from '../../common/request-auth.js';
+import { PortfolioService } from './portfolio.service.js';
 import { ShowcasesService } from './showcases.service.js';
 
 type ShowcaseParams = { showcaseId: string };
@@ -19,7 +21,10 @@ type ItemParams = { showcaseId: string; itemId: string };
 /** VIS-029: showcases of project photos and their public page. */
 @Controller()
 export class ShowcasesController {
-  constructor(@Inject(ShowcasesService) private readonly showcases: ShowcasesService) {}
+  constructor(
+    @Inject(ShowcasesService) private readonly showcases: ShowcasesService,
+    @Inject(PortfolioService) private readonly portfolio: PortfolioService,
+  ) {}
 
   @Contract(showcaseRoutes.list)
   list(@Tenant() t: TenantContext, @Input('query') q: ShowcaseListQuery) {
@@ -98,5 +103,25 @@ export class ShowcasesController {
   @Contract(showcaseRoutes.publicView)
   publicView(@Input('body') body: { token: string }) {
     return this.showcases.publicView(body.token);
+  }
+
+  @Contract(showcaseRoutes.getPortfolio)
+  getPortfolio(@Tenant() t: TenantContext) {
+    return this.portfolio.get(t);
+  }
+
+  @Contract(showcaseRoutes.updatePortfolio)
+  updatePortfolio(@Tenant() t: TenantContext, @Input('body') body: UpdatePortfolioInput) {
+    return this.portfolio.update(t, body);
+  }
+
+  @Contract(showcaseRoutes.rotatePortfolioLink)
+  rotatePortfolioLink(@Tenant() t: TenantContext, @Input('body') body: { version: number }) {
+    return this.portfolio.rotateLink(t, body.version);
+  }
+
+  @Contract(showcaseRoutes.publicPortfolio)
+  publicPortfolio(@Input('body') body: { token: string }) {
+    return this.portfolio.publicView(body.token);
   }
 }

@@ -370,6 +370,7 @@ export class ShowcasesService {
       itemCount: items.length,
       approvedCount: items.filter((i) => i.approvedAt !== null).length,
       publicPath: publicPath(row.publicToken),
+      inPortfolio: row.inPortfolio,
       publishedAt: row.publishedAt?.toISOString() ?? null,
       archived: row.archivedAt !== null,
       updatedAt: row.updatedAt.toISOString(),
@@ -491,9 +492,10 @@ export class ShowcasesService {
       const row = await this.showcase(tx, tenant, id, true);
       if (row.version !== input.version) throw conflict();
       const { version: _v, archived, ...fields } = input;
-      if (fields.indexable !== undefined && fields.indexable !== row.indexable) {
-        if (!tenant.permissions.has('showcase.publish')) throw publishOnly();
-      }
+      const publishChoice =
+        (fields.indexable !== undefined && fields.indexable !== row.indexable) ||
+        (fields.inPortfolio !== undefined && fields.inPortfolio !== row.inPortfolio);
+      if (publishChoice && !tenant.permissions.has('showcase.publish')) throw publishOnly();
       const patch: Partial<ShowcaseRow> = { ...fields };
       const changed = Object.keys(fields).filter(
         (k) => fields[k as keyof typeof fields] !== row[k as keyof ShowcaseRow],
@@ -517,6 +519,7 @@ export class ShowcasesService {
         await this.audit(tx, tenant, 'showcase.updated', row.id, {
           changed,
           ...(changed.includes('indexable') ? { indexable: updated.indexable } : {}),
+          ...(changed.includes('inPortfolio') ? { inPortfolio: updated.inPortfolio } : {}),
           ...(changed.includes('locationDisplay')
             ? { locationDisplay: updated.locationDisplay }
             : {}),
@@ -865,6 +868,85 @@ export class ShowcasesService {
 
   // ---- Public --------------------------------------------------------------------------------
 
+  /**
+   * Portfolio cards for published showcases, in the order given: the first showable item's
+   * image (its frozen blurred copy where blurred) as the cover, and the number of photos shown.
+   * Showcases with nothing showable are left out, as their own page would not be served.
+   * Runs inside the organization's tenant scope.
+   */
+  async publicCards(tx: Transaction, org: string, rows: ShowcaseRow[]) {
+    const ids = rows.map((r) => r.id);
+    if (ids.length === 0) return [];
+    const allItems = await tx
+      .select()
+      .from(showcaseItems)
+      .where(
+        and(
+          eq(showcaseItems.organizationId, org),
+          inArray(showcaseItems.showcaseId, ids),
+          isNotNull(showcaseItems.approvedAt),
+        ),
+      )
+      .orderBy(asc(showcaseItems.position), asc(showcaseItems.createdAt));
+    const assets = await this.assets(
+      tx,
+      org,
+      allItems.flatMap((i) => [i.assetId, ...(i.pairedAssetId ? [i.pairedAssetId] : [])]),
+    );
+    const copies = await this.frozenCopies(tx, org, allItems);
+    const cards = [];
+    for (const row of rows) {
+      const shown = allItems
+        .filter((i) => i.showcaseId === row.id)
+        .filter((i) => this.itemShowable(i, assets, copies));
+      const first = shown[0];
+      if (!first) continue;
+      // A pair's cover is its "after" photo: the finished work.
+      const [assetId, revision] = first.pairedAssetId
+        ? [first.pairedAssetId, first.pairedRedactionRevision]
+        : [first.assetId, first.redactionRevision];
+      const asset = assets.get(assetId)!;
+      cards.push({
+        showcase: row,
+        cover: {
+          url: await this.storage.presignDownload(
+            this.publicKey(asset, revision, copies)!,
+            VIEW_URL_SECONDS,
+          ),
+          width: asset.width,
+          height: asset.height,
+        },
+        photoCount: shown.reduce((n, i) => n + (i.pairedAssetId ? 2 : 1), 0),
+        path: publicPath(row.publicToken),
+      });
+    }
+    return cards;
+  }
+
+  /** The business as shown on public pages: name, logo (if stored) and contact details. */
+  async publicBusiness(tx: Transaction, org: string) {
+    const [business] = await tx
+      .select({
+        name: organizations.displayName,
+        email: organizationSettings.contactEmail,
+        phone: organizationSettings.contactPhone,
+        logoKey: organizationSettings.logoKey,
+      })
+      .from(organizations)
+      .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
+      .where(eq(organizations.id, org));
+    const logoUrl =
+      business!.logoKey && (await this.storage.head(business!.logoKey))
+        ? await this.storage.presignDownload(business!.logoKey, VIEW_URL_SECONDS)
+        : null;
+    return {
+      name: business!.name,
+      logoUrl,
+      email: business!.email ?? null,
+      phone: business!.phone ?? null,
+    };
+  }
+
   async publicView(token: string): Promise<PublicShowcase> {
     const lookup = await this.database.db.execute<{ organization_id: string; showcase_id: string }>(
       sql`select * from showcase_lookup(${token})`,
@@ -918,20 +1000,7 @@ export class ShowcasesService {
       const shown = items.filter((i) => this.itemShowable(i, assets, copies));
       // Photos archived since publishing drop off; a page with nothing left is not served.
       if (shown.length === 0) throw pageNotFound();
-      const [business] = await tx
-        .select({
-          name: organizations.displayName,
-          email: organizationSettings.contactEmail,
-          phone: organizationSettings.contactPhone,
-          logoKey: organizationSettings.logoKey,
-        })
-        .from(organizations)
-        .innerJoin(organizationSettings, eq(organizationSettings.organizationId, organizations.id))
-        .where(eq(organizations.id, org));
-      const logoUrl =
-        business!.logoKey && (await this.storage.head(business!.logoKey))
-          ? await this.storage.presignDownload(business!.logoKey, VIEW_URL_SECONDS)
-          : null;
+      const business = await this.publicBusiness(tx, org);
       return {
         title: s.title,
         description: s.description,
@@ -939,12 +1008,7 @@ export class ShowcasesService {
         place: showcasePlace(s.locationDisplay, { city: row!.city, region: row!.region }),
         indexable: s.indexable,
         publishedAt: s.publishedAt!.toISOString(),
-        business: {
-          name: business!.name,
-          logoUrl,
-          email: business!.email ?? null,
-          phone: business!.phone ?? null,
-        },
+        business,
         items: await Promise.all(
           shown.map(async (i) => ({
             kind: i.kind,

@@ -116,4 +116,102 @@ test.describe('[VIS-029] showcases', () => {
       'Withdrawn',
     );
   });
+
+  test('a publisher chooses showcases for the portfolio and allows one website to embed it', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const user = await signUpWithOrganization(page, 'Portfolio Roofing');
+    const org = user.organization.id;
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Rae',
+      lastName: 'Roof',
+    });
+    const project = await api<{ id: string }>(page, org, '/projects', {
+      name: 'Copper roof',
+      customerId: customer.id,
+    });
+    await page.goto(`/app/projects/${project.id}`);
+    await page
+      .getByTestId('media-file-input')
+      .setInputFiles([{ name: 'roof.png', mimeType: 'image/png', buffer: plate }]);
+    await expect(page.getByRole('button', { name: /Open roof\.png/ }).locator('img')).toBeVisible({
+      timeout: 30_000,
+    });
+    const media = await page.request.get(`/api/v1/projects/${project.id}/media`, {
+      headers: { 'x-organization-id': org },
+    });
+    const mediaId = ((await media.json()) as { data: { id: string }[] }).data[0]!.id;
+    let s = await api<{ id: string; version: number; items: { id: string }[] }>(
+      page,
+      org,
+      '/showcases',
+      { projectId: project.id, title: 'Copper roof', serviceCategory: 'Roofing' },
+    );
+    s = await api(page, org, `/showcases/${s.id}/items`, { mediaId, caption: 'Finished roof' });
+    const send = async (path: string, method: 'PATCH' | 'PUT', data: object) => {
+      const res = await page.request.fetch(`/api/v1/showcases/${s.id}${path}`, {
+        method,
+        headers: { origin: ORIGIN, 'x-organization-id': org },
+        data,
+      });
+      expect(res.ok(), await res.text()).toBe(true);
+      return res.json();
+    };
+    s = await send(`/items/${s.items[0]!.id}`, 'PATCH', { approved: true });
+    s = await send('/consent', 'PUT', { status: 'granted', method: 'written', version: s.version });
+    await api(page, org, `/showcases/${s.id}/publish`, { version: s.version });
+
+    // Choosing the showcase happens on the showcase itself.
+    await page.goto(`/app/showcases/${s.id}`);
+    const details = page.getByRole('form', { name: 'Showcase details' });
+    await details.getByLabel('Show on the business portfolio').check();
+    await details.getByRole('button', { name: 'Save details' }).click();
+    await expect(page.getByText('Details saved.')).toBeVisible();
+
+    await page.goto('/app/showcases');
+    await page.getByRole('link', { name: 'Portfolio', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Portfolio' })).toBeVisible();
+    const form = page.getByRole('form', { name: 'Portfolio settings' });
+    await expect(page.getByTestId('portfolio-status')).toHaveText(
+      'Not public · 1 published showcase chosen',
+    );
+    await form.getByLabel('Switch on the public portfolio').check();
+    await form.getByLabel('Headline').fill('Roofs we are proud of');
+    const sites = form.getByLabel('Websites that may show the gallery');
+    await sites.fill('https://www.example.com/gallery');
+    await form.getByRole('button', { name: 'Save portfolio' }).click();
+    await expect(form.getByRole('alert')).toContainText('is not a website address');
+    await sites.fill('https://www.example.com');
+    await form.getByRole('button', { name: 'Save portfolio' }).click();
+    await expect(page.getByText('Portfolio saved. It is public.')).toBeVisible();
+    await expect(page.getByTestId('portfolio-embed-code')).toHaveValue(
+      /<iframe src="http:\/\/[^"]+\/portfolio\/[\w-]+\/embed"/,
+    );
+    const link = (await page.getByTestId('portfolio-link').textContent())!;
+
+    const visitor = await page.context().browser()!.newPage();
+    await visitor.goto(link);
+    await expect(
+      visitor.getByRole('heading', { level: 1, name: 'Roofs we are proud of' }),
+    ).toBeVisible();
+    await expect(visitor.getByTestId('portfolio-card')).toHaveCount(1);
+    await expect(visitor.getByTestId('portfolio-card')).toContainText('Copper roof');
+    await expect(visitor.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    await visitor.getByRole('link', { name: /Copper roof/ }).click();
+    await expect(visitor.getByRole('heading', { level: 1, name: 'Copper roof' })).toBeVisible();
+
+    // Only the listed website may frame the gallery; every other page refuses framing.
+    const embed = await visitor.request.get(`${link}/embed`);
+    expect(embed.status()).toBe(200);
+    expect(embed.headers()['content-security-policy']).toContain(
+      'frame-ancestors https://www.example.com',
+    );
+    expect(embed.headers()['x-frame-options']).toBeUndefined();
+    const portfolioPage = await visitor.request.get(link);
+    expect(portfolioPage.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(portfolioPage.headers()['x-frame-options']).toBe('DENY');
+    await visitor.close();
+  });
 });

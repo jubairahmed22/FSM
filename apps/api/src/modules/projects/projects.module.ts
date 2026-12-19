@@ -11,6 +11,7 @@ import { ProjectBoardsService } from './project-boards.service.js';
 import { ProjectGroupsService } from './project-groups.service.js';
 import { QrCodesService } from './qr-codes.service.js';
 import { ShowcasesController } from './showcases.controller.js';
+import { PortfolioService } from './portfolio.service.js';
 import { ShowcasesService } from './showcases.service.js';
 import { TextScansController } from './text-scans.controller.js';
 import { TextScansService } from './text-scans.service.js';
@@ -35,6 +36,7 @@ import { AssetsModule } from '../assets/assets.module.js';
     DocumentationService,
     TextScansService,
     ShowcasesService,
+    PortfolioService,
     MeasurementsService,
   ],
   exports: [ProjectsService],

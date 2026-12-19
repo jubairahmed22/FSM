@@ -44,6 +44,14 @@ export default async function ShowcasesPage({
       <PageHeader
         title="Showcases"
         description="Public pages of approved photos from finished work, published only with the customer’s consent. Start one from a project."
+        actions={
+          <Link
+            href="/app/showcases/portfolio"
+            className="text-label font-medium text-brand underline"
+          >
+            Portfolio
+          </Link>
+        }
       />
       <nav aria-label="Showcase state" className="mb-4">
         <ul className="flex gap-1 border-b border-border">

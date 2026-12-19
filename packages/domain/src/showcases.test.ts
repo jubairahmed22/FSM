@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { showcasePlace, showcasePublishRefusal } from './showcases.js';
+import { normalizeEmbedOrigin, showcasePlace, showcasePublishRefusal } from './showcases.js';
 
 const ok = {
   archived: false,
@@ -28,5 +28,31 @@ describe('[VIS-029] showcase publishing rules', () => {
     expect(showcasePlace('city', where)).toBe('Leeds, West Yorkshire');
     expect(showcasePlace('city', { city: 'Leeds', region: ' ' })).toBe('Leeds');
     expect(showcasePlace('city', null)).toBeNull();
+  });
+});
+
+describe('[VIS-029] portfolio embed sites', () => {
+  it('accepts bare https origins and local testing only', () => {
+    expect(normalizeEmbedOrigin('https://example.com')).toBe('https://example.com');
+    expect(normalizeEmbedOrigin(' https://Shop.Example.co.uk/ ')).toBe(
+      'https://shop.example.co.uk',
+    );
+    expect(normalizeEmbedOrigin('https://example.com:8443')).toBe('https://example.com:8443');
+    expect(normalizeEmbedOrigin('http://localhost:3000')).toBe('http://localhost:3000');
+    for (const bad of [
+      '',
+      'example.com',
+      'http://example.com',
+      'https://example.com/gallery',
+      'https://*.example.com',
+      'https://example.com?x=1',
+      'https://user:pw@example.com',
+      "https://example.com 'unsafe-inline'",
+      'https://example.com;script-src *',
+      'https://intranet',
+      'javascript:alert(1)',
+    ]) {
+      expect(normalizeEmbedOrigin(bad), bad).toBeNull();
+    }
   });
 });

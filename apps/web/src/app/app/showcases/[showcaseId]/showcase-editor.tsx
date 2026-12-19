@@ -93,7 +93,9 @@ export function ShowcaseEditor({
         description: String(f.get('description') ?? ''),
         serviceCategory: String(f.get('serviceCategory') ?? ''),
         locationDisplay: f.get('locationDisplay') === 'city' ? 'city' : 'hidden',
-        ...(canPublish ? { indexable: f.get('indexable') === 'on' } : {}),
+        ...(canPublish
+          ? { indexable: f.get('indexable') === 'on', inPortfolio: f.get('inPortfolio') === 'on' }
+          : {}),
         version: s.version,
       },
       'PATCH',
@@ -461,6 +463,21 @@ export function ShowcaseEditor({
                   Let search engines list this page
                   <span className="block text-caption text-secondary">
                     Off: only people with the link find it.
+                  </span>
+                </span>
+              </label>
+              <label className="inline-flex items-start gap-2 text-label">
+                <input
+                  type="checkbox"
+                  name="inPortfolio"
+                  defaultChecked={s.inPortfolio}
+                  disabled={!canPublish || s.archived}
+                  className="mt-0.5 size-4"
+                />
+                <span>
+                  Show on the business portfolio
+                  <span className="block text-caption text-secondary">
+                    Listed only while this showcase is published and the portfolio is switched on.
                   </span>
                 </span>
               </label>

@@ -51,6 +51,8 @@ export const showcases = pgTable(
     status: text({ enum: SHOWCASE_STATUSES }).notNull().default('draft'),
     publicToken: text().notNull(),
     indexable: boolean().notNull().default(false),
+    /** Listed on the organization's portfolio while published (a `showcase.publish` choice). */
+    inPortfolio: boolean().notNull().default(false),
     publishedAt: timestamp({ withTimezone: true }),
     publishedByUserId: uuid().references(() => users.id),
     archivedAt: timestamp({ withTimezone: true }),
@@ -141,5 +143,40 @@ export const showcaseItems = pgTable(
       'showcase_items_approval_check',
       sql`(${t.approvedAt} is null) = (${t.approvedByUserId} is null)`,
     ),
+  ],
+);
+
+/**
+ * VIS-029: one public portfolio per organization listing its published showcases that were
+ * chosen for it. Off until a publisher turns it on. The token is random and can be replaced,
+ * which retires the old link and embeds. `embedOrigins` are the only sites allowed to frame the
+ * embeddable gallery; with none, it cannot be framed anywhere.
+ */
+export const portfolios = pgTable(
+  'portfolios',
+  {
+    id: id(),
+    organizationId: organizationId().references(() => organizations.id),
+    enabled: boolean().notNull().default(false),
+    publicToken: text().notNull(),
+    headline: text().notNull().default(''),
+    intro: text().notNull().default(''),
+    indexable: boolean().notNull().default(false),
+    embedOrigins: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    updatedByUserId: uuid()
+      .notNull()
+      .references(() => users.id),
+    version: integer().notNull().default(1),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('portfolios_org_unique').on(t.organizationId),
+    unique('portfolios_public_token_unique').on(t.publicToken),
+    check('portfolios_headline_check', sql`length(${t.headline}) <= 120`),
+    check('portfolios_intro_check', sql`length(${t.intro}) <= 1000`),
+    check('portfolios_embed_origins_check', sql`cardinality(${t.embedOrigins}) <= 10`),
   ],
 );
