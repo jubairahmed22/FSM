@@ -101,6 +101,8 @@ export const VISIT_NOTICE_KINDS = [
   'cancelled',
   'assigned',
   'unassigned',
+  /** PRD 15.3: the day-before reminder to the customer, sent by the sweep. */
+  'reminder',
 ] as const;
 export type VisitNoticeKind = (typeof VISIT_NOTICE_KINDS)[number];
 

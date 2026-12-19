@@ -30,6 +30,8 @@ const EnvSchema = z
     REDIS_URL: z.url().default('redis://localhost:6379'),
     /** Public form submissions per client IP per form in 10 minutes (REQ-004). */
     PUBLIC_FORM_RATE_LIMIT: z.coerce.number().int().min(1).default(5),
+    /** PRD 15.3: how often the time-based sweeps run; 0 turns them off (the default in tests). */
+    SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).optional(),
     /** S3-compatible object storage the API talks to (local: SeaweedFS from Compose). */
     STORAGE_ENDPOINT: z.url().optional(),
     /** Endpoint browsers use for presigned URLs, if different from STORAGE_ENDPOINT. */
@@ -113,6 +115,7 @@ const EnvSchema = z
     return {
       redisUrl: env.REDIS_URL,
       publicFormRateLimit: env.PUBLIC_FORM_RATE_LIMIT,
+      sweepIntervalMs: env.SWEEP_INTERVAL_MS ?? (env.NODE_ENV === 'test' ? 0 : 5 * 60_000),
       storage: {
         endpoint: storageEndpoint,
         publicEndpoint: env.STORAGE_PUBLIC_ENDPOINT ?? storageEndpoint,

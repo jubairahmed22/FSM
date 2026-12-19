@@ -336,6 +336,11 @@ export const jobVisits = pgTable(
     startAt: timestamp({ withTimezone: true }),
     endAt: timestamp({ withTimezone: true }),
     timezone: text().notNull(),
+    /**
+     * PRD 15.3: the start time the customer was last reminded about, the day before. A visit moved
+     * to a new time differs from it, so it gets a fresh reminder.
+     */
+    reminderSentFor: timestamp({ withTimezone: true }),
     /** Visit-specific note for the technicians; internal. */
     instructions: text().notNull().default(''),
     cancelReason: text(),

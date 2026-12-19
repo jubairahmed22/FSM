@@ -428,25 +428,6 @@ export class QuoteSharingService {
     return { organizationId: row.organization_id, quoteId: row.quote_id, linkId: row.link_id };
   }
 
-  /** Marks a sent quote expired once its validity date has passed (PRD 7.2). */
-  private async expireIfDue(tx: Transaction, organizationId: string, quoteId: string) {
-    const expired = await tx
-      .update(quotes)
-      .set({ status: 'expired', statusChangedAt: sql`now()`, version: sql`${quotes.version} + 1` })
-      .where(
-        and(
-          eq(quotes.organizationId, organizationId),
-          eq(quotes.id, quoteId),
-          inArray(quotes.status, ['sent', 'changes_requested']),
-          sql`${quotes.expiryDate} < (now() at time zone (select timezone from organizations where id = ${organizationId}))::date`,
-        ),
-      )
-      .returning({ id: quotes.id, customerId: quotes.customerId, number: quotes.number });
-    if (expired[0]) {
-      await this.audit(tx, organizationId, { type: 'system' }, 'quote.expired', expired[0]);
-    }
-  }
-
   private async publicState(
     tx: Transaction,
     organizationId: string,
@@ -494,7 +475,7 @@ export class QuoteSharingService {
   async publicView(token: string): Promise<PublicQuote> {
     const link = await this.resolveLink(token);
     return withTenant(this.database.db, { organizationId: link.organizationId }, async (tx) => {
-      await this.expireIfDue(tx, link.organizationId, link.quoteId);
+      await expireQuoteIfDue(tx, link.organizationId, link.quoteId);
       const state = await this.publicState(tx, link.organizationId, link.quoteId);
       await tx
         .update(quoteLinks)
@@ -590,7 +571,7 @@ export class QuoteSharingService {
       });
     }
     return withTenant(this.database.db, { organizationId: link.organizationId }, async (tx) => {
-      await this.expireIfDue(tx, link.organizationId, link.quoteId);
+      await expireQuoteIfDue(tx, link.organizationId, link.quoteId);
       const [quote] = await tx
         .select()
         .from(quotes)
@@ -704,3 +685,38 @@ export class QuoteSharingService {
 
 const user = (tenant: TenantContext): AuditActor => ({ type: 'user', userId: tenant.userId });
 const ids = (q: Quote) => ({ id: q.id, customerId: q.customer.id, number: q.number });
+
+/**
+ * Marks a sent quote expired once its validity date has passed in the organization's own time
+ * zone (PRD 7.2). Called when a customer opens the quote and by the daily sweep, so the office
+ * list is right even when nobody opens it. Returns whether it changed anything.
+ */
+export async function expireQuoteIfDue(
+  tx: Transaction,
+  organizationId: string,
+  quoteId: string,
+): Promise<boolean> {
+  const [expired] = await tx
+    .update(quotes)
+    .set({ status: 'expired', statusChangedAt: sql`now()`, version: sql`${quotes.version} + 1` })
+    .where(
+      and(
+        eq(quotes.organizationId, organizationId),
+        eq(quotes.id, quoteId),
+        inArray(quotes.status, ['sent', 'changes_requested']),
+        sql`${quotes.expiryDate} < (now() at time zone (select timezone from organizations where id = ${organizationId}))::date`,
+      ),
+    )
+    .returning({ id: quotes.id, customerId: quotes.customerId, number: quotes.number });
+  if (!expired) return false;
+  await recordAuditEvent(tx, {
+    organizationId,
+    actor: { type: 'system' },
+    action: 'quote.expired',
+    entityType: 'quote',
+    entityId: expired.id,
+    request: currentRequestContext(),
+    metadata: { customerId: expired.customerId, number: expired.number },
+  });
+  return true;
+}

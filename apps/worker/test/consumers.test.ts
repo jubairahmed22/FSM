@@ -239,6 +239,25 @@ describe('[NOT-001] staff notifications and the delivery log', () => {
     expect(sent[0]!.text).not.toContain('/app/');
   });
 
+  it('[NOT-002] sends the day-before reminder with the time and place', async () => {
+    const sent: OutgoingEmail[] = [];
+    const process = createDomainEventProcessor(
+      logger,
+      createHandlers({ mailer: { send: async (m) => void sent.push(m) }, redis }),
+    );
+    const event = visitEvent(`evt-${Date.now()}-${Math.random()}`, {
+      kind: 'reminder',
+      recipientName: undefined,
+      jobUrl: undefined,
+    });
+    await process({
+      data: { ...event, eventType: 'visit.customer_email_requested' },
+    } as unknown as Job<DomainEventJob>);
+    expect(sent[0]!.subject).toBe('Acme: A reminder: your visit is tomorrow.');
+    expect(sent[0]!.text).toContain('When: ');
+    expect(sent[0]!.text).toContain('Where: ');
+  });
+
   it('[JOB-002] shows the customer instructions staff made shareable, escaped', async () => {
     const sent: OutgoingEmail[] = [];
     const process = createDomainEventProcessor(

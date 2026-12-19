@@ -1,4 +1,5 @@
 import { type DynamicModule, Module, type Type } from '@nestjs/common';
+import { SweepsModule } from './modules/sweeps/sweeps.module.js';
 import { APP_GUARD, APP_INTERCEPTOR, DiscoveryModule } from '@nestjs/core';
 import { AccessGuard } from './common/access.guard.js';
 import { ContractInterceptor } from './common/contract.interceptor.js';
@@ -74,6 +75,7 @@ export class AppModule {
         SharingModule,
         NotificationsModule,
         InsightsModule,
+        SweepsModule,
       ],
       controllers: [HealthController, ...extraControllers],
       providers: [

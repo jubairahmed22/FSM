@@ -105,7 +105,7 @@ export function OrganizationControls({
         disabled={busy}
         onChange={(v) => void save('customerVisitEmails', v)}
         title="Email customers about their visits"
-        hint="When a visit is booked, moved or cancelled. Customers who asked not to get service emails are skipped. Quotes and invoices you send are not affected."
+        hint="When a visit is booked, moved or cancelled, and a reminder the day before. Customers who asked not to get service emails are skipped. Quotes and invoices you send are not affected."
       />
       <Toggle
         checked={settings.customerRequestEmails}

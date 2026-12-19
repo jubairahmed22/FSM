@@ -67,7 +67,15 @@ const ShareEmailPayload = z.object({
 
 const VisitEmailPayload = z.object({
   to: z.email(),
-  kind: z.enum(['scheduled', 'rescheduled', 'unscheduled', 'cancelled', 'assigned', 'unassigned']),
+  kind: z.enum([
+    'scheduled',
+    'rescheduled',
+    'unscheduled',
+    'cancelled',
+    'assigned',
+    'unassigned',
+    'reminder',
+  ]),
   organizationDisplayName: z.string(),
   jobNumber: z.string(),
   jobTitle: z.string(),

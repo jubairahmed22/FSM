@@ -69,6 +69,8 @@ Project photos and files (PRD v1.1 Appendix C) follow the same path, then the **
 
 The API uses Valkey (`REDIS_URL`) for shared rate limits, such as the public request form (`PUBLIC_FORM_RATE_LIMIT` submissions per client per form every 10 minutes). Behind a load balancer or the web proxy, set `TRUST_PROXY=true` so limits apply per client rather than per proxy.
 
+The API also runs the time-based sweeps (day-before visit reminders and quote expiry) every 5 minutes. Set `SWEEP_INTERVAL_MS` to change the interval, or to `0` to turn them off; tests run with them off.
+
 Outside development, set `AUTH_SECRET` (32+ random characters) and `PUBLIC_URL` on the API; the API will not start in production without it.
 
 Webhook signing secrets (VIS-032) are sealed with `DATA_ENCRYPTION_KEY` (32 bytes, base64; `openssl rand -base64 32`). Set the same value on the API and the worker; both refuse to start in production without it, and changing it makes existing secrets unreadable (rotate every endpoint's secret afterwards). In development a fixed key is used, and http:// and localhost endpoints are allowed (`WEBHOOK_ALLOW_INSECURE_URLS` on the API, `WEBHOOK_ALLOW_PRIVATE_NETWORK` on the worker).

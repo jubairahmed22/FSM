@@ -163,7 +163,13 @@ const preferencesHtml = (url?: string) =>
     : '';
 
 export type VisitNoticeKind =
-  'scheduled' | 'rescheduled' | 'unscheduled' | 'cancelled' | 'assigned' | 'unassigned';
+  | 'scheduled'
+  | 'rescheduled'
+  | 'unscheduled'
+  | 'cancelled'
+  | 'assigned'
+  | 'unassigned'
+  | 'reminder';
 
 export interface VisitEmailInput {
   to: string;
@@ -190,12 +196,14 @@ const STAFF_VISIT_LINES: Record<VisitNoticeKind, (job: string) => string> = {
   cancelled: (job) => `A visit for ${job} was cancelled.`,
   assigned: (job) => `You were put on a visit for ${job}.`,
   unassigned: (job) => `You were taken off a visit for ${job}.`,
+  reminder: (job) => `A reminder: a visit for ${job} is tomorrow.`,
 };
 
 const CUSTOMER_VISIT_LINES: Partial<Record<VisitNoticeKind, string>> = {
   scheduled: 'Your visit is booked.',
   rescheduled: 'Your visit has a new time.',
   cancelled: 'Your visit has been cancelled.',
+  reminder: 'A reminder: your visit is tomorrow.',
 };
 
 /** SCH-002 / NOT-001: tells a technician about a change to their visit. */
@@ -226,7 +234,7 @@ export function visitStaffEmail(input: VisitEmailInput): OutgoingEmail {
   };
 }
 
-/** NOT-002: tells a customer their visit was booked, moved or cancelled. */
+/** NOT-002: tells a customer their visit was booked, moved or cancelled, or that it is tomorrow. */
 export function visitCustomerEmail(input: VisitEmailInput): OutgoingEmail {
   const headline = CUSTOMER_VISIT_LINES[input.kind] ?? 'Your visit has changed.';
   const details = [
