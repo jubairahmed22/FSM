@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { ORIGIN, signUpWithOrganization } from './session';
 
 const plate = readFileSync(new URL('./fixtures/rating-plate.png', import.meta.url));

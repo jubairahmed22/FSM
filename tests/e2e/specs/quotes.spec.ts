@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { expectNoA11yViolations } from './a11y';
 import { quoteLinkFor } from './outbox';
 import { ORIGIN, signUpWithOrganization } from './session';
@@ -404,6 +404,8 @@ test.describe('[QUO-003] internal approval', () => {
     await page.getByLabel('Internal approval for quotes of').fill('1000');
     await page.getByRole('button', { name: 'Save settings' }).click();
     await expect(page.getByRole('status').filter({ hasText: /^Saved at/ })).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel('Internal approval for quotes of')).toHaveValue(/^1000(\.00)?$/);
 
     const customer = await api<{ id: string }>(page, org, '/customers', {
       customerType: 'individual',

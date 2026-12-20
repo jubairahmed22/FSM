@@ -1,3 +1,4 @@
+import { HydrationGate } from '@/components/hydration-gate';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Bell, Briefcase, CalendarCheck, UserRound } from 'lucide-react';
@@ -34,7 +35,7 @@ export default async function FieldLayout({ children }: { children: React.ReactN
       </header>
       <FieldRuntime />
       <main id="main" className="flex-1 px-4 py-4 pb-24">
-        {children}
+        <HydrationGate>{children}</HydrationGate>
       </main>
       <nav
         aria-label="Field"

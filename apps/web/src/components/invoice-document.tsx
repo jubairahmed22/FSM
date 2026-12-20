@@ -87,17 +87,17 @@ export function InvoiceDocumentView({
       </section>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[32rem] text-left">
+        <table className="w-full text-left">
           <caption className="sr-only">Items</caption>
           <thead className="border-b border-border text-label text-secondary">
             <tr>
               <th scope="col" className="py-2 pr-3 font-medium">
                 Description
               </th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">
+              <th scope="col" className="hidden px-3 py-2 text-right font-medium sm:table-cell">
                 Qty
               </th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">
+              <th scope="col" className="hidden px-3 py-2 text-right font-medium sm:table-cell">
                 Price
               </th>
               <th scope="col" className="py-2 pl-3 text-right font-medium">
@@ -118,12 +118,19 @@ export function InvoiceDocumentView({
                       {l.description}
                     </span>
                   ) : null}
+                  {/* On a phone the quantity and price columns fold in here. */}
+                  <span className="block text-label tabular-nums text-secondary sm:hidden">
+                    {l.quantity}
+                    {l.unit !== 'each' ? ` ${l.unit}` : ''} × {money(l.unitPrice, true)}
+                  </span>
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">
+                <td className="hidden px-3 py-2 text-right tabular-nums sm:table-cell">
                   {l.quantity}
                   {l.unit !== 'each' ? ` ${l.unit}` : ''}
                 </td>
-                <td className="px-3 py-2 text-right tabular-nums">{money(l.unitPrice, true)}</td>
+                <td className="hidden px-3 py-2 text-right tabular-nums sm:table-cell">
+                  {money(l.unitPrice, true)}
+                </td>
                 <td className="py-2 pl-3 text-right tabular-nums">{money(l.lineTotal)}</td>
               </tr>
             ))}

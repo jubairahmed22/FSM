@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './test';
 import { expectNoA11yViolations } from './a11y';
 import { signUp, signUpWithOrganization, uniqueSuffix } from './session';
 

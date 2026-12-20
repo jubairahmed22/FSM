@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { ORIGIN, signUpWithOrganization } from './session';
 
 async function api<T>(page: Page, organizationId: string, path: string, data: object) {
