@@ -400,6 +400,11 @@ export type CustomerImportResult = z.infer<typeof CustomerImportResultSchema>;
 
 const customerParams = z.object({ customerId: Uuid });
 const read = { kind: 'organization', permission: 'customer.read' } as const;
+/** Technicians hold `customer.read_assigned`: customers of jobs they are assigned to. */
+const readOne = {
+  kind: 'organization',
+  anyPermission: ['customer.read', 'customer.read_assigned'],
+} as const;
 const update = { kind: 'organization', permission: 'customer.update' } as const;
 
 export const customerRoutes = {
@@ -498,7 +503,7 @@ export const customerRoutes = {
     path: '/customers/{customerId}',
     summary: 'A customer with contacts and service locations',
     tags: ['Customers'],
-    access: read,
+    access: readOne,
     request: { params: customerParams },
     responses: { 200: CustomerSchema },
     errors: [404],
@@ -611,7 +616,7 @@ export const customerRoutes = {
     path: '/locations/{locationId}',
     summary: 'A service location',
     tags: ['Locations'],
-    access: read,
+    access: readOne,
     request: { params: z.object({ locationId: Uuid }) },
     responses: { 200: ServiceLocationSchema },
     errors: [404],

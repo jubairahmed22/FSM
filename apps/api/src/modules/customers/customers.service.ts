@@ -73,6 +73,23 @@ type ContactRow = typeof customerContacts.$inferSelect;
 
 const notFound = () => new ApiError(404, 'customer_not_found', 'Customer not found.');
 
+/**
+ * PRD 5.2: with `customer.read_assigned` instead of `customer.read` (technicians), only customers
+ * of a job the caller is assigned to are visible. Others read as not found, so ids leak nothing.
+ */
+async function assertCustomerVisible(tx: Transaction, tenant: TenantContext, customerId: string) {
+  if (tenant.permissions.has('customer.read')) return;
+  if (tenant.permissions.has('customer.read_assigned')) {
+    const { rows } = await tx.execute(sql`select 1 from jobs j
+      join job_visits v on v.organization_id = j.organization_id and v.job_id = j.id
+      join visit_assignments a on a.organization_id = v.organization_id and a.visit_id = v.id
+      where j.customer_id = ${customerId} and a.user_id = ${tenant.userId}
+        and a.status <> 'removed' limit 1`);
+    if (rows.length > 0) return;
+  }
+  throw notFound();
+}
+
 type NotificationTemplate = (typeof notificationMessages.$inferSelect)['template'];
 
 /**
@@ -633,7 +650,10 @@ export class CustomersService {
   }
 
   get(tenant: TenantContext, customerId: string): Promise<Customer> {
-    return this.tx(tenant, (tx) => this.load(tx, customerId));
+    return this.tx(tenant, async (tx) => {
+      await assertCustomerVisible(tx, tenant, customerId);
+      return this.load(tx, customerId);
+    });
   }
 
   update(tenant: TenantContext, customerId: string, input: UpdateCustomerInput): Promise<Customer> {
@@ -864,6 +884,7 @@ export class CustomersService {
   addNote(tenant: TenantContext, customerId: string, body: string): Promise<TimelineEntry> {
     return this.tx(tenant, async (tx) => {
       await this.requireCustomer(tx, customerId);
+      await assertCustomerVisible(tx, tenant, customerId);
       const [note] = await tx
         .insert(customerNotes)
         .values({
@@ -986,7 +1007,15 @@ export class CustomersService {
   }
 
   getLocation(tenant: TenantContext, locationId: string): Promise<ServiceLocation> {
-    return this.tx(tenant, async (tx) => toLocation(await this.requireLocation(tx, locationId)));
+    return this.tx(tenant, async (tx) => {
+      const location = await this.requireLocation(tx, locationId);
+      try {
+        await assertCustomerVisible(tx, tenant, location.customerId);
+      } catch {
+        throw new ApiError(404, 'location_not_found', 'Service location not found.');
+      }
+      return toLocation(location);
+    });
   }
 
   updateLocation(

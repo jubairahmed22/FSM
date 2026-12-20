@@ -7775,7 +7775,11 @@
           }
         ],
         "x-access": "organization",
-        "x-permission": "customer.read"
+        "x-permission": null,
+        "x-any-permission": [
+          "customer.read",
+          "customer.read_assigned"
+        ]
       },
       "patch": {
         "operationId": "updateCustomer",
@@ -20564,7 +20568,11 @@
           }
         ],
         "x-access": "organization",
-        "x-permission": "customer.read"
+        "x-permission": null,
+        "x-any-permission": [
+          "customer.read",
+          "customer.read_assigned"
+        ]
       },
       "patch": {
         "operationId": "updateServiceLocation",
