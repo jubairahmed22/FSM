@@ -81,105 +81,107 @@ export default async function TeamPage() {
           >
             Members ({members.body?.data.length ?? 0})
           </h2>
-          <table className="w-full text-left text-body">
-            <thead className="text-label text-secondary">
-              <tr>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Name
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Role
-                </th>
-                <th scope="col" className="hidden px-4 py-2 font-medium sm:table-cell">
-                  Joined
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Status
-                </th>
-                {canManage ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-body">
+              <thead className="text-label text-secondary">
+                <tr>
                   <th scope="col" className="px-4 py-2 font-medium">
-                    Change access
+                    Name
                   </th>
-                ) : null}
-              </tr>
-            </thead>
-            <tbody>
-              {members.body?.data.map((m) => (
-                <tr key={m.id} className="border-t border-border">
-                  <td className="px-4 py-2">
-                    <span className="block font-medium">
-                      {m.user.name}
-                      {m.user.id === me.user.id ? (
-                        <span className="text-secondary"> (you)</span>
-                      ) : null}
-                    </span>
-                    <span className="block text-label text-secondary">{m.user.email}</span>
-                    {m.jobTitle ? <span className="block text-label">{m.jobTitle}</span> : null}
-                    {m.skills.length > 0 ? (
-                      <ul
-                        aria-label={`${m.user.name}'s skills`}
-                        className="mt-1 flex flex-wrap gap-1"
-                      >
-                        {m.skills.map((skill) => (
-                          <li
-                            key={skill}
-                            className="rounded-full border border-border bg-surface-muted px-2 text-caption"
-                          >
-                            {skill}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                    {m.workingHours ? (
-                      <span className="block text-caption text-secondary">
-                        Personal working hours
-                      </span>
-                    ) : null}
-                    {m.branchScope ? (
-                      <span className="block text-caption text-secondary">
-                        Branches: {m.branchScope.map((b) => b.name).join(', ')}
-                      </span>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-2">{m.role.name}</td>
-                  <td className="hidden px-4 py-2 sm:table-cell">{fmt.date(m.joinedAt)}</td>
-                  <td className="px-4 py-2">
-                    <StatusBadge
-                      tone={m.status === 'active' ? 'success' : 'neutral'}
-                      icon={
-                        m.status === 'active' ? (
-                          <CircleCheck className="size-3.5" />
-                        ) : (
-                          <CircleMinus className="size-3.5" />
-                        )
-                      }
-                    >
-                      {m.status === 'active' ? 'Active' : 'Deactivated'}
-                    </StatusBadge>
-                  </td>
+                  <th scope="col" className="px-4 py-2 font-medium">
+                    Role
+                  </th>
+                  <th scope="col" className="hidden px-4 py-2 font-medium sm:table-cell">
+                    Joined
+                  </th>
+                  <th scope="col" className="px-4 py-2 font-medium">
+                    Status
+                  </th>
                   {canManage ? (
-                    <td className="px-4 py-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {m.user.id === me.user.id ? null : (
-                          <MemberActions
-                            organizationId={orgId}
-                            member={m}
-                            roles={grantableRoles.map(({ id, name }) => ({ id, name }))}
-                          />
-                        )}
-                        <ProfileButton
-                          organizationId={orgId}
-                          member={m}
-                          businessHours={businessHours}
-                          branches={branches}
-                        />
-                      </div>
-                    </td>
+                    <th scope="col" className="px-4 py-2 font-medium">
+                      Change access
+                    </th>
                   ) : null}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {members.body?.data.map((m) => (
+                  <tr key={m.id} className="border-t border-border">
+                    <td className="px-4 py-2">
+                      <span className="block font-medium">
+                        {m.user.name}
+                        {m.user.id === me.user.id ? (
+                          <span className="text-secondary"> (you)</span>
+                        ) : null}
+                      </span>
+                      <span className="block text-label text-secondary">{m.user.email}</span>
+                      {m.jobTitle ? <span className="block text-label">{m.jobTitle}</span> : null}
+                      {m.skills.length > 0 ? (
+                        <ul
+                          aria-label={`${m.user.name}'s skills`}
+                          className="mt-1 flex flex-wrap gap-1"
+                        >
+                          {m.skills.map((skill) => (
+                            <li
+                              key={skill}
+                              className="rounded-full border border-border bg-surface-muted px-2 text-caption"
+                            >
+                              {skill}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {m.workingHours ? (
+                        <span className="block text-caption text-secondary">
+                          Personal working hours
+                        </span>
+                      ) : null}
+                      {m.branchScope ? (
+                        <span className="block text-caption text-secondary">
+                          Branches: {m.branchScope.map((b) => b.name).join(', ')}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-2">{m.role.name}</td>
+                    <td className="hidden px-4 py-2 sm:table-cell">{fmt.date(m.joinedAt)}</td>
+                    <td className="px-4 py-2">
+                      <StatusBadge
+                        tone={m.status === 'active' ? 'success' : 'neutral'}
+                        icon={
+                          m.status === 'active' ? (
+                            <CircleCheck className="size-3.5" />
+                          ) : (
+                            <CircleMinus className="size-3.5" />
+                          )
+                        }
+                      >
+                        {m.status === 'active' ? 'Active' : 'Deactivated'}
+                      </StatusBadge>
+                    </td>
+                    {canManage ? (
+                      <td className="px-4 py-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {m.user.id === me.user.id ? null : (
+                            <MemberActions
+                              organizationId={orgId}
+                              member={m}
+                              roles={grantableRoles.map(({ id, name }) => ({ id, name }))}
+                            />
+                          )}
+                          <ProfileButton
+                            organizationId={orgId}
+                            member={m}
+                            businessHours={businessHours}
+                            branches={branches}
+                          />
+                        </div>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section

@@ -784,7 +784,7 @@ Automated tests after the portfolio: 1471 unit/integration (domain 185, contract
 
 Two permissions that existed in the catalog but did nothing now work. With "Read assigned customers" (`customer.read_assigned`), a member can open a customer, a service location and the customer's notes only when they are assigned to one of that customer's jobs (`customer-assigned-access.test.ts`). With "Approve quotes internally" (`quote.approve_internal`), a business can set an approval amount under Settings → Business. A quote whose total reaches that amount cannot be sent until an approver signs it off. People without the permission ask for approval from the quote page, and every approver except the person asking gets an email. The approval is for the version that was approved, so any edit means asking again. Approvers can still send directly. Requests and approvals are audited (`quote-approval.test.ts`).
 
-Automated tests after the sweep: 1510 unit/integration (domain 186, contracts 9, database 38, worker 42, API 1235) and 96 Playwright E2E.
+Automated tests after the sweep: 1510 unit/integration (domain 186, contracts 9, database 38, worker 42, API 1235) and 97 Playwright E2E.
 
 ## 8. Test strategy
 

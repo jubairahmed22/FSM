@@ -436,7 +436,9 @@ test.describe('[QUO-003] internal approval', () => {
     await expect(panel).toContainText('$1,000.00');
     await expectNoA11yViolations(page);
     await panel.getByRole('button', { name: 'Approve quote' }).click();
-    await expect(panel).toContainText('Approved internally by');
+    await expect(page.getByText(/is approved and can be sent/)).toBeVisible();
+    // The panel itself changes once the page data refreshes, which is slower under load.
+    await expect(panel).toContainText('Approved internally by', { timeout: 15_000 });
     await expect(page.getByRole('button', { name: 'Send quote' })).toBeVisible();
   });
 });

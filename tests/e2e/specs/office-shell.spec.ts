@@ -48,6 +48,33 @@ test.describe('[PLAT-003] office app shell', () => {
     await expect(menu).toBeHidden();
   });
 
+  test('no office page scrolls sideways on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const path of [
+      '/app/overview',
+      '/app/requests',
+      '/app/jobs',
+      '/app/projects',
+      '/app/photos',
+      '/app/schedule',
+      '/app/customers',
+      '/app/quotes',
+      '/app/invoices',
+      '/app/showcases',
+      '/app/team',
+      '/app/services',
+      '/app/insights',
+      '/app/settings/business',
+      '/app/settings/notifications',
+      '/app/settings/roles',
+    ]) {
+      await page.goto(path);
+      await page.waitForLoadState('networkidle');
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      expect(width, path).toBeLessThanOrEqual(390);
+    }
+  });
+
   test('shows live API readiness from the health endpoint', async ({ page }) => {
     await page.goto('/app/overview');
     await expect(page.getByTestId('api-status')).toHaveText('Connected');

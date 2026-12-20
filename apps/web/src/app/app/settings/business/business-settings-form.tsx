@@ -264,67 +264,72 @@ export function BusinessSettingsForm({
           <p className="text-label text-secondary">
             Open days make up your working week. Times are in {draft.organization.timezone}.
           </p>
-          <table className="w-full text-left">
-            <thead className="sr-only">
-              <tr>
-                <th scope="col">Day</th>
-                <th scope="col">Open</th>
-                <th scope="col">Opens</th>
-                <th scope="col">Closes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {draft.businessHours.map((d, i) => {
-                const name = DAY_NAMES[i]!;
-                const endError = e(`businessHours.${i}.end`);
-                return (
-                  <tr key={d.day} className="border-t border-border first:border-t-0">
-                    <th scope="row" className="py-2 pr-3 font-medium">
-                      {name}
-                    </th>
-                    <td className="py-2 pr-3">
-                      <label className="inline-flex items-center gap-2 text-label">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="sr-only">
+                <tr>
+                  <th scope="col">Day</th>
+                  <th scope="col">Open</th>
+                  <th scope="col">Opens</th>
+                  <th scope="col">Closes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {draft.businessHours.map((d, i) => {
+                  const name = DAY_NAMES[i]!;
+                  const endError = e(`businessHours.${i}.end`);
+                  return (
+                    <tr key={d.day} className="border-t border-border first:border-t-0">
+                      <th scope="row" className="py-2 pr-3 font-medium">
+                        {name}
+                      </th>
+                      <td className="py-2 pr-3">
+                        <label className="inline-flex items-center gap-2 text-label">
+                          <input
+                            type="checkbox"
+                            className="size-4"
+                            checked={d.open}
+                            onChange={(ev) => setDay(i, { open: ev.target.checked })}
+                          />
+                          Open<span className="sr-only"> on {name}</span>
+                        </label>
+                      </td>
+                      <td className="py-2 pr-3">
                         <input
-                          type="checkbox"
-                          className="size-4"
-                          checked={d.open}
-                          onChange={(ev) => setDay(i, { open: ev.target.checked })}
+                          type="time"
+                          aria-label={`${name} opens`}
+                          disabled={!d.open}
+                          value={d.start}
+                          onChange={(ev) => setDay(i, { start: ev.target.value })}
+                          className="h-9 rounded-md border border-border-strong bg-surface px-2 disabled:opacity-50"
                         />
-                        Open<span className="sr-only"> on {name}</span>
-                      </label>
-                    </td>
-                    <td className="py-2 pr-3">
-                      <input
-                        type="time"
-                        aria-label={`${name} opens`}
-                        disabled={!d.open}
-                        value={d.start}
-                        onChange={(ev) => setDay(i, { start: ev.target.value })}
-                        className="h-9 rounded-md border border-border-strong bg-surface px-2 disabled:opacity-50"
-                      />
-                    </td>
-                    <td className="py-2">
-                      <input
-                        type="time"
-                        aria-label={`${name} closes`}
-                        aria-invalid={endError ? true : undefined}
-                        aria-describedby={endError ? `hours-${i}-error` : undefined}
-                        disabled={!d.open}
-                        value={d.end}
-                        onChange={(ev) => setDay(i, { end: ev.target.value })}
-                        className="h-9 rounded-md border border-border-strong bg-surface px-2 disabled:opacity-50 aria-[invalid=true]:border-danger"
-                      />
-                      {endError ? (
-                        <p id={`hours-${i}-error`} className="text-caption font-medium text-danger">
-                          {endError}
-                        </p>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td className="py-2">
+                        <input
+                          type="time"
+                          aria-label={`${name} closes`}
+                          aria-invalid={endError ? true : undefined}
+                          aria-describedby={endError ? `hours-${i}-error` : undefined}
+                          disabled={!d.open}
+                          value={d.end}
+                          onChange={(ev) => setDay(i, { end: ev.target.value })}
+                          className="h-9 rounded-md border border-border-strong bg-surface px-2 disabled:opacity-50 aria-[invalid=true]:border-danger"
+                        />
+                        {endError ? (
+                          <p
+                            id={`hours-${i}-error`}
+                            className="text-caption font-medium text-danger"
+                          >
+                            {endError}
+                          </p>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section aria-labelledby="invoice-heading" className={section}>

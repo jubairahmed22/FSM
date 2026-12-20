@@ -43,6 +43,22 @@
 }
 
 @layer base {
+  /*
+   * Grid and flex items default to min-width: auto, so one wide child (a table, a long address,
+   * a row of tabs) widens its column and pushes the page sideways on a phone. Letting items
+   * shrink keeps wide content inside its own scroll area instead. Utilities still override this.
+   */
+  .grid > *,
+  .flex-1 {
+    min-width: 0;
+  }
+
+  /* Absolutely placed children (screen-reader-only labels) stay inside a scroll area. */
+  .overflow-x-auto,
+  .overflow-auto {
+    position: relative;
+  }
+
   html {
     background: var(--fsm-color-background);
     color: var(--fsm-color-text-primary);
