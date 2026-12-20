@@ -13,6 +13,41 @@ test.describe('[PLAT-003] office app shell', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
   });
 
+  test('bare section addresses open the section instead of a dead end', async ({ page }) => {
+    for (const [from, to] of [
+      ['/app', /\/app\/overview$/],
+      ['/app/settings', /\/app\/settings\/business$/],
+      ['/app/reports', /\/app\/insights/],
+    ] as const) {
+      await page.goto(from);
+      await expect(page).toHaveURL(to);
+    }
+  });
+
+  test('on a phone a menu button opens the navigation and closes after choosing', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/app/overview');
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+    await page.getByRole('button', { name: 'Menu' }).click();
+    const menu = page.getByRole('dialog', { name: 'Menu' });
+    await expect(menu.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(menu.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await menu.getByRole('link', { name: 'Customers' }).click();
+    await expect(page).toHaveURL(/\/app\/customers$/);
+    await expect(menu).toBeHidden();
+    // Escape closes it too.
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+  });
+
   test('shows live API readiness from the health endpoint', async ({ page }) => {
     await page.goto('/app/overview');
     await expect(page.getByTestId('api-status')).toHaveText('Connected');

@@ -174,6 +174,8 @@ export class JobsService {
       .select({
         job: jobs,
         customerName: customers.displayName,
+        customerEmail: customers.email,
+        customerPhone: customers.phone,
         requestNumber: requests.number,
         quoteNumber: quotes.number,
         createdByName: sql<
@@ -2035,6 +2037,8 @@ function parseWindow(startAt: string | null, endAt: string | null) {
 type Row = {
   job: typeof jobs.$inferSelect;
   customerName: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
   requestNumber: string | null;
   quoteNumber: string | null;
   createdByName: string | null;
@@ -2059,7 +2063,12 @@ function summary(row: Row): JobSummary {
           }
         : null,
     priority: j.priority,
-    customer: { id: j.customerId, name: row.customerName },
+    customer: {
+      id: j.customerId,
+      name: row.customerName,
+      email: row.customerEmail,
+      phone: row.customerPhone,
+    },
     serviceLocation: {
       id: j.serviceLocationId,
       label: [row.location.name, row.location.line1, row.location.city].filter(Boolean).join(', '),

@@ -16973,11 +16973,25 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "email": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "phone": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
                             "id",
-                            "name"
+                            "name",
+                            "email",
+                            "phone"
                           ],
                           "additionalProperties": false
                         },
@@ -66404,11 +66418,25 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
                   "id",
-                  "name"
+                  "name",
+                  "email",
+                  "phone"
                 ],
                 "additionalProperties": false
               },

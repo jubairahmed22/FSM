@@ -22,6 +22,8 @@ async function customerWithLocation(page: Page, org: string) {
     customerType: 'individual',
     firstName: 'Jamie',
     lastName: 'Jobs',
+    email: 'jamie.jobs@example.test',
+    phone: '+1 555 0142',
   });
   await api(page, org, `/customers/${customer.id}/locations`, {
     line1: '40 Elm St',
@@ -66,6 +68,19 @@ test.describe('[JOB-001][JOB-002][JOB-003][REQ-003] jobs and visits', () => {
     await expect(page.getByTestId('job-total')).toHaveText('$120.00');
     await expect(page.getByText('Internal — never shown to the customer.')).toBeVisible();
     await expect(page.getByRole('link', { name: request.number })).toBeVisible();
+    // Call, email or get directions straight from the job.
+    await expect(page.getByRole('link', { name: '+1 555 0142' })).toHaveAttribute(
+      'href',
+      'tel:+1 555 0142',
+    );
+    await expect(page.getByRole('link', { name: 'jamie.jobs@example.test' })).toHaveAttribute(
+      'href',
+      'mailto:jamie.jobs@example.test',
+    );
+    await expect(page.getByRole('link', { name: /Directions/ })).toHaveAttribute(
+      'href',
+      /google\.com\/maps\/search\/.*40%20Elm%20St/,
+    );
 
     // Book a visit in the organization's zone with the owner as technician.
     await page.getByRole('button', { name: 'Add visit' }).click();

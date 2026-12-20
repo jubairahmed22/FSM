@@ -395,28 +395,8 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
             </section>
           ) : null}
         </div>
-        <div className="grid content-start gap-4">
-          {j.project ? (
-            <section
-              aria-labelledby="project-heading"
-              className="grid gap-2 rounded-lg border border-border bg-surface p-4"
-            >
-              <h2 id="project-heading" className="text-title-sm font-semibold">
-                Photos and files
-              </h2>
-              <p className="text-label text-secondary" data-testid="job-media-count">
-                {j.project.mediaCount === 0
-                  ? 'Nothing added yet.'
-                  : j.project.mediaCount === 1
-                    ? '1 item in the project.'
-                    : `${j.project.mediaCount} items in the project.`}
-              </p>
-              <Link href={`/app/projects/${j.project.id}`} className={secondaryButton}>
-                <Camera aria-hidden="true" className="size-4" />
-                Open project
-              </Link>
-            </section>
-          ) : null}
+        {/* On a phone the customer, address and links come before the work below. */}
+        <div className="order-first grid content-start gap-4 lg:order-none">
           <dl className="grid content-start grid-cols-[7rem_1fr] gap-x-3 gap-y-2 rounded-lg border border-border bg-surface p-4 text-label">
             <dt className="text-secondary">Customer</dt>
             <dd>
@@ -427,8 +407,39 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
                 {j.customer.name}
               </Link>
             </dd>
+            {j.customer.phone ? (
+              <>
+                <dt className="text-secondary">Phone</dt>
+                <dd>
+                  <a href={`tel:${j.customer.phone}`} className="text-brand underline">
+                    {j.customer.phone}
+                  </a>
+                </dd>
+              </>
+            ) : null}
+            {j.customer.email ? (
+              <>
+                <dt className="text-secondary">Email</dt>
+                <dd className="break-all">
+                  <a href={`mailto:${j.customer.email}`} className="text-brand underline">
+                    {j.customer.email}
+                  </a>
+                </dd>
+              </>
+            ) : null}
             <dt className="text-secondary">Location</dt>
-            <dd>{j.serviceLocation.label}</dd>
+            <dd>
+              {j.serviceLocation.label}
+              <br />
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(j.serviceLocation.label)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-brand underline"
+              >
+                Directions<span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </dd>
             <dt className="text-secondary">Priority</dt>
             <dd data-testid="job-priority">{PRIORITY_LABELS[j.priority]}</dd>
             {duration ? (
@@ -466,6 +477,27 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
               {j.createdBy ? ` by ${j.createdBy.name}` : ''}
             </dd>
           </dl>
+          {j.project ? (
+            <section
+              aria-labelledby="project-heading"
+              className="grid gap-2 rounded-lg border border-border bg-surface p-4"
+            >
+              <h2 id="project-heading" className="text-title-sm font-semibold">
+                Photos and files
+              </h2>
+              <p className="text-label text-secondary" data-testid="job-media-count">
+                {j.project.mediaCount === 0
+                  ? 'Nothing added yet.'
+                  : j.project.mediaCount === 1
+                    ? '1 item in the project.'
+                    : `${j.project.mediaCount} items in the project.`}
+              </p>
+              <Link href={`/app/projects/${j.project.id}`} className={secondaryButton}>
+                <Camera aria-hidden="true" className="size-4" />
+                Open project
+              </Link>
+            </section>
+          ) : null}
         </div>
       </div>
     </>

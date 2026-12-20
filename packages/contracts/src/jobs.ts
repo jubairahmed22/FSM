@@ -289,7 +289,13 @@ export const JobSummarySchema = z
     /** CFG-002: the organization's own stage within `status`, if set. */
     customStatus: z.object({ id: z.uuid(), name: z.string(), archived: z.boolean() }).nullable(),
     priority: z.enum(JOB_PRIORITIES),
-    customer: Ref,
+    /** With the main contact details, so staff can call or email from the job. */
+    customer: z.object({
+      id: z.uuid(),
+      name: z.string(),
+      email: z.string().nullable(),
+      phone: z.string().nullable(),
+    }),
     serviceLocation: z.object({ id: z.uuid(), label: z.string() }),
     request: z.object({ id: z.uuid(), number: z.string() }).nullable(),
     quote: z.object({ id: z.uuid(), number: z.string(), revision: z.int() }).nullable(),
