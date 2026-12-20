@@ -121,6 +121,10 @@ export class NotificationsService {
         customerRequestEmails: patch.customerRequestEmails ?? before.customerRequestEmails,
         customerPortal: patch.customerPortal ?? before.customerPortal,
         reviewUrl: patch.reviewUrl !== undefined ? patch.reviewUrl : before.reviewUrl,
+        reviewRequestDelayDays:
+          patch.reviewRequestDelayDays !== undefined
+            ? patch.reviewRequestDelayDays
+            : before.reviewRequestDelayDays,
       };
       const keys = Object.keys(input) as (keyof NotificationSettings)[];
       if (keys.every((k) => before[k] === input[k])) return before;
@@ -131,6 +135,14 @@ export class NotificationsService {
           customerRequestEmails: input.customerRequestEmails,
           customerPortal: input.customerPortal,
           reviewUrl: input.reviewUrl,
+          reviewRequestDelayDays: input.reviewRequestDelayDays,
+          // Turning automatic requests on starts from now: jobs completed earlier are left alone.
+          reviewRequestsAutoSince:
+            input.reviewRequestDelayDays === null
+              ? null
+              : before.reviewRequestDelayDays === null
+                ? sql`now()`
+                : sql`${organizationSettings.reviewRequestsAutoSince}`,
           version: sql`${organizationSettings.version} + 1`,
         })
         .where(eq(organizationSettings.organizationId, tenant.organizationId));
@@ -154,6 +166,7 @@ export class NotificationsService {
         customerRequestEmails: organizationSettings.customerRequestEmails,
         customerPortal: organizationSettings.customerPortal,
         reviewUrl: organizationSettings.reviewUrl,
+        reviewRequestDelayDays: organizationSettings.reviewRequestDelayDays,
       })
       .from(organizationSettings)
       .where(eq(organizationSettings.organizationId, tenant.organizationId));
@@ -162,6 +175,7 @@ export class NotificationsService {
       customerRequestEmails: row?.customerRequestEmails ?? true,
       customerPortal: row?.customerPortal ?? false,
       reviewUrl: row?.reviewUrl ?? null,
+      reviewRequestDelayDays: row?.reviewRequestDelayDays ?? null,
     };
   }
 

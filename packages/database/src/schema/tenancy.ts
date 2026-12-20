@@ -283,6 +283,13 @@ export const organizationSettings = pgTable(
     /** VIS-030: where customers leave a review (an https link); review requests need one. */
     reviewUrl: text(),
     /**
+     * VIS-030: ask for a review this many days after a job is completed (0 = as soon as it is
+     * completed). Null leaves review requests to staff.
+     */
+    reviewRequestDelayDays: integer(),
+    /** When automatic review requests were turned on; jobs completed before then are left alone. */
+    reviewRequestsAutoSince: timestamp({ withTimezone: true }),
+    /**
      * QUO-007: `advisory` shows the deposit as due; `before_job` also stops a quote with an
      * unpaid deposit becoming a job unless someone records why.
      */
@@ -339,6 +346,11 @@ export const organizationSettings = pgTable(
     check('organization_settings_tax_rate_check', sql`${t.defaultTaxRate} between 0 and 100`),
     check('organization_settings_refund_threshold_check', sql`${t.refundApprovalThreshold} >= 0`),
     check('organization_settings_quote_threshold_check', sql`${t.quoteApprovalThreshold} >= 0`),
+    check(
+      'organization_settings_review_delay_check',
+      sql`${t.reviewRequestDelayDays} between 0 and 30
+        and (${t.reviewRequestDelayDays} is null) = (${t.reviewRequestsAutoSince} is null)`,
+    ),
     check(
       'organization_settings_invoice_due_days_check',
       sql`${t.invoiceDueDays} between 0 and 365`,

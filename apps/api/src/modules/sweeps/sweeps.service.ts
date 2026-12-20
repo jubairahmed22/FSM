@@ -24,6 +24,7 @@ import { emailPreferencesUrl } from '../../common/email-preferences-token.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
 import { DATABASE } from '../../database/database.module.js';
 import { expireQuoteIfDue } from '../quotes/quote-sharing.service.js';
+import { sendAutomaticReviewRequest } from '../jobs/review-requests.service.js';
 import { requestWatermarkRemoval } from '../sharing/sharing.service.js';
 
 const BATCH = 200;
@@ -32,14 +33,17 @@ export interface SweepResult {
   quotesExpired: number;
   remindersQueued: number;
   watermarkRemovalsQueued: number;
+  reviewRequestsSent: number;
 }
 
 /**
  * PRD 15.3 / PRD 7.2: the fixed, time-based rules. Every few minutes it expires quotes whose
- * validity date has passed and queues the day-before reminder for booked visits. Due work is
- * read across organizations through two narrow database functions; each item is then changed
- * inside its own organization's scope with a conditional update, so two API instances running
- * the sweep at once still change and send each item only once.
+ * validity date has passed, queues the day-before reminder for booked visits, queues deletion
+ * of the logo copies of expired watermarked gallery links, and sends review requests the
+ * business set to go out after completion. Due work is read across organizations through
+ * narrow database functions; each item is then changed inside its own organization's scope
+ * with a conditional update or a row lock, so two API instances running the sweep at once
+ * still change and send each item only once.
  */
 @Injectable()
 export class SweepsService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -67,7 +71,7 @@ export class SweepsService implements OnApplicationBootstrap, OnApplicationShutd
     if (this.running) return;
     this.running = this.runOnce()
       .then((r) => {
-        if (r.quotesExpired || r.remindersQueued || r.watermarkRemovalsQueued) {
+        if (Object.values(r).some((n) => n > 0)) {
           this.logger.log(r, 'sweep finished');
         }
       })
@@ -84,7 +88,26 @@ export class SweepsService implements OnApplicationBootstrap, OnApplicationShutd
       quotesExpired: await this.expireQuotes(onlyOrganizationId),
       remindersQueued: await this.queueReminders(onlyOrganizationId),
       watermarkRemovalsQueued: await this.queueWatermarkRemovals(onlyOrganizationId),
+      reviewRequestsSent: await this.sendReviewRequests(onlyOrganizationId),
     };
+  }
+
+  /** VIS-030: review requests the business asked to go out a set time after completion. */
+  private async sendReviewRequests(only?: string) {
+    const due = await this.database.db.execute<{ organization_id: string; job_id: string }>(
+      sql`select * from jobs_due_for_review_request(${BATCH})`,
+    );
+    let count = 0;
+    for (const row of due.rows) {
+      if (only && row.organization_id !== only) continue;
+      const sent = await withTenant(
+        this.database.db,
+        { organizationId: row.organization_id },
+        (tx) => sendAutomaticReviewRequest(tx, this.config, row.organization_id, row.job_id),
+      );
+      if (sent) count += 1;
+    }
+    return count;
   }
 
   /** VIS-010: watermarked copies of expired (or turned-off) gallery links are deleted. */

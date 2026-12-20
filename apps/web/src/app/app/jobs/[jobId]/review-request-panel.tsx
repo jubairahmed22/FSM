@@ -24,6 +24,7 @@ export function ReviewRequestPanel({
   jobId,
   status,
   requestedAtLabel,
+  scheduledForLabel,
   canSend,
   canManageSettings,
 }: {
@@ -32,6 +33,8 @@ export function ReviewRequestPanel({
   status: ReviewRequestStatus;
   /** The request time in the organization's format, formatted on the server. */
   requestedAtLabel: string | null;
+  /** When the automatic request goes out, in the organization's format; null when none. */
+  scheduledForLabel: string | null;
   canSend: boolean;
   canManageSettings: boolean;
 }) {
@@ -79,7 +82,10 @@ export function ReviewRequestPanel({
       {request ? (
         <div className="grid gap-1 text-label">
           <p>
-            Asked by {request.requestedBy.name} on {requestedAtLabel ?? request.requestedAt}
+            {request.requestedBy
+              ? `Asked by ${request.requestedBy.name}`
+              : 'Sent automatically after completion'}{' '}
+            on {requestedAtLabel ?? request.requestedAt}
             {request.recipientEmail ? ` · ${request.recipientEmail}` : ''}
           </p>
           <div>
@@ -91,10 +97,17 @@ export function ReviewRequestPanel({
         </div>
       ) : (
         <>
-          <p className="text-label text-secondary">
-            Email the customer your review link. Everyone gets the same link, whatever their
-            experience.
-          </p>
+          {status.scheduledFor ? (
+            <p className="text-label" data-testid="review-scheduled">
+              Goes out automatically on {scheduledForLabel ?? status.scheduledFor}.
+              {canSend ? ' You can send it now instead.' : ''}
+            </p>
+          ) : (
+            <p className="text-label text-secondary">
+              Email the customer your review link. Everyone gets the same link, whatever their
+              experience.
+            </p>
+          )}
           {hint ? (
             <p className="text-label text-secondary">
               {hint}{' '}
@@ -113,7 +126,7 @@ export function ReviewRequestPanel({
                 disabled={busy || status.blocker !== null}
                 onClick={() => void send()}
               >
-                Ask for a review
+                {status.scheduledFor ? 'Send now' : 'Ask for a review'}
               </button>
             </div>
           ) : null}

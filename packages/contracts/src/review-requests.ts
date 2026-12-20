@@ -22,7 +22,9 @@ export const ReviewRequestStatusSchema = z
       .object({
         id: z.uuid(),
         requestedAt: Instant,
-        requestedBy: z.object({ id: z.uuid(), name: z.string() }),
+        /** Null when the request went out automatically after completion. */
+        requestedBy: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+        automatic: z.boolean(),
         recipientEmail: z.string().nullable(),
         delivery: z.object({
           status: z.enum(NOTIFICATION_STATUSES),
@@ -32,6 +34,11 @@ export const ReviewRequestStatusSchema = z
       .nullable(),
     /** Why a request cannot be sent now; null when it can. */
     blocker: z.enum(REVIEW_REQUEST_BLOCKERS).nullable(),
+    /**
+     * When the request will go out automatically, if the business turned that on and this job
+     * qualifies; null otherwise. Staff can still send it sooner.
+     */
+    scheduledFor: Instant.nullable(),
   })
   .meta({ id: 'ReviewRequestStatus' });
 

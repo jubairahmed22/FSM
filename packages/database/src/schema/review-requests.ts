@@ -22,9 +22,8 @@ export const reviewRequests = pgTable(
     messageId: uuid()
       .notNull()
       .references(() => notificationMessages.id),
-    requestedByUserId: uuid()
-      .notNull()
-      .references(() => users.id),
+    /** Who asked; null when the request went out automatically after completion. */
+    requestedByUserId: uuid().references(() => users.id),
     ...timestamps(),
   },
   (t) => [

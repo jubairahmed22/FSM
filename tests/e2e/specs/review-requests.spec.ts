@@ -64,4 +64,54 @@ test.describe('[VIS-030] review requests', () => {
     await page.goto(`/app/customers/${customer.id}?tab=activity`);
     await expect(page.getByText('Asked for a review').first()).toBeVisible();
   });
+
+  test('an owner turns on automatic requests and the job page says when it goes out', async ({
+    page,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Steady Roofing');
+    const org = user.organization.id;
+    await page.goto('/app/settings/notifications');
+    const delay = page.getByLabel('Ask automatically');
+    // Needs a review link first.
+    await expect(delay).toBeDisabled();
+    await page.getByLabel('Review page link').fill('https://reviews.example.test/steady');
+    await page.getByRole('button', { name: 'Save review link' }).click();
+    await expect(page.getByText('Review link saved.', { exact: false })).toBeVisible();
+    await delay.selectOption('3');
+    await expect(
+      page.getByText('starting with jobs completed from now on', { exact: false }),
+    ).toBeVisible();
+    await expectNoA11yViolations(page);
+
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Ana',
+      lastName: 'Roof',
+      email: 'ana.roof@example.test',
+    });
+    const location = await api<{ id: string }>(page, org, `/customers/${customer.id}/locations`, {
+      line1: '2 Slate Lane',
+      city: 'Springfield',
+      countryCode: 'US',
+    });
+    const job = await api<{ id: string; version: number }>(page, org, '/jobs', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Re-roof',
+    });
+    await api(page, org, `/jobs/${job.id}/complete`, { version: job.version });
+
+    await page.goto(`/app/jobs/${job.id}`);
+    const panel = page.getByTestId('review-request');
+    await expect(panel).toContainText('Goes out automatically on');
+    await panel.getByRole('button', { name: 'Send now' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Send request' }).click();
+    await expect(panel).toContainText('Asked by');
+    await expect(panel).not.toContainText('Goes out automatically');
+
+    // Turning it off again.
+    await page.goto('/app/settings/notifications');
+    await page.getByLabel('Ask automatically').selectOption('');
+    await expect(page.getByText('Automatic review requests are off.')).toBeVisible();
+  });
 });

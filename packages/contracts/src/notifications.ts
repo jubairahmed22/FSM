@@ -45,6 +45,12 @@ export const NotificationSettingsSchema = z
       .url({ protocol: /^https$/, error: 'Use a full https:// link' })
       .max(500)
       .nullable(),
+    /**
+     * VIS-030: email the review link automatically this many days after a job is completed
+     * (0 = as soon as it is completed). Null leaves review requests to staff. Applies only to
+     * jobs completed after it was turned on, and needs a review link.
+     */
+    reviewRequestDelayDays: z.int().min(0).max(30).nullable(),
   })
   .meta({ id: 'NotificationSettings' });
 

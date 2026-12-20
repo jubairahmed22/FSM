@@ -484,6 +484,13 @@
       "when": 1797792051326,
       "tag": "0068_collaborator_comment_emails",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797794856963,
+      "tag": "0069_automatic_review_requests",
+      "breakpoints": true
     }
   ]
 }

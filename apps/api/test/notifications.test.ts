@@ -177,6 +177,7 @@ describe('[NOT-001] [NOT-002] notifications', () => {
       customerRequestEmails: true,
       customerPortal: false,
       reviewUrl: null,
+      reviewRequestDelayDays: null,
     });
     await s.owner.agent
       .put('/api/v1/settings/notifications')

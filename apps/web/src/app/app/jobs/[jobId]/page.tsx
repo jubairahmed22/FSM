@@ -229,6 +229,7 @@ export default async function JobPage({ params }: { params: Promise<{ jobId: str
               jobId={j.id}
               status={review}
               requestedAtLabel={review.request ? fmt(review.request.requestedAt) : null}
+              scheduledForLabel={review.scheduledFor ? fmt(review.scheduledFor) : null}
               canSend={canUpdate}
               canManageSettings={permissions.includes('organization.settings.manage')}
             />

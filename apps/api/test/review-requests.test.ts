@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { SweepsService } from '../src/modules/sweeps/sweeps.service.js';
 import { fixtures } from './fixtures.js';
 import { createTestApp } from './helpers.js';
 
@@ -46,7 +47,7 @@ describe('[VIS-030] review requests after a completed job, without gating (C.5.9
         .send({ customerId: customer.id, serviceLocationId: location.id, title: 'Fence' })
         .expect(201)
     ).body;
-    return { owner, h, job, customer };
+    return { owner, h, job, customer, location };
   }
 
   it('asks once per completed job, with the organization link, and records who asked', async () => {
@@ -56,6 +57,7 @@ describe('[VIS-030] review requests after a completed job, without gating (C.5.9
     expect((await owner.agent.get(path).set(h).expect(200)).body).toEqual({
       request: null,
       blocker: 'job_not_completed',
+      scheduledFor: null,
     });
     await owner.agent
       .post(path)
@@ -90,6 +92,7 @@ describe('[VIS-030] review requests after a completed job, without gating (C.5.9
       blocker: 'already_requested',
       request: {
         requestedBy: { name: 'Olive Owner' },
+        automatic: false,
         recipientEmail: 'rae@example.test',
         delivery: { status: 'queued', suppressReason: null },
       },
@@ -171,5 +174,149 @@ describe('[VIS-030] review requests after a completed job, without gating (C.5.9
       'no_customer_email',
     );
     await noEmail.owner.agent.post(path).set(noEmail.h).expect(409);
+  });
+
+  it('asks automatically a set number of days after completion, only for jobs completed after it was turned on', async () => {
+    const { owner, h, job, customer, location } = await setup({ email: 'auto@example.test' });
+    const sweeps = app.get(SweepsService);
+    const path = `/api/v1/jobs/${job.id}/review-request`;
+    const settingsPath = '/api/v1/settings/notifications';
+
+    // A job completed before the setting existed is never asked automatically.
+    const earlierJob = (
+      await owner.agent
+        .post('/api/v1/jobs')
+        .set(h)
+        .send({
+          customerId: customer.id,
+          serviceLocationId: location.id,
+          title: 'Gate',
+        })
+        .expect(201)
+    ).body;
+    await sql.query(
+      `update jobs set status = 'completed', status_changed_at = now() - interval '10 days'
+        where id = $1`,
+      [earlierJob.id],
+    );
+
+    // The delay is at most 30 days.
+    await owner.agent.put(settingsPath).set(h).send({ reviewRequestDelayDays: 31 }).expect(422);
+    const on = await owner.agent
+      .put(settingsPath)
+      .set(h)
+      .send({ reviewUrl: 'https://reviews.example.test/auto', reviewRequestDelayDays: 3 })
+      .expect(200);
+    expect(on.body.reviewRequestDelayDays).toBe(3);
+    const since = (
+      await sql.query(
+        `select review_requests_auto_since from organization_settings where organization_id = $1`,
+        [owner.organizationId],
+      )
+    ).rows[0].review_requests_auto_since as Date;
+    expect(since).toBeInstanceOf(Date);
+
+    // Changing the delay keeps the start date.
+    await owner.agent.put(settingsPath).set(h).send({ reviewRequestDelayDays: 2 }).expect(200);
+    const kept = (
+      await sql.query(
+        `select review_requests_auto_since from organization_settings where organization_id = $1`,
+        [owner.organizationId],
+      )
+    ).rows[0].review_requests_auto_since as Date;
+    expect(kept.getTime()).toBe(since.getTime());
+
+    await sql.query(
+      `update jobs set status = 'completed', status_changed_at = now() + interval '1 second'
+        where id = $1`,
+      [job.id],
+    );
+    const pending = (await owner.agent.get(path).set(h).expect(200)).body;
+    expect(pending.request).toBeNull();
+    expect(pending.blocker).toBeNull();
+    const changedAt = (
+      await sql.query(`select status_changed_at from jobs where id = $1`, [job.id])
+    ).rows[0].status_changed_at as Date;
+    expect(new Date(pending.scheduledFor).getTime()).toBe(changedAt.getTime() + 2 * 86_400_000);
+
+    // Not due yet.
+    expect((await sweeps.runOnce(owner.organizationId)).reviewRequestsSent).toBe(0);
+
+    // Once the delay has passed, the sweep sends it once.
+    await sql.query(
+      `update jobs set status_changed_at = now() - interval '2 days 1 minute' where id = $1`,
+      [job.id],
+    );
+    // Keep the completion after the start date.
+    await sql.query(
+      `update organization_settings set review_requests_auto_since = now() - interval '3 days'
+        where organization_id = $1`,
+      [owner.organizationId],
+    );
+    expect((await sweeps.runOnce(owner.organizationId)).reviewRequestsSent).toBe(1);
+    expect((await sweeps.runOnce(owner.organizationId)).reviewRequestsSent).toBe(0);
+
+    const sent = (await owner.agent.get(path).set(h).expect(200)).body;
+    expect(sent).toMatchObject({
+      blocker: 'already_requested',
+      scheduledFor: null,
+      request: {
+        automatic: true,
+        requestedBy: null,
+        recipientEmail: 'auto@example.test',
+        delivery: { status: 'queued' },
+      },
+    });
+    const audit = await sql.query(
+      `select actor_type, metadata from audit_events
+        where entity_id = $1 and action = 'job.review_requested'`,
+      [job.id],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].actor_type).toBe('system');
+    expect(audit.rows[0].metadata).toMatchObject({ automatic: true });
+
+    // The job completed ten days before it was turned on was left alone.
+    expect(
+      (await owner.agent.get(`/api/v1/jobs/${earlierJob.id}/review-request`).set(h).expect(200))
+        .body,
+    ).toMatchObject({ request: null, scheduledFor: null });
+
+    // Turning it off clears the start date; nothing more goes out.
+    const off = await owner.agent
+      .put(settingsPath)
+      .set(h)
+      .send({ reviewRequestDelayDays: null })
+      .expect(200);
+    expect(off.body.reviewRequestDelayDays).toBeNull();
+    const cleared = await sql.query(
+      `select review_requests_auto_since from organization_settings where organization_id = $1`,
+      [owner.organizationId],
+    );
+    expect(cleared.rows[0].review_requests_auto_since).toBeNull();
+  });
+
+  it('does not send an automatic request after staff already asked', async () => {
+    const { owner, h, job } = await setup({ email: 'manual@example.test' });
+    await owner.agent
+      .put('/api/v1/settings/notifications')
+      .set(h)
+      .send({ reviewUrl: 'https://reviews.example.test/m', reviewRequestDelayDays: 0 })
+      .expect(200);
+    await sql.query(
+      `update jobs set status = 'completed', status_changed_at = now() + interval '1 second'
+        where id = $1`,
+      [job.id],
+    );
+    await owner.agent.post(`/api/v1/jobs/${job.id}/review-request`).set(h).expect(200);
+    await sql.query(`update jobs set status_changed_at = now() where id = $1`, [job.id]);
+    await sql.query(
+      `update organization_settings set review_requests_auto_since = now() - interval '1 day'
+        where organization_id = $1`,
+      [owner.organizationId],
+    );
+    expect((await app.get(SweepsService).runOnce(owner.organizationId)).reviewRequestsSent).toBe(0);
+    const rows = await sql.query(`select 1 from review_requests where job_id = $1`, [job.id]);
+    expect(rows.rows).toHaveLength(1);
   });
 });
