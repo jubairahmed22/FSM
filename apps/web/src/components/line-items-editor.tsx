@@ -107,7 +107,7 @@ export function LineItemsEditor({
         taxRate.trim(),
         digits,
       ),
-    [lines, taxRate, digits],
+    [lines, taxRate, digits, allowOptional],
   );
   const money = (amount: string) => formatMoney(amount, currency, locale);
 
