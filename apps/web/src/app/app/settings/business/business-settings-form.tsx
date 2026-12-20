@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { BusinessSettings } from '@fsm/contracts';
 import { displayFormatter, PAYMENT_PROVIDER_LABELS } from '@fsm/domain';
 import { Field, FormAlert, PrimaryButton, Select, TextInput } from '@/components/form';
@@ -61,6 +61,16 @@ export function BusinessSettingsForm({
   const router = useRouter();
   const { toast } = useFeedback();
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
+  /** What the server last confirmed, to tell whether anything is unsaved. */
+  const [saved, setSaved] = useState<Draft>(() => toDraft(initial));
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  useEffect(() => {
+    if (!dirty) return;
+    // Ask before leaving the page with unsaved changes.
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   const [logoUrl, setLogoUrl] = useState(initial.logoUrl);
   const [nextNumbers, setNextNumbers] = useState(() => ({
     numbers: initial.nextDocumentNumbers,
@@ -107,6 +117,7 @@ export function BusinessSettingsForm({
     );
     if (result.ok) {
       setDraft(toDraft(result.data));
+      setSaved(toDraft(result.data));
       setNextNumbers({
         numbers: result.data.nextDocumentNumbers,
         prefixes: result.data.documentPrefixes,
@@ -671,12 +682,30 @@ export function BusinessSettingsForm({
       </fieldset>
 
       {canManage ? (
-        <div className="flex items-center gap-3">
+        // Pinned to the bottom of the screen while the form is in view, so saving never needs
+        // a scroll to the end of a long page.
+        <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-3 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur md:mx-0 md:rounded-t-lg md:border-x">
           <PrimaryButton pending={state.kind === 'saving'}>
             {state.kind === 'saving' ? 'Saving…' : 'Save settings'}
           </PrimaryButton>
+          {dirty && state.kind !== 'saving' ? (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(saved);
+                setErrors({});
+              }}
+              className="h-10 rounded-md px-3 text-label font-medium text-secondary hover:bg-surface-muted hover:text-primary"
+            >
+              Discard changes
+            </button>
+          ) : null}
           <p role="status" className="text-label text-secondary">
-            {state.kind === 'saved' ? `Saved at ${state.at}.` : ''}
+            {state.kind === 'saved' && !dirty
+              ? `Saved at ${state.at}.`
+              : dirty
+                ? 'You have unsaved changes.'
+                : ''}
           </p>
         </div>
       ) : null}

@@ -30,24 +30,69 @@ const MAX_AGE_MS = 72 * 60 * 60 * 1000;
 /** Visit details saved per refresh, at most. */
 export const MAX_DETAILS = 20;
 
+/** A read or write that has not finished by now is treated as stuck. */
+const STUCK_MS = 3_000;
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
   dbPromise ??= new Promise((resolve, reject) => {
     const open = indexedDB.open(DB, 1);
     open.onupgradeneeded = () => open.result.createObjectStore(STORE);
-    open.onsuccess = () => resolve(open.result);
+    open.onsuccess = () => {
+      const conn = open.result;
+      // Another tab upgrading the database needs this connection out of its way.
+      conn.onversionchange = () => {
+        conn.close();
+        dbPromise = null;
+      };
+      resolve(conn);
+    };
     open.onerror = () => reject(open.error);
   });
   return dbPromise;
 }
 
-async function tx<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>) {
-  const store = (await db()).transaction(STORE, mode).objectStore(STORE);
+/** Drops the connection so the next call opens a fresh one. */
+function resetDb() {
+  const stale = dbPromise;
+  dbPromise = null;
+  void stale?.then((conn) => conn.close()).catch(() => undefined);
+}
+
+function once<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
-    const request = fn(store);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    const timer = setTimeout(() => reject(new Error('field cache did not answer')), STUCK_MS);
+    db()
+      .then((conn) => {
+        const request = fn(conn.transaction(STORE, mode).objectStore(STORE));
+        request.onsuccess = () => {
+          clearTimeout(timer);
+          resolve(request.result);
+        };
+        request.onerror = () => {
+          clearTimeout(timer);
+          reject(request.error);
+        };
+      })
+      .catch((error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      });
   });
+}
+
+/**
+ * One read or write. A connection can stall, for example while the page that was just left
+ * still holds it, so a stuck call reopens the database and tries once more rather than leaving
+ * the technician looking at "Loading…" with no signal.
+ */
+async function tx<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>) {
+  try {
+    return await once(mode, fn);
+  } catch {
+    resetDb();
+    return once(mode, fn);
+  }
 }
 
 async function get<T>(key: string): Promise<Cached<T> | null> {

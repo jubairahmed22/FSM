@@ -104,4 +104,25 @@ test.describe('[ORG-002][CFG-001][PLAT-008] business settings and audit log', ()
     await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
     await expect(page.getByText('No logo')).toBeVisible();
   });
+
+  test('unsaved changes are flagged next to a save button that stays in reach, and can be discarded', async ({
+    page,
+  }) => {
+    await signUpWithOrganization(page, 'Sticky Plumbing');
+    await page.goto('/app/settings/business');
+    const status = page.getByRole('status').filter({ hasText: /unsaved|Saved at/ });
+    await expect(status).toHaveCount(0);
+    const name = page.getByLabel('Business name');
+    await name.fill('Sticky Plumbing & Heating');
+    await expect(page.getByText('You have unsaved changes.')).toBeVisible();
+    // The save button is on screen without scrolling to the end of the form.
+    await expect(page.getByRole('button', { name: 'Save settings' })).toBeInViewport();
+    await page.getByRole('button', { name: 'Discard changes' }).click();
+    await expect(name).toHaveValue('Sticky Plumbing');
+    await expect(page.getByText('You have unsaved changes.')).toHaveCount(0);
+    await name.fill('Sticky Plumbing Co');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByText(/^Saved at/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Discard changes' })).toHaveCount(0);
+  });
 });
