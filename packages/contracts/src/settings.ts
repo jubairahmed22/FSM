@@ -108,6 +108,11 @@ const SettingsFields = {
    * default) turns the approval step off.
    */
   refundApprovalThreshold: DecimalAmountSchema.nullable(),
+  /**
+   * PRD 5.2: quotes totalling at least this need someone with "Approve quotes internally" before
+   * they are sent. Null (the default) turns the approval step off.
+   */
+  quoteApprovalThreshold: DecimalAmountSchema.nullable(),
 };
 
 export const BusinessSettingsSchema = z
@@ -141,6 +146,7 @@ export const UpdateBusinessSettingsSchema = z
     depositPolicy: true,
     onlinePayments: true,
     refundApprovalThreshold: true,
+    quoteApprovalThreshold: true,
   })
   .meta({ id: 'UpdateBusinessSettings' });
 

@@ -10,6 +10,7 @@ import { apiGet, requireActiveOrganization, requireMe } from '@/lib/api';
 import { ITEM_TYPE_LABELS, QuoteStatusBadge } from '../status';
 import { LinkedJobs } from '../../jobs/linked-jobs';
 import { ConvertToJobAction } from './convert-action';
+import { ApprovalPanel } from './approval-panel';
 import { DepositPanel } from './deposit-panel';
 import { SharingActions } from './sharing-actions';
 import { VoidQuoteAction } from './void-action';
@@ -45,6 +46,10 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
   const date = (iso: string) => dates.day(iso);
   const fmt = (iso: string) => dates.dateTime(iso);
   const showCost = q.lines.some((l) => l.unitCost);
+  const canApprove = permissions.includes('quote.approve_internal');
+  const approval = q.internalApproval;
+  const showApproval = approval.required && checkQuoteAction(q.status, 'send').ok;
+  const awaitingApproval = showApproval && !approval.approved;
 
   return (
     <>
@@ -65,6 +70,7 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
               quote={q}
               customerEmail={customer?.email ?? null}
               canSend={permissions.includes('quote.send')}
+              sendBlocked={awaitingApproval && !canApprove}
               canRevise={permissions.includes('quote.create')}
             />
             {q.status === 'draft' ? (
@@ -94,6 +100,17 @@ export default async function QuotePage({ params }: { params: Promise<{ quoteId:
           </span>
         ) : null}
       </div>
+      {showApproval && approval.threshold ? (
+        <ApprovalPanel
+          organizationId={organization.id}
+          quote={q}
+          thresholdText={money(approval.threshold)}
+          approvedAtText={approval.approvedAt ? fmt(approval.approvedAt) : null}
+          requestedAtText={approval.requestedAt ? fmt(approval.requestedAt) : null}
+          canApprove={canApprove}
+          canRequest={permissions.includes('quote.create')}
+        />
+      ) : null}
       {q.voidReason ? (
         <p className="mb-6 rounded-md border border-border bg-surface-muted p-3 text-body">
           <span className="font-medium">Voided:</span> {q.voidReason}

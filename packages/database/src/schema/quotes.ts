@@ -88,6 +88,15 @@ export const quotes = pgTable(
     firstViewedAt: timestamp({ withTimezone: true }),
     lastViewedAt: timestamp({ withTimezone: true }),
     voidReason: text(),
+    /**
+     * PRD 5.2: the quote version an approver signed off. Any later edit raises `version`, so the
+     * approval no longer matches and is needed again.
+     */
+    internalApprovedVersion: integer(),
+    internalApprovedByUserId: uuid().references(() => users.id),
+    internalApprovedAt: timestamp({ withTimezone: true }),
+    /** When someone without approval rights last asked for it. */
+    internalApprovalRequestedAt: timestamp({ withTimezone: true }),
     createdByUserId: uuid().references(() => users.id),
     version: integer().notNull().default(1),
     ...timestamps(),

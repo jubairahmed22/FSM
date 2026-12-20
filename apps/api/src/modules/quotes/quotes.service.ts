@@ -65,6 +65,7 @@ import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
 import { resolveCustomerPrices } from '../catalog/price-books.service.js';
 import { likeEscape } from '../customers/customer-rules.js';
+import { internalApprovalOf } from './quote-approval.js';
 
 /** The organization's calendar date. */
 const orgToday = (organizationId: string) =>
@@ -298,6 +299,7 @@ export class QuotesService {
     return {
       ...detail(row, lines, tenant.permissions.has('service.manage')),
       depositStatus: await this.depositStatus(tx, tenant, row.quote, responses),
+      internalApproval: await internalApprovalOf(tx, tenant.organizationId, row.quote),
       link: link
         ? {
             createdAt: link.createdAt.toISOString(),
@@ -887,7 +889,7 @@ function detail(
   row: Row,
   lines: (typeof quoteLineItems.$inferSelect)[],
   showCost: boolean,
-): Omit<Quote, 'link' | 'responses' | 'depositStatus'> {
+): Omit<Quote, 'link' | 'responses' | 'depositStatus' | 'internalApproval'> {
   const q = row.quote;
   const digits = currencyMinorDigits(q.currency);
   return {

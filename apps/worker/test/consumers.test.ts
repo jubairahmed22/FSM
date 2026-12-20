@@ -577,5 +577,28 @@ describe('[FIN-006] [NOT-001] payment receipt, payment alert and new request con
     expect(sent[2]!.subject).toBe('New web request REQ-0003 from Robin');
     expect(sent[2]!.text).not.toContain('Phone:');
     expect(sent[2]!.html).toContain('Radiator &#60;cold&#62;');
+
+    await process({
+      data: {
+        ...base,
+        aggregateType: 'quote',
+        eventId: `evt-${Date.now()}-${Math.random()}`,
+        eventType: 'quote.approval_email_requested',
+        payload: {
+          to: 'olive@example.test',
+          organizationDisplayName: 'Acme',
+          recipientName: 'Olive',
+          requesterName: 'Dee',
+          quoteNumber: 'Q-0007',
+          title: 'Boiler <large>',
+          total: '£1,500.00',
+          quoteUrl: 'http://localhost:3000/app/quotes/0190a0a0-0000-7000-8000-000000000006',
+        },
+      },
+    } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(4);
+    expect(sent[3]!.subject).toBe('Approval needed: quote Q-0007, Boiler <large>');
+    expect(sent[3]!.text).toContain('Dee asked you to approve quote Q-0007 (£1,500.00)');
+    expect(sent[3]!.html).toContain('Boiler &#60;large&#62;');
   });
 });

@@ -543,6 +543,26 @@ export function BusinessSettingsForm({
                 error={e('refundApprovalThreshold')}
               />
             </Field>
+            <Field
+              id="quoteApprovalThreshold"
+              label="Internal approval for quotes of"
+              hint="Quotes of this amount or more must be approved by someone with “Approve quotes internally” before they are sent. Leave empty for no approval step."
+              error={e('quoteApprovalThreshold')}
+            >
+              <TextInput
+                id="quoteApprovalThreshold"
+                inputMode="decimal"
+                placeholder="No approval step"
+                value={draft.quoteApprovalThreshold ?? ''}
+                onChange={(ev) =>
+                  set(
+                    'quoteApprovalThreshold',
+                    ev.target.value.trim() === '' ? null : ev.target.value,
+                  )
+                }
+                error={e('quoteApprovalThreshold')}
+              />
+            </Field>
             {draft.paymentProvider ? (
               <div className="grid content-start gap-1">
                 <label className="inline-flex items-center gap-2 font-medium">

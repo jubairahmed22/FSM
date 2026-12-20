@@ -233,6 +233,19 @@ export const QuoteSchema = QuoteSummarySchema.extend({
     .nullable(),
   /** Customer responses, newest first (QUO-004). */
   responses: z.array(QuoteResponseSchema),
+  /**
+   * PRD 5.2: whether this quote needs someone with "Approve quotes internally" before it is sent,
+   * and whether its current version has that approval.
+   */
+  internalApproval: z.object({
+    required: z.boolean(),
+    /** The business's approval amount, or null when the step is off. */
+    threshold: z.string().nullable(),
+    approved: z.boolean(),
+    approvedBy: Ref.nullable(),
+    approvedAt: z.iso.datetime({ offset: true }).nullable(),
+    requestedAt: z.iso.datetime({ offset: true }).nullable(),
+  }),
   createdBy: Ref.nullable(),
   version: z.int(),
   updatedAt: z.iso.datetime({ offset: true }),
@@ -320,6 +333,10 @@ const Recipient = z
 export const SendQuoteSchema = z
   .object({ version: z.int().min(1), email: Recipient })
   .meta({ id: 'SendQuote' });
+
+export const QuoteVersionSchema = z
+  .object({ version: z.int().min(1) })
+  .meta({ id: 'QuoteVersion' });
 
 export const ShareQuoteSchema = z.object({ email: Recipient }).meta({ id: 'ShareQuote' });
 
@@ -518,6 +535,29 @@ export const quoteRoutes = {
     access: send,
     request: { params, body: SendQuoteSchema },
     responses: { 200: QuoteSharedSchema },
+    errors: [404, 409],
+  }),
+  approveInternally: defineRoute({
+    operationId: 'approveQuoteInternally',
+    method: 'post',
+    path: '/quotes/{quoteId}/internal-approval',
+    summary:
+      'Approve the current version of a quote for sending (PRD 5.2); a later edit needs approval again',
+    tags: ['Quotes'],
+    access: { kind: 'organization', permission: 'quote.approve_internal' },
+    request: { params, body: QuoteVersionSchema },
+    responses: { 200: QuoteSchema },
+    errors: [404, 409],
+  }),
+  requestInternalApproval: defineRoute({
+    operationId: 'requestQuoteApproval',
+    method: 'post',
+    path: '/quotes/{quoteId}/internal-approval/request',
+    summary: 'Ask the people who approve quotes to approve this one; they are emailed',
+    tags: ['Quotes'],
+    access: { kind: 'organization', permission: 'quote.create' },
+    request: { params, body: QuoteVersionSchema },
+    responses: { 200: QuoteSchema },
     errors: [404, 409],
   }),
   share: defineRoute({

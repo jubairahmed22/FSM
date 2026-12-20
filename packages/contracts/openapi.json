@@ -25495,6 +25495,7 @@
                 "payment_receipt",
                 "payment_received",
                 "new_request",
+                "quote_approval",
                 "test"
               ]
             }
@@ -25569,6 +25570,7 @@
                             "payment_receipt",
                             "payment_received",
                             "new_request",
+                            "quote_approval",
                             "test"
                           ]
                         },
@@ -25580,7 +25582,8 @@
                                 "schedule",
                                 "quote_responses",
                                 "payments",
-                                "new_requests"
+                                "new_requests",
+                                "quote_approvals"
                               ]
                             },
                             {
@@ -38340,6 +38343,266 @@
         ],
         "x-access": "organization",
         "x-permission": "payment.record"
+      }
+    },
+    "/quotes/{quoteId}/internal-approval": {
+      "post": {
+        "operationId": "approveQuoteInternally",
+        "summary": "Approve the current version of a quote for sending (PRD 5.2); a later edit needs approval again",
+        "tags": [
+          "Quotes"
+        ],
+        "parameters": [
+          {
+            "name": "quoteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "quote.approve_internal",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteVersion"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/quotes/{quoteId}/internal-approval/request": {
+      "post": {
+        "operationId": "requestQuoteApproval",
+        "summary": "Ask the people who approve quotes to approve this one; they are emailed",
+        "tags": [
+          "Quotes"
+        ],
+        "parameters": [
+          {
+            "name": "quoteId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Organization-Id",
+            "in": "header",
+            "required": true,
+            "description": "Organization to act in. Access comes from your membership, never from this header alone.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quote"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict with current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "organization",
+        "x-permission": "quote.create",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteVersion"
+              }
+            }
+          }
+        }
       }
     },
     "/quotes/{quoteId}/link/revoke": {
@@ -51758,6 +52021,16 @@
                   }
                 ]
               },
+              "quoteApprovalThreshold": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DecimalAmount"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "nextDocumentNumbers": {
                 "type": "object",
                 "properties": {
@@ -51833,6 +52106,7 @@
               "depositPolicy",
               "onlinePayments",
               "refundApprovalThreshold",
+              "quoteApprovalThreshold",
               "nextDocumentNumbers",
               "paymentProvider",
               "logoUrl",
@@ -67939,6 +68213,7 @@
                   "payment_receipt",
                   "payment_received",
                   "new_request",
+                  "quote_approval",
                   "test"
                 ]
               },
@@ -67950,7 +68225,8 @@
                       "schedule",
                       "quote_responses",
                       "payments",
-                      "new_requests"
+                      "new_requests",
+                      "quote_approvals"
                     ]
                   },
                   {
@@ -68128,7 +68404,8 @@
                   "schedule",
                   "quote_responses",
                   "payments",
-                  "new_requests"
+                  "new_requests",
+                  "quote_approvals"
                 ]
               },
               "label": {
@@ -73101,6 +73378,81 @@
                   "$ref": "#/$defs/QuoteResponse"
                 }
               },
+              "internalApproval": {
+                "type": "object",
+                "properties": {
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "threshold": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "approved": {
+                    "type": "boolean"
+                  },
+                  "approvedBy": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "approvedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "requestedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "required",
+                  "threshold",
+                  "approved",
+                  "approvedBy",
+                  "approvedAt",
+                  "requestedAt"
+                ],
+                "additionalProperties": false
+              },
               "createdBy": {
                 "anyOf": [
                   {
@@ -73165,6 +73517,7 @@
               "voidReason",
               "link",
               "responses",
+              "internalApproval",
               "createdBy",
               "version",
               "updatedAt"
@@ -74275,6 +74628,81 @@
                   "$ref": "#/$defs/QuoteResponse"
                 }
               },
+              "internalApproval": {
+                "type": "object",
+                "properties": {
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "threshold": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "approved": {
+                    "type": "boolean"
+                  },
+                  "approvedBy": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "approvedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "requestedAt": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "required",
+                  "threshold",
+                  "approved",
+                  "approvedBy",
+                  "approvedAt",
+                  "requestedAt"
+                ],
+                "additionalProperties": false
+              },
               "createdBy": {
                 "anyOf": [
                   {
@@ -74339,6 +74767,7 @@
               "voidReason",
               "link",
               "responses",
+              "internalApproval",
               "createdBy",
               "version",
               "updatedAt"
@@ -74711,6 +75140,24 @@
               "depositDue"
             ],
             "additionalProperties": false
+          }
+        }
+      },
+      "QuoteVersion": {
+        "$ref": "#/$defs/QuoteVersion",
+        "$defs": {
+          "QuoteVersion": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "version"
+            ]
           }
         }
       },
@@ -80949,6 +81396,16 @@
                   }
                 ]
               },
+              "quoteApprovalThreshold": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DecimalAmount"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "version": {
                 "type": "integer",
                 "minimum": 1,
@@ -82215,7 +82672,7 @@
             "properties": {
               "preferences": {
                 "minItems": 1,
-                "maxItems": 4,
+                "maxItems": 5,
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -82226,7 +82683,8 @@
                         "schedule",
                         "quote_responses",
                         "payments",
-                        "new_requests"
+                        "new_requests",
+                        "quote_approvals"
                       ]
                     },
                     "email": {

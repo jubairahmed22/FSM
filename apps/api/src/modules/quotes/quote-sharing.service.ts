@@ -26,6 +26,7 @@ import {
   enqueueOutboxEvent,
   queueNotification,
   activeStaff,
+  staffWithPermission,
   eq,
   inArray,
   organizations,
@@ -134,6 +135,18 @@ export class QuoteSharingService {
           { path: 'body', code: 'quote_empty', message: 'Add at least one line before sending' },
         ]);
       }
+      // PRD 5.2: above the business's approval amount, an approver sends it or signs it off first.
+      if (
+        quote.internalApproval.required &&
+        !quote.internalApproval.approved &&
+        !tenant.permissions.has('quote.approve_internal')
+      ) {
+        throw new ApiError(
+          409,
+          'approval_required',
+          `Quotes of ${quote.internalApproval.threshold} or more need internal approval before they are sent. Ask for approval first.`,
+        );
+      }
       const [{ expired }] = (
         await tx.execute<{ expired: boolean }>(
           sql`select ${quote.expiryDate}::date < (now() at time zone o.timezone)::date as expired
@@ -178,6 +191,113 @@ export class QuoteSharingService {
         emailed: shared.emailed,
       });
       return { ...shared, quote: await this.quotes.load(tx, tenant, id) };
+    });
+  }
+
+  /** PRD 5.2: an approver signs off the quote as it stands now. */
+  approveInternally(tenant: TenantContext, id: string, version: number): Promise<Quote> {
+    return this.tx(tenant, async (tx) => {
+      const quote = await this.lockAndLoad(tx, tenant, id);
+      if (quote.version !== version) throw conflict();
+      if (!checkQuoteAction(quote.status, 'send').ok) {
+        throw new ApiError(
+          409,
+          'invalid_transition',
+          `A ${quote.status} quote is not waiting to be sent.`,
+        );
+      }
+      if (quote.internalApproval.approved) return quote;
+      await tx
+        .update(quotes)
+        .set({
+          internalApprovedVersion: sql`${quotes.version} + 1`,
+          internalApprovedByUserId: tenant.userId,
+          internalApprovedAt: sql`now()`,
+          version: sql`${quotes.version} + 1`,
+        })
+        .where(and(eq(quotes.organizationId, tenant.organizationId), eq(quotes.id, id)));
+      await this.audit(
+        tx,
+        tenant.organizationId,
+        user(tenant),
+        'quote.internally_approved',
+        ids(quote),
+        { total: quote.totals.total, threshold: quote.internalApproval.threshold },
+      );
+      return this.quotes.load(tx, tenant, id);
+    });
+  }
+
+  /** PRD 5.2: asks everyone who can approve quotes, except the person asking, by email. */
+  requestInternalApproval(tenant: TenantContext, id: string, version: number): Promise<Quote> {
+    return this.tx(tenant, async (tx) => {
+      const quote = await this.lockAndLoad(tx, tenant, id);
+      if (quote.version !== version) throw conflict();
+      if (!quote.internalApproval.required || quote.internalApproval.approved) {
+        throw new ApiError(409, 'approval_not_needed', 'This quote does not need approval.');
+      }
+      if (!checkQuoteAction(quote.status, 'send').ok) {
+        throw new ApiError(
+          409,
+          'invalid_transition',
+          `A ${quote.status} quote is not waiting to be sent.`,
+        );
+      }
+      const approvers = (
+        await staffWithPermission(tx, tenant.organizationId, 'quote.approve_internal')
+      ).filter((s) => s.userId !== tenant.userId);
+      if (approvers.length === 0) {
+        throw new ApiError(
+          409,
+          'no_approver',
+          'Nobody else can approve quotes yet. Ask an owner to give someone “Approve quotes internally”.',
+        );
+      }
+      // Recording the request does not count as an edit, so the version stays as it is.
+      await tx
+        .update(quotes)
+        .set({ internalApprovalRequestedAt: sql`now()` })
+        .where(and(eq(quotes.organizationId, tenant.organizationId), eq(quotes.id, id)));
+      const [requester] = await activeStaff(tx, tenant.organizationId, [tenant.userId]);
+      const [org] = await tx
+        .select({ name: organizations.displayName, locale: organizations.locale })
+        .from(organizations)
+        .where(eq(organizations.id, tenant.organizationId));
+      const total = new Intl.NumberFormat(org!.locale, {
+        style: 'currency',
+        currency: quote.currency,
+      }).format(Number(quote.totals.total));
+      const quoteUrl = `${this.config.publicUrl.replace(/\/$/, '')}/app/quotes/${quote.id}`;
+      for (const approver of approvers) {
+        await queueNotification(tx, {
+          organizationId: tenant.organizationId,
+          template: 'quote_approval',
+          category: 'quote_approvals',
+          eventType: 'quote.approval_email_requested',
+          aggregateType: 'quote',
+          aggregateId: quote.id,
+          recipient: { email: approver.email, userId: approver.userId },
+          entity: { type: 'quote', id: quote.id },
+          payload: {
+            organizationDisplayName: org!.name,
+            recipientName: approver.name,
+            requesterName: requester?.name ?? 'A colleague',
+            quoteNumber: quote.number,
+            title: quote.title,
+            total,
+            quoteUrl,
+          },
+        });
+      }
+      await this.audit(
+        tx,
+        tenant.organizationId,
+        user(tenant),
+        'quote.approval_requested',
+        ids(quote),
+        { approvers: approvers.length },
+      );
+      return this.quotes.load(tx, tenant, id);
     });
   }
 

@@ -87,6 +87,24 @@ export class QuotesController {
     return this.sharing.send(t, p.quoteId, body);
   }
 
+  @Contract(quoteRoutes.approveInternally)
+  approveInternally(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: { version: number },
+  ) {
+    return this.sharing.approveInternally(t, p.quoteId, body.version);
+  }
+
+  @Contract(quoteRoutes.requestInternalApproval)
+  requestInternalApproval(
+    @Tenant() t: TenantContext,
+    @Input('params') p: Params,
+    @Input('body') body: { version: number },
+  ) {
+    return this.sharing.requestInternalApproval(t, p.quoteId, body.version);
+  }
+
   @Contract(quoteRoutes.share)
   share(
     @Tenant() t: TenantContext,

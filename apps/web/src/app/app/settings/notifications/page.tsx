@@ -32,6 +32,7 @@ const TEMPLATE_LABELS: Record<NotificationMessage['template'], string> = {
   payment_receipt: 'Payment receipt (customer)',
   payment_received: 'Online payment received (team)',
   new_request: 'New web request (team)',
+  quote_approval: 'Quote approval request (team)',
   test: 'Test email',
 };
 

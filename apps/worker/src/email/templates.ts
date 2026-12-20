@@ -698,3 +698,40 @@ export function newRequestEmail(input: NewRequestEmailInput): OutgoingEmail {
     ),
   };
 }
+
+export interface QuoteApprovalEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  recipientName: string;
+  requesterName: string;
+  quoteNumber: string;
+  title: string;
+  total: string;
+  quoteUrl: string;
+}
+
+/** PRD 5.2: asks someone who approves quotes to look at one before it goes to the customer. */
+export function quoteApprovalEmail(input: QuoteApprovalEmailInput): OutgoingEmail {
+  const headline = `${input.requesterName} asked you to approve quote ${input.quoteNumber} (${input.total})`;
+  return {
+    to: input.to,
+    subject: `Approval needed: quote ${input.quoteNumber}, ${input.title}`,
+    text: [
+      `Hi ${input.recipientName},`,
+      '',
+      `${headline}: ${input.title}. It cannot be sent to the customer until someone approves it.`,
+      '',
+      `Open the quote: ${input.quoteUrl}`,
+      '',
+      'You can turn these emails off under My notifications.',
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.recipientName)},</p>`,
+        `<p><strong>${escapeHtml(headline)}</strong>: ${escapeHtml(input.title)}. It cannot be sent to the customer until someone approves it.</p>`,
+        button(input.quoteUrl, 'Open quote'),
+        '<p style="color:#555">You can turn these emails off under My notifications.</p>',
+      ].join('\n'),
+    ),
+  };
+}

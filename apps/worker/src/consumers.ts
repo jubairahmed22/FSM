@@ -11,6 +11,7 @@ import {
   newRequestEmail,
   paymentReceiptEmail,
   paymentReceivedEmail,
+  quoteApprovalEmail,
   quoteResponseEmail,
   refundUpdateEmail,
   portalSignInEmail,
@@ -143,6 +144,17 @@ const NewRequestPayload = z.object({
   customerEmail: z.string(),
   customerPhone: z.string(),
   requestUrl: z.url(),
+});
+
+const QuoteApprovalPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  recipientName: z.string(),
+  requesterName: z.string(),
+  quoteNumber: z.string(),
+  title: z.string(),
+  total: z.string(),
+  quoteUrl: z.url(),
 });
 
 const TestEmailPayload = z.object({
@@ -296,6 +308,13 @@ export function createHandlers({
         log,
         quoteResponseEmail(QuoteResponseEmailPayload.parse(event.payload)),
         'quote response',
+      ),
+    'quote.approval_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        quoteApprovalEmail(QuoteApprovalPayload.parse(event.payload)),
+        'quote approval',
       ),
     'refund.update_email_requested': (event, log) =>
       sendOnce(

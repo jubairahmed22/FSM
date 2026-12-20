@@ -18,6 +18,7 @@ export const NOTIFICATION_TEMPLATES = [
   'payment_receipt',
   'payment_received',
   'new_request',
+  'quote_approval',
   'test',
 ] as const;
 export type NotificationTemplate = (typeof NOTIFICATION_TEMPLATES)[number];
@@ -38,6 +39,7 @@ export const NOTIFICATION_TEMPLATE_LABELS: Record<NotificationTemplate, string> 
   payment_receipt: 'Payment receipt to a customer',
   payment_received: 'Customer paid online, to the office',
   new_request: 'New web request, to the office',
+  quote_approval: 'Quote waiting for internal approval',
   test: 'Test email',
 };
 
@@ -47,6 +49,7 @@ export const NOTIFICATION_CATEGORIES = [
   'quote_responses',
   'payments',
   'new_requests',
+  'quote_approvals',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
@@ -57,6 +60,7 @@ export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 export const NOTIFICATION_CATEGORY_PERMISSION: Partial<Record<NotificationCategory, string>> = {
   payments: 'payment.record',
   new_requests: 'request.update',
+  quote_approvals: 'quote.approve_internal',
 };
 
 export const NOTIFICATION_CATEGORY_LABELS: Record<
@@ -80,6 +84,10 @@ export const NOTIFICATION_CATEGORY_LABELS: Record<
     label: 'New web requests',
     description:
       'When a customer sends a request through the web form. Sent to people who triage requests.',
+  },
+  quote_approvals: {
+    label: 'Quote approvals',
+    description: 'When a colleague asks for a quote to be approved before it is sent.',
   },
 };
 

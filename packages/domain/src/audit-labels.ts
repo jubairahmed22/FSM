@@ -5,6 +5,8 @@
  */
 export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'role.created': 'Role created',
+  'quote.internally_approved': 'Quote approved internally',
+  'quote.approval_requested': 'Internal approval requested',
   'role.updated': 'Role permissions changed',
   'role.deleted': 'Role deleted',
   'album.archived': 'Archived an album',

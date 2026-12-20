@@ -782,7 +782,9 @@ Automated tests after the portfolio: 1471 unit/integration (domain 185, contract
 
 **Interconnection sweep.** A review for loose ends added four things. Customers now get a payment receipt, and the office hears about online payments and new web requests (NOT-001). The office can view and correct visit time entries (TEC-004). The API runs scheduled sweeps for day-before visit reminders and quote expiry (PRD 15.3). There is now a roles screen under Settings → Roles (PRD 5.2): it shows the permission matrix, and with "Manage roles" you can create custom roles and edit built-in ones other than Owner. Nobody can give or take away a permission they don't hold, nobody can change their own role, built-in roles keep their names, and a role can be deleted only while no member or invitation uses it. Every change is audited (`roles.test.ts`, `roles.spec.ts`).
 
-Automated tests after the sweep: 1491 unit/integration (domain 186, contracts 9, database 38, worker 40, API 1218) and 91 Playwright E2E.
+Two permissions that existed in the catalog but did nothing now work. With "Read assigned customers" (`customer.read_assigned`), a member can open a customer, a service location and the customer's notes only when they are assigned to one of that customer's jobs (`customer-assigned-access.test.ts`). With "Approve quotes internally" (`quote.approve_internal`), a business can set an approval amount under Settings → Business. A quote whose total reaches that amount cannot be sent until an approver signs it off. People without the permission ask for approval from the quote page, and every approver except the person asking gets an email. The approval is for the version that was approved, so any edit means asking again. Approvers can still send directly. Requests and approvals are audited (`quote-approval.test.ts`).
+
+Automated tests after the sweep: 1502 unit/integration (domain 186, contracts 9, database 38, worker 40, API 1229) and 92 Playwright E2E.
 
 ## 8. Test strategy
 

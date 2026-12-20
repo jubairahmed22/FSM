@@ -16,12 +16,15 @@ export function SharingActions({
   quote,
   customerEmail,
   canSend,
+  sendBlocked = false,
   canRevise,
 }: {
   organizationId: string;
   quote: Quote;
   customerEmail: string | null;
   canSend: boolean;
+  /** True while the quote waits for internal approval the user cannot give. */
+  sendBlocked?: boolean;
   canRevise: boolean;
 }) {
   const router = useRouter();
@@ -30,7 +33,7 @@ export function SharingActions({
   const [shared, setShared] = useState<QuoteShared | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const sendable = canSend && checkQuoteAction(quote.status, 'send').ok;
+  const sendable = canSend && !sendBlocked && checkQuoteAction(quote.status, 'send').ok;
   const shareable = canSend && quote.issuedRevision > 0 && quote.status !== 'voided';
   const revisable = canRevise && checkQuoteAction(quote.status, 'revise').ok;
 

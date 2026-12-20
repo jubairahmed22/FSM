@@ -367,6 +367,8 @@ async function load(tx: Transaction, organizationId: string, forUpdate = false):
     onlinePayments: s.onlinePayments,
     refundApprovalThreshold:
       s.refundApprovalThreshold === null ? null : normalizeDecimal(s.refundApprovalThreshold),
+    quoteApprovalThreshold:
+      s.quoteApprovalThreshold === null ? null : normalizeDecimal(s.quoteApprovalThreshold),
     nextDocumentNumbers: next,
     logoKey: s.logoKey ?? null,
     version: s.version,

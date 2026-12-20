@@ -299,6 +299,11 @@ export const organizationSettings = pgTable(
      * (the default) means no approval step.
      */
     refundApprovalThreshold: numeric({ precision: 18, scale: 6 }),
+    /**
+     * PRD 5.2: quotes whose total is at least this need someone with "Approve quotes internally"
+     * before they are sent. Null (the default) means no approval step.
+     */
+    quoteApprovalThreshold: numeric({ precision: 18, scale: 6 }),
     /** Printed at the bottom of quotes and invoices (ORG-004); snapshotted when a document is issued. */
     documentFooter: text(),
     /** Object-storage key of the current logo (ORG-004), under organizations/<id>/. */
@@ -333,6 +338,7 @@ export const organizationSettings = pgTable(
     ),
     check('organization_settings_tax_rate_check', sql`${t.defaultTaxRate} between 0 and 100`),
     check('organization_settings_refund_threshold_check', sql`${t.refundApprovalThreshold} >= 0`),
+    check('organization_settings_quote_threshold_check', sql`${t.quoteApprovalThreshold} >= 0`),
     check(
       'organization_settings_invoice_due_days_check',
       sql`${t.invoiceDueDays} between 0 and 365`,

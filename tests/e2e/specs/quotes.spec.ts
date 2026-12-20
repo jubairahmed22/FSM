@@ -393,3 +393,50 @@ test.describe('[QUO-007] deposits', () => {
     await expect(page.getByRole('button', { name: 'Remove deposit' })).toHaveCount(0);
   });
 });
+
+test.describe('[QUO-003] internal approval', () => {
+  test('an owner sets an approval amount, a large quote waits for approval and the owner approves it', async ({
+    page,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Approval Plumbing');
+    const org = user.organization.id;
+    await page.goto('/app/settings/business');
+    await page.getByLabel('Internal approval for quotes of').fill('1000');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+    await expect(page.getByRole('status').filter({ hasText: /^Saved at/ })).toBeVisible();
+
+    const customer = await api<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Abe',
+      lastName: 'Approval',
+    });
+    const location = await api<{ id: string }>(page, org, `/customers/${customer.id}/locations`, {
+      line1: '8 Elm St',
+      city: 'Springfield',
+      countryCode: 'US',
+    });
+    const quote = await api<{ id: string }>(page, org, '/quotes', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Repipe the house',
+      lines: [
+        {
+          itemType: 'service',
+          name: 'Repipe',
+          quantity: '1',
+          unitPrice: '2500',
+          taxTreatment: 'exempt',
+        },
+      ],
+    });
+
+    await page.goto(`/app/quotes/${quote.id}`);
+    const panel = page.getByTestId('quote-approval');
+    await expect(panel).toContainText('Needs internal approval before it is sent');
+    await expect(panel).toContainText('$1,000.00');
+    await expectNoA11yViolations(page);
+    await panel.getByRole('button', { name: 'Approve quote' }).click();
+    await expect(panel).toContainText('Approved internally by');
+    await expect(page.getByRole('button', { name: 'Send quote' })).toBeVisible();
+  });
+});
