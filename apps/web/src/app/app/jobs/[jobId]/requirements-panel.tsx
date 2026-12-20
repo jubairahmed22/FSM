@@ -379,16 +379,22 @@ export function RequirementsPanel({
           {completion.blockers.length === 0 ? (
             <p className="text-body text-secondary">Nothing is blocking completion.</p>
           ) : (
-            <ul aria-label="Blocking completion" className="grid gap-1 text-body">
-              {completion.blockers.map((b, i) => (
-                <li key={`${b.kind}-${b.runId ?? i}`} data-testid="completion-blocker">
-                  {b.message}
-                  {!b.overridable ? (
-                    <span className="text-caption text-secondary"> (cannot be overridden)</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
+            <>
+              <p className="text-body text-secondary">Before this job can be completed:</p>
+              <ul aria-label="Blocking completion" className="grid list-disc gap-1 pl-5 text-body">
+                {completion.blockers.map((b, i) => (
+                  <li key={`${b.kind}-${b.runId ?? i}`} data-testid="completion-blocker">
+                    {b.message}
+                    {b.overridable ? (
+                      <span className="text-caption text-secondary">
+                        {' '}
+                        (can be overridden with a reason)
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           <div className="flex flex-wrap gap-2">
             {completion.canComplete ? (

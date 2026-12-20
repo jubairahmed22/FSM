@@ -314,9 +314,9 @@ function VisitCard({
           <div className="flex flex-wrap gap-2">
             {checkVisitAction(v.status, 'schedule').ok ? (
               <button type="button" onClick={onEdit} disabled={busy} className={secondaryButton}>
-                {v.startAt
-                  ? `Reschedule ${label.toLowerCase()}`
-                  : `Schedule ${label.toLowerCase()}`}
+                {v.startAt ? 'Reschedule' : 'Schedule'}
+                {/* The visit number keeps each button's name unique for screen readers. */}
+                <span className="sr-only"> {label.toLowerCase()}</span>
               </button>
             ) : null}
             {checkVisitAction(v.status, 'unschedule').ok ? (

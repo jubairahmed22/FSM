@@ -66,7 +66,7 @@ test.describe('[VIS-016][VIS-017][JOB-004][JOB-005] checklists and completion re
     const run = page.getByRole('article', { name: 'Checklist Boiler safety' });
     await expect(run.getByTestId('checklist-status')).toHaveText('0 of 2 done');
     await expect(page.getByTestId('completion-blocker')).toHaveText(
-      'Checklist "Boiler safety" is not submitted: Gas isolated?, Photo of flue still needed',
+      'Checklist "Boiler safety" is not submitted: Gas isolated?, Photo of flue still needed (can be overridden with a reason)',
     );
     await expect(page.getByRole('button', { name: 'Complete job' })).toHaveCount(0);
     await expect(run.getByRole('button', { name: 'Submit checklist' })).toBeDisabled();
