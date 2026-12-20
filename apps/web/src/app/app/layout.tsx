@@ -1,6 +1,5 @@
 import { DisplayFormatProvider } from '@/components/display-format';
 import { FeedbackProvider } from '@/components/feedback';
-import { HydrationGate } from '@/components/hydration-gate';
 import { Sidebar } from '@/components/sidebar';
 import { TopBar } from '@/components/top-bar';
 import { requireActiveOrganization, requireMe } from '@/lib/api';
@@ -34,7 +33,7 @@ export default async function OfficeLayout({ children }: { children: React.React
               tabIndex={-1}
               className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-6"
             >
-              <HydrationGate>{children}</HydrationGate>
+              {children}
             </main>
           </div>
         </div>
