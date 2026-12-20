@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type {
   Collaboration,
   CollaborationComment,
+  CollaborationPreferences,
   CollaborationPhoto,
   CollaborationPreview,
   CollaborationSummary,
@@ -36,10 +37,15 @@ import { ApiError } from '../../common/api-error.js';
 import type { AuthenticatedUser } from '../../common/request-auth.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
+import { APP_CONFIG, type AppConfig } from '../../config.js';
 import { DATABASE } from '../../database/database.module.js';
 import { exportMarkup } from '../projects/export-markup.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { hashCollaboratorToken } from './collaborator-tokens.js';
+import {
+  noticeCollaboratorsOfTeamComment,
+  noticeInviterOfCollaboratorComment,
+} from './comment-notices.js';
 
 type Row = typeof projectCollaborators.$inferSelect;
 interface Access {
@@ -67,6 +73,7 @@ export class CollaborationsService {
   constructor(
     @Inject(DATABASE) private readonly database: DatabaseHandle,
     @Inject(ProjectsService) private readonly projects: ProjectsService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   private async invitationOrg(token: string) {
@@ -213,8 +220,35 @@ export class CollaborationsService {
       return {
         ...this.summary(access),
         you: { name: user.name, email: user.email },
+        commentEmails: access.row.commentEmails,
         photos: await this.photos(tx, access, assets),
       };
+    });
+  }
+
+  /** VIS-020: the collaborator's own choice about emails for new team comments. */
+  updatePreferences(
+    user: AuthenticatedUser,
+    collaborationId: string,
+    input: CollaborationPreferences,
+  ): Promise<CollaborationPreferences> {
+    return this.inAccess(user, collaborationId, async (tx, access) => {
+      if (access.row.commentEmails !== input.commentEmails) {
+        await tx
+          .update(projectCollaborators)
+          .set({ commentEmails: input.commentEmails })
+          .where(eq(projectCollaborators.id, access.row.id));
+        await recordAuditEvent(tx, {
+          organizationId: access.row.organizationId,
+          actor: { type: 'user', userId: user.id },
+          action: 'collaborator.preferences_updated',
+          entityType: 'project_collaborator',
+          entityId: access.row.id,
+          request: currentRequestContext(),
+          metadata: { projectId: access.row.projectId, commentEmails: input.commentEmails },
+        });
+      }
+      return { commentEmails: input.commentEmails };
     });
   }
 
@@ -275,6 +309,21 @@ export class CollaborationsService {
           mediaId: input.mediaId,
           collaboratorId: access.row.id,
         },
+      });
+      await noticeInviterOfCollaboratorComment(tx, {
+        organizationId: access.row.organizationId,
+        projectId: access.row.projectId,
+        invitedByUserId: access.row.invitedByUserId,
+        collaboratorName: access.row.name,
+        body: input.body,
+        publicUrl: this.config.publicUrl,
+      });
+      // Other collaborators on the project read the thread too.
+      await noticeCollaboratorsOfTeamComment(tx, {
+        organizationId: access.row.organizationId,
+        projectId: access.row.projectId,
+        authorUserId: user.id,
+        publicUrl: this.config.publicUrl,
       });
       return this.presentComment(access, row!, user.name);
     });

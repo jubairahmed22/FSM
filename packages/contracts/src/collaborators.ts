@@ -92,8 +92,14 @@ export const CollaborationPhotoSchema = z
 
 export const CollaborationSchema = CollaborationSummarySchema.extend({
   you: z.object({ name: z.string(), email: z.string() }),
+  /** Whether you get an email when the team comments on a photo here (at most one an hour). */
+  commentEmails: z.boolean(),
   photos: z.array(CollaborationPhotoSchema),
 }).meta({ id: 'Collaboration' });
+
+export const CollaborationPreferencesSchema = z
+  .object({ commentEmails: z.boolean() })
+  .meta({ id: 'CollaborationPreferences' });
 
 export const CollaborationCommentSchema = z
   .object({
@@ -155,6 +161,7 @@ export type CollaborationComment = z.infer<typeof CollaborationCommentSchema>;
 export type CreateCollaborationCommentInput = z.output<typeof CreateCollaborationCommentSchema>;
 export type CreateCollaborationUploadInput = z.output<typeof CreateCollaborationUploadSchema>;
 export type CollaborationUpload = z.infer<typeof CollaborationUploadSchema>;
+export type CollaborationPreferences = z.infer<typeof CollaborationPreferencesSchema>;
 
 const manage = { kind: 'organization', permission: 'collaborator.manage' } as const;
 const signedIn = { kind: 'authenticated' } as const;
@@ -253,6 +260,16 @@ export const collaboratorRoutes = {
     access: signedIn,
     request: { params: collaborationParams },
     responses: { 200: CollaborationSchema },
+  }),
+  updatePreferences: defineRoute({
+    operationId: 'updateCollaborationPreferences',
+    method: 'put',
+    path: '/collaborations/{collaborationId}/preferences',
+    summary: 'Turn the emails about new team comments on or off',
+    tags,
+    access: signedIn,
+    request: { params: collaborationParams, body: CollaborationPreferencesSchema },
+    responses: { 200: CollaborationPreferencesSchema },
   }),
   comments: defineRoute({
     operationId: 'listCollaborationComments',

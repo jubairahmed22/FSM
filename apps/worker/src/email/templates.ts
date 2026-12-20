@@ -735,3 +735,78 @@ export function quoteApprovalEmail(input: QuoteApprovalEmailInput): OutgoingEmai
     ),
   };
 }
+
+export interface CollaboratorCommentEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  recipientName: string;
+  projectName: string;
+  collaborationUrl: string;
+}
+
+/**
+ * VIS-020: tells an outside collaborator that there are new comments on a shared project. The
+ * comments themselves stay behind sign-in; the email only says where to look.
+ */
+export function collaboratorCommentEmail(input: CollaboratorCommentEmailInput): OutgoingEmail {
+  const org = input.organizationDisplayName;
+  return {
+    to: input.to,
+    subject: `New comments on ${input.projectName}`,
+    text: [
+      `Hi ${input.recipientName},`,
+      '',
+      `${org} commented on photos in ${input.projectName}, a project shared with you.`,
+      '',
+      `Sign in to read and reply: ${input.collaborationUrl}`,
+      '',
+      'You get at most one of these emails an hour. You can turn them off on the project page.',
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.recipientName)},</p>`,
+        `<p>${escapeHtml(org)} commented on photos in <strong>${escapeHtml(input.projectName)}</strong>, a project shared with you.</p>`,
+        button(input.collaborationUrl, 'Read comments'),
+        '<p style="color:#555">You get at most one of these emails an hour. You can turn them off on the project page.</p>',
+      ].join('\n'),
+    ),
+  };
+}
+
+export interface CollaboratorReplyEmailInput {
+  to: string;
+  organizationDisplayName: string;
+  recipientName: string;
+  collaboratorName: string;
+  projectName: string;
+  excerpt: string;
+  projectUrl: string;
+}
+
+/** VIS-020: tells the team member who invited a collaborator that they commented. */
+export function collaboratorReplyEmail(input: CollaboratorReplyEmailInput): OutgoingEmail {
+  return {
+    to: input.to,
+    subject: `${input.collaboratorName} commented on ${input.projectName}`,
+    text: [
+      `Hi ${input.recipientName},`,
+      '',
+      `${input.collaboratorName}, who you invited to ${input.projectName}, wrote:`,
+      '',
+      input.excerpt,
+      '',
+      `Open the project: ${input.projectUrl}`,
+      '',
+      'You can turn these emails off under My notifications.',
+    ].join('\n'),
+    html: page(
+      [
+        `<p>Hi ${escapeHtml(input.recipientName)},</p>`,
+        `<p>${escapeHtml(input.collaboratorName)}, who you invited to <strong>${escapeHtml(input.projectName)}</strong>, wrote:</p>`,
+        `<blockquote style="margin:0 0 16px;padding-left:12px;border-left:3px solid #ccc;white-space:pre-line">${escapeHtml(input.excerpt)}</blockquote>`,
+        button(input.projectUrl, 'Open project'),
+        '<p style="color:#555">You can turn these emails off under My notifications.</p>',
+      ].join('\n'),
+    ),
+  };
+}

@@ -600,5 +600,48 @@ describe('[FIN-006] [NOT-001] payment receipt, payment alert and new request con
     expect(sent[3]!.subject).toBe('Approval needed: quote Q-0007, Boiler <large>');
     expect(sent[3]!.text).toContain('Dee asked you to approve quote Q-0007 (£1,500.00)');
     expect(sent[3]!.html).toContain('Boiler &#60;large&#62;');
+
+    await process({
+      data: {
+        ...base,
+        aggregateType: 'project',
+        eventId: `evt-${Date.now()}-${Math.random()}`,
+        eventType: 'collaborator.comment_email_requested',
+        payload: {
+          to: 'cleo@partner.test',
+          organizationDisplayName: 'Acme',
+          recipientName: 'Cleo',
+          projectName: 'Roof <north>',
+          collaborationUrl:
+            'http://localhost:3000/collaborate/0190a0a0-0000-7000-8000-000000000007',
+        },
+      },
+    } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(5);
+    expect(sent[4]!.subject).toBe('New comments on Roof <north>');
+    expect(sent[4]!.text).toContain('/collaborate/0190a0a0-0000-7000-8000-000000000007');
+    expect(sent[4]!.html).toContain('Roof &#60;north&#62;');
+
+    await process({
+      data: {
+        ...base,
+        aggregateType: 'project',
+        eventId: `evt-${Date.now()}-${Math.random()}`,
+        eventType: 'collaborator.reply_email_requested',
+        payload: {
+          to: 'olive@example.test',
+          organizationDisplayName: 'Acme',
+          recipientName: 'Olive',
+          collaboratorName: 'Cleo',
+          projectName: 'Roof',
+          excerpt: 'Flashing <loose> here',
+          projectUrl: 'http://localhost:3000/app/projects/0190a0a0-0000-7000-8000-000000000008',
+        },
+      },
+    } as unknown as Job<DomainEventJob>);
+    expect(sent).toHaveLength(6);
+    expect(sent[5]!.subject).toBe('Cleo commented on Roof');
+    expect(sent[5]!.text).toContain('Flashing <loose> here');
+    expect(sent[5]!.html).toContain('Flashing &#60;loose&#62; here');
   });
 });

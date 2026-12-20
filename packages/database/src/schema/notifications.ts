@@ -33,6 +33,8 @@ export const NOTIFICATION_TEMPLATES = [
   'payment_received',
   'new_request',
   'quote_approval',
+  'collaborator_comment',
+  'collaborator_reply',
   'test',
 ] as const;
 export const NOTIFICATION_CATEGORIES = [
@@ -41,6 +43,7 @@ export const NOTIFICATION_CATEGORIES = [
   'payments',
   'new_requests',
   'quote_approvals',
+  'collaborator_comments',
 ] as const;
 export const NOTIFICATION_STATUSES = ['queued', 'sent', 'failed', 'suppressed'] as const;
 export const NOTIFICATION_SUPPRESS_REASONS = [

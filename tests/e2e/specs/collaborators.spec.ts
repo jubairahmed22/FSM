@@ -77,6 +77,16 @@ test.describe('[VIS-020] external project collaborators', () => {
       partner.getByRole('heading', { level: 1, name: 'Storm damage claim' }),
     ).toBeVisible();
     await expect(partner.getByText('Shared by Partner Roofing')).toBeVisible();
+    // The partner's own choice about emails for new team comments, kept across visits.
+    const emails = partner.getByRole('checkbox', { name: /Email me when the team comments/ });
+    await expect(emails).toBeChecked();
+    await emails.uncheck();
+    await expect(emails).not.toBeChecked();
+    await expect(emails).toBeEnabled();
+    await partner.reload();
+    await expect(
+      partner.getByRole('checkbox', { name: /Email me when the team comments/ }),
+    ).not.toBeChecked();
     const photo = partner.getByTestId('collaboration-photo').first();
     await expect(photo.locator('img')).toBeVisible();
     await expectNoA11yViolations(partner);

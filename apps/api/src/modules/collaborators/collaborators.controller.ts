@@ -3,6 +3,7 @@ import {
   collaboratorRoutes,
   type Collaboration,
   type CollaborationComment,
+  type CollaborationPreferences,
   type CollaborationPhoto,
   type CollaborationPreview,
   type CollaborationSummary,
@@ -116,6 +117,15 @@ export class CollaboratorsController {
     @Input('body') body: CreateCollaborationCommentInput,
   ): Promise<CollaborationComment> {
     return this.collaborations.comment(user, params.collaborationId, body);
+  }
+
+  @Contract(collaboratorRoutes.updatePreferences)
+  updatePreferences(
+    @CurrentUser() user: AuthenticatedUser,
+    @Input('params') params: { collaborationId: string },
+    @Input('body') body: CollaborationPreferences,
+  ): Promise<CollaborationPreferences> {
+    return this.collaborations.updatePreferences(user, params.collaborationId, body);
   }
 
   @Contract(collaboratorRoutes.upload)

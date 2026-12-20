@@ -44,6 +44,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'collaborator.accepted': 'Accepted a project collaborator invitation',
   'collaborator.invitation_resent': 'Resent a project collaborator invitation',
   'collaborator.invited': 'Invited an outside collaborator to a project',
+  'collaborator.preferences_updated': 'Changed their email choices as a project collaborator',
   'collaborator.removed': 'Removed a project collaborator',
   'collaborator.updated': 'Changed a project collaborator’s access',
   'comment.created': 'Commented',

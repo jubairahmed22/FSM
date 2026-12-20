@@ -6338,6 +6338,96 @@
         }
       }
     },
+    "/collaborations/{collaborationId}/preferences": {
+      "put": {
+        "operationId": "updateCollaborationPreferences",
+        "summary": "Turn the emails about new team comments on or off",
+        "tags": [
+          "Collaborations"
+        ],
+        "parameters": [
+          {
+            "name": "collaborationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollaborationPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-access": "authenticated",
+        "x-permission": null,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollaborationPreferences"
+              }
+            }
+          }
+        }
+      }
+    },
     "/collaborations/{collaborationId}/uploads": {
       "post": {
         "operationId": "createCollaborationUpload",
@@ -25496,6 +25586,8 @@
                 "payment_received",
                 "new_request",
                 "quote_approval",
+                "collaborator_comment",
+                "collaborator_reply",
                 "test"
               ]
             }
@@ -25571,6 +25663,8 @@
                             "payment_received",
                             "new_request",
                             "quote_approval",
+                            "collaborator_comment",
+                            "collaborator_reply",
                             "test"
                           ]
                         },
@@ -25583,7 +25677,8 @@
                                 "quote_responses",
                                 "payments",
                                 "new_requests",
-                                "quote_approvals"
+                                "quote_approvals",
+                                "collaborator_comments"
                               ]
                             },
                             {
@@ -53426,6 +53521,9 @@
                 ],
                 "additionalProperties": false
               },
+              "commentEmails": {
+                "type": "boolean"
+              },
               "photos": {
                 "type": "array",
                 "items": {
@@ -53440,6 +53538,7 @@
               "capabilities",
               "accessExpiresAt",
               "you",
+              "commentEmails",
               "photos"
             ],
             "additionalProperties": false
@@ -53704,6 +53803,22 @@
               "commentCount"
             ],
             "additionalProperties": false
+          }
+        }
+      },
+      "CollaborationPreferences": {
+        "$ref": "#/$defs/CollaborationPreferences",
+        "$defs": {
+          "CollaborationPreferences": {
+            "type": "object",
+            "properties": {
+              "commentEmails": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "commentEmails"
+            ]
           }
         }
       },
@@ -68220,6 +68335,8 @@
                   "payment_received",
                   "new_request",
                   "quote_approval",
+                  "collaborator_comment",
+                  "collaborator_reply",
                   "test"
                 ]
               },
@@ -68232,7 +68349,8 @@
                       "quote_responses",
                       "payments",
                       "new_requests",
-                      "quote_approvals"
+                      "quote_approvals",
+                      "collaborator_comments"
                     ]
                   },
                   {
@@ -68411,7 +68529,8 @@
                   "quote_responses",
                   "payments",
                   "new_requests",
-                  "quote_approvals"
+                  "quote_approvals",
+                  "collaborator_comments"
                 ]
               },
               "label": {
@@ -82690,7 +82809,7 @@
             "properties": {
               "preferences": {
                 "minItems": 1,
-                "maxItems": 5,
+                "maxItems": 6,
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -82702,7 +82821,8 @@
                         "quote_responses",
                         "payments",
                         "new_requests",
-                        "quote_approvals"
+                        "quote_approvals",
+                        "collaborator_comments"
                       ]
                     },
                     "email": {

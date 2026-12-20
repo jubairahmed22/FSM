@@ -19,6 +19,8 @@ export const NOTIFICATION_TEMPLATES = [
   'payment_received',
   'new_request',
   'quote_approval',
+  'collaborator_comment',
+  'collaborator_reply',
   'test',
 ] as const;
 export type NotificationTemplate = (typeof NOTIFICATION_TEMPLATES)[number];
@@ -40,6 +42,8 @@ export const NOTIFICATION_TEMPLATE_LABELS: Record<NotificationTemplate, string> 
   payment_received: 'Customer paid online, to the office',
   new_request: 'New web request, to the office',
   quote_approval: 'Quote waiting for internal approval',
+  collaborator_comment: 'New team comments, to a project collaborator',
+  collaborator_reply: 'Collaborator commented, to the person who invited them',
   test: 'Test email',
 };
 
@@ -50,6 +54,7 @@ export const NOTIFICATION_CATEGORIES = [
   'payments',
   'new_requests',
   'quote_approvals',
+  'collaborator_comments',
 ] as const;
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
@@ -61,6 +66,7 @@ export const NOTIFICATION_CATEGORY_PERMISSION: Partial<Record<NotificationCatego
   payments: 'payment.record',
   new_requests: 'request.update',
   quote_approvals: 'quote.approve_internal',
+  collaborator_comments: 'collaborator.manage',
 };
 
 export const NOTIFICATION_CATEGORY_LABELS: Record<
@@ -88,6 +94,10 @@ export const NOTIFICATION_CATEGORY_LABELS: Record<
   quote_approvals: {
     label: 'Quote approvals',
     description: 'When a colleague asks for a quote to be approved before it is sent.',
+  },
+  collaborator_comments: {
+    label: 'Collaborator comments',
+    description: 'When an outside collaborator I invited comments on a photo in their project.',
   },
 };
 

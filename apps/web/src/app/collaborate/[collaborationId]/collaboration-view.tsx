@@ -35,6 +35,23 @@ export function CollaborationView({ initial }: { initial: Collaboration }) {
   const canUpload = data.capabilities.includes('upload');
   const canComment = data.capabilities.includes('comment');
   const base = `/api/v1/collaborations/${data.id}`;
+  const [savingEmails, setSavingEmails] = useState(false);
+
+  async function setCommentEmails(on: boolean) {
+    // Shown at once; put back if the server did not take it.
+    setData((d) => ({ ...d, commentEmails: on }));
+    setSavingEmails(true);
+    const r = await sendJson<{ commentEmails: boolean }>(
+      `${base}/preferences`,
+      { commentEmails: on },
+      { method: 'PUT' },
+    );
+    setSavingEmails(false);
+    if (!r.ok) {
+      setData((d) => ({ ...d, commentEmails: !on }));
+      setProblem(r.problem.detail ?? 'Your email choice was not saved.');
+    }
+  }
 
   const reload = useCallback(async () => {
     const r = await getJson<Collaboration>(base);
@@ -98,6 +115,17 @@ export function CollaborationView({ initial }: { initial: Collaboration }) {
           <p className="text-caption text-secondary">Shared by {data.organizationName}</p>
           <h1 className="text-title font-semibold">{data.projectName}</h1>
           <p className="text-caption text-secondary">Signed in as {data.you.email}</p>
+          {canComment ? (
+            <label className="mt-1 flex items-center gap-2 text-caption text-secondary">
+              <input
+                type="checkbox"
+                checked={data.commentEmails}
+                disabled={savingEmails}
+                onChange={(e) => void setCommentEmails(e.currentTarget.checked)}
+              />
+              Email me when the team comments (at most once an hour)
+            </label>
+          ) : null}
         </div>
         {canUpload ? (
           <div>

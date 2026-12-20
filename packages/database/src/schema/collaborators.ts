@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -45,6 +46,10 @@ export const projectCollaborators = pgTable(
     revokedAt: timestamp({ withTimezone: true }),
     revokedByUserId: uuid().references(() => users.id),
     lastAccessAt: timestamp({ withTimezone: true }),
+    /** The collaborator's own choice to get an email when the team comments (VIS-020). */
+    commentEmails: boolean().notNull().default(true),
+    /** When the last "new comments" email was queued; at most one an hour per collaborator. */
+    lastCommentEmailAt: timestamp({ withTimezone: true }),
     ...timestamps(),
   },
   (t) => [

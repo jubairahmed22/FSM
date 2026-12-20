@@ -12,6 +12,8 @@ import {
   paymentReceiptEmail,
   paymentReceivedEmail,
   quoteApprovalEmail,
+  collaboratorCommentEmail,
+  collaboratorReplyEmail,
   quoteResponseEmail,
   refundUpdateEmail,
   portalSignInEmail,
@@ -155,6 +157,24 @@ const QuoteApprovalPayload = z.object({
   title: z.string(),
   total: z.string(),
   quoteUrl: z.url(),
+});
+
+const CollaboratorCommentPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  recipientName: z.string(),
+  projectName: z.string(),
+  collaborationUrl: z.url(),
+});
+
+const CollaboratorReplyPayload = z.object({
+  to: z.email(),
+  organizationDisplayName: z.string(),
+  recipientName: z.string(),
+  collaboratorName: z.string(),
+  projectName: z.string(),
+  excerpt: z.string(),
+  projectUrl: z.url(),
 });
 
 const TestEmailPayload = z.object({
@@ -318,6 +338,20 @@ export function createHandlers({
         log,
         quoteApprovalEmail(QuoteApprovalPayload.parse(event.payload)),
         'quote approval',
+      ),
+    'collaborator.comment_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        collaboratorCommentEmail(CollaboratorCommentPayload.parse(event.payload)),
+        'collaborator comment notice',
+      ),
+    'collaborator.reply_email_requested': (event, log) =>
+      sendOnce(
+        event,
+        log,
+        collaboratorReplyEmail(CollaboratorReplyPayload.parse(event.payload)),
+        'collaborator reply notice',
       ),
     'refund.update_email_requested': (event, log) =>
       sendOnce(

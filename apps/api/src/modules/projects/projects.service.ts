@@ -73,7 +73,9 @@ import { ApiError, RequestValidationError } from '../../common/api-error.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { eventEntry, timelineEventColumns } from '../../common/timeline.js';
+import { APP_CONFIG, type AppConfig } from '../../config.js';
 import { DATABASE } from '../../database/database.module.js';
+import { noticeCollaboratorsOfTeamComment } from '../collaborators/comment-notices.js';
 import { ObjectStorage, STORAGE } from '../../storage/storage.js';
 import { likeEscape } from '../customers/customer-rules.js';
 import { loadWatermarkProfile, watermarkedJpeg } from '../settings/watermark.js';
@@ -166,6 +168,7 @@ export class ProjectsService {
   constructor(
     @Inject(DATABASE) private readonly database: DatabaseHandle,
     @Inject(STORAGE) private readonly storage: ObjectStorage,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   /** A short-lived URL for viewing a stored object. */
@@ -1583,9 +1586,15 @@ export class ProjectsService {
     const project = await this.project(tx, tenant, projectId);
     if (project.archivedAt) throw archived();
     let fileName: string | undefined;
+    let collaboratorsSeeIt = false;
     if (input.mediaId) {
       const [asset] = await tx
-        .select({ name: mediaAssets.originalFilename, status: mediaAssets.status })
+        .select({
+          name: mediaAssets.originalFilename,
+          status: mediaAssets.status,
+          kind: mediaAssets.kind,
+          archivedAt: mediaAssets.archivedAt,
+        })
         .from(mediaAssets)
         .where(
           and(
@@ -1598,6 +1607,8 @@ export class ProjectsService {
         throw invalid('body.mediaId', 'invalid_media', 'Choose a photo or file in this project');
       }
       fileName = asset.name;
+      // Outside collaborators see the comments on live, ready photos only (VIS-020).
+      collaboratorsSeeIt = asset.kind === 'photo' && asset.status === 'ready' && !asset.archivedAt;
     } else if (input.anchor) {
       throw invalid('body.anchor', 'anchor_without_media', 'Only a photo comment can mark a point');
     }
@@ -1639,6 +1650,14 @@ export class ProjectsService {
         excerpt: input.body.length > 120 ? `${input.body.slice(0, 119)}…` : input.body,
       },
     );
+    if (collaboratorsSeeIt) {
+      await noticeCollaboratorsOfTeamComment(tx, {
+        organizationId: org,
+        projectId,
+        authorUserId: tenant.userId,
+        publicUrl: this.config.publicUrl,
+      });
+    }
     return (await this.presentComments(tx, tenant, [row!]))[0]!;
   }
 
