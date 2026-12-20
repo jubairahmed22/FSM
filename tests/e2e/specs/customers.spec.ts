@@ -358,4 +358,67 @@ test.describe('[CRM-005] service-email preferences', () => {
     await expect(consent).toContainText('No');
     await expect(consent).toContainText('Turned off by the customer from an email link');
   });
+
+  test('the overview shows open work and money at a glance, linking to each tab', async ({
+    page,
+  }) => {
+    const user = await signUpWithOrganization(page, 'Glance Heating');
+    const org = user.organization.id;
+    const me = (await (await page.request.get('/api/v1/me')).json()) as { user: { id: string } };
+    const customer = await post<{ id: string }>(page, org, '/customers', {
+      customerType: 'individual',
+      firstName: 'Gia',
+      lastName: 'Glance',
+    });
+    const location = await post<{ id: string }>(page, org, `/customers/${customer.id}/locations`, {
+      line1: '3 Look St',
+      city: 'Springfield',
+      countryCode: 'US',
+    });
+    await page.goto(`/app/customers/${customer.id}`);
+    const glance = page.getByTestId('customer-glance');
+    await expect(glance).toContainText('Nothing waiting');
+    await expect(glance).toContainText('Nothing owed');
+
+    await post(page, org, '/requests', {
+      customerId: customer.id,
+      title: 'Leaky tap',
+      source: 'phone',
+    });
+    await post(page, org, '/quotes', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'New tap',
+      lines: [
+        {
+          itemType: 'service',
+          name: 'Tap',
+          quantity: '1',
+          unitPrice: '180',
+          taxTreatment: 'exempt',
+        },
+      ],
+    });
+    const job = await post<{ id: string }>(page, org, '/jobs', {
+      customerId: customer.id,
+      serviceLocationId: location.id,
+      title: 'Fit tap',
+    });
+    await post(page, org, `/jobs/${job.id}/visits`, {
+      startAt: '2031-05-06T15:00:00Z',
+      endAt: '2031-05-06T16:00:00Z',
+      assigneeIds: [me.user.id],
+    });
+
+    await page.goto(`/app/customers/${customer.id}`);
+    await expect(glance.getByRole('link', { name: /Open requests\s*1/ })).toContainText(
+      'Leaky tap',
+    );
+    await expect(glance.getByRole('link', { name: /Open quotes\s*1/ })).toContainText('$180.00');
+    await expect(glance.getByRole('link', { name: /Open jobs\s*1/ })).toContainText('Next visit');
+    await expectNoA11yViolations(page);
+    await glance.getByRole('link', { name: /Open quotes/ }).click();
+    await expect(page).toHaveURL(/\?tab=quotes$/);
+    await expect(page.getByRole('link', { name: /New tap/ })).toBeVisible();
+  });
 });

@@ -19,6 +19,7 @@ import { AssetList } from '../../assets/asset-list';
 import { LinkedInvoices } from '../../invoices/linked-invoices';
 import { LinkedQuotes } from '../../quotes/linked-quotes';
 import { RequestStatusBadge } from '../../requests/status';
+import { CustomerAtAGlance } from './at-a-glance';
 import {
   AddContactForm,
   AddLocationForm,
@@ -182,6 +183,15 @@ export default async function CustomerPage({
         ))}
       </nav>
 
+      {tab.key === 'overview' ? (
+        <CustomerAtAGlance
+          organizationId={organization.id}
+          customerId={customer.id}
+          locale={organization.locale}
+          fmt={fmt}
+          can={can}
+        />
+      ) : null}
       {tab.key === 'overview' ? (
         <div className="grid gap-6 lg:grid-cols-2">
           <section aria-labelledby="details-heading" className={card}>
