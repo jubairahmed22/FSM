@@ -95,8 +95,13 @@ export const ShareLinkSchema = z
     /** VIS-025: the recipient is asked to sign with this intent; null when not asked. */
     signatureIntent: z.enum(REPORT_SIGNATURE_INTENTS).nullable(),
     signedBy: z.object({ name: z.string(), signedAt: Instant }).nullable(),
-    /** VIS-010: progress of the watermarked copies of a watermarked gallery; null for none. */
-    watermark: z.object({ ready: z.int(), pending: z.int(), failed: z.int() }).nullable(),
+    /**
+     * VIS-010: progress of the watermarked copies of a watermarked gallery; null for none.
+     * `removed` counts copies deleted after the link was turned off or expired.
+     */
+    watermark: z
+      .object({ ready: z.int(), pending: z.int(), failed: z.int(), removed: z.int() })
+      .nullable(),
   })
   .meta({ id: 'ShareLink' });
 

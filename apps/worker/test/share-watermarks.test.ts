@@ -5,7 +5,10 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { v7 as uuidv7 } from 'uuid';
 import { createDatabase, type DatabaseHandle } from '@fsm/database';
-import { createShareWatermarkProcessor } from '../src/media/share-watermarks.js';
+import {
+  createShareWatermarkProcessor,
+  createShareWatermarkRemover,
+} from '../src/media/share-watermarks.js';
 import type { MediaStore } from '../src/media/storage.js';
 import type { DomainEventJob } from '../src/queues.js';
 
@@ -25,6 +28,10 @@ function memoryStore() {
     },
     write: (key, body) => {
       objects.set(key, body);
+      return Promise.resolve();
+    },
+    remove: (key) => {
+      objects.delete(key);
       return Promise.resolve();
     },
   };
@@ -237,5 +244,64 @@ describe('[VIS-010] watermarked gallery copies', () => {
     expect(await rows(linkId)).toMatchObject([
       { status: 'failed', failure_reason: 'logo_unreadable' },
     ]);
+  });
+
+  const revoke = (linkId: string) =>
+    sql.query(
+      `update share_links set revoked_at = now(), revoked_by_user_id = $2,
+         watermarks_removal_requested_at = now() where id = $1`,
+      [linkId, userId],
+    );
+
+  it('deletes the stored copies of a turned-off link and marks them removed, idempotently', async () => {
+    const { objects, store } = memoryStore();
+    objects.set(logoKey, await solid(100, 50, 0, 'png'));
+    const a = await photo(objects, await solid(400, 300, 255));
+    const b = await photo(objects, await solid(400, 300, 255));
+    const linkId = await gallery([a, b]);
+    await createShareWatermarkProcessor({ db: database.db, store })(event(linkId), logger);
+    const made = await rows(linkId);
+    expect(made.map((r) => r.status)).toEqual(['ready', 'ready']);
+    for (const r of made) expect(objects.has(r.object_key)).toBe(true);
+
+    await revoke(linkId);
+    const remove = createShareWatermarkRemover({ db: database.db, store });
+    await remove(event(linkId), logger);
+    const after = await rows(linkId);
+    expect(after.map((r) => r.status)).toEqual(['removed', 'removed']);
+    for (const r of after) expect(objects.has(r.object_key)).toBe(false);
+    // The previews the copies were made from stay.
+    expect(objects.has(`organizations/${orgId}/media/${a}/preview`)).toBe(true);
+    await remove(event(linkId), logger);
+    expect((await rows(linkId)).map((r) => r.status)).toEqual(['removed', 'removed']);
+  });
+
+  it('makes no copies for a link that is already off, and drops a copy finished after removal', async () => {
+    const { objects, store } = memoryStore();
+    objects.set(logoKey, await solid(100, 50, 0, 'png'));
+    const off = await gallery([await photo(objects, await solid(400, 300, 255))]);
+    await revoke(off);
+    await createShareWatermarkProcessor({ db: database.db, store })(event(off), logger);
+    const [skipped] = await rows(off);
+    expect(skipped!.status).toBe('pending');
+    expect(objects.has(skipped!.object_key)).toBe(false);
+
+    // The link is turned off and its rows removed while the copy is being written.
+    const racing = await gallery([await photo(objects, await solid(400, 300, 255))]);
+    const raceStore: MediaStore = {
+      ...store,
+      write: async (key, body, type) => {
+        await store.write(key, body, type);
+        await revoke(racing);
+        await createShareWatermarkRemover({ db: database.db, store })(event(racing), logger);
+      },
+    };
+    await createShareWatermarkProcessor({ db: database.db, store: raceStore })(
+      event(racing),
+      logger,
+    );
+    const [raced] = await rows(racing);
+    expect(raced!.status).toBe('removed');
+    expect(objects.has(raced!.object_key)).toBe(false);
   });
 });

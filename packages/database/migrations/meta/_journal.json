@@ -470,6 +470,13 @@
       "when": 1797758187827,
       "tag": "0066_quote_internal_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797791227175,
+      "tag": "0067_share_watermark_removal",
+      "breakpoints": true
     }
   ]
 }

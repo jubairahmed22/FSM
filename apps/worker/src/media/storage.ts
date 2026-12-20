@@ -1,14 +1,21 @@
 import { createHash } from 'node:crypto';
 import type { Readable } from 'node:stream';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import type { WorkerConfig } from '../config.js';
 
-/** The worker's view of object storage: read originals, write derivatives. */
+/** The worker's view of object storage: read originals, write and delete derivatives. */
 export interface MediaStore {
   /** SHA-256 (hex) and size of an object, streamed so large videos never sit in memory. */
   hash(key: string): Promise<{ sha256: string; size: number }>;
   read(key: string): Promise<Buffer>;
   write(key: string, body: Buffer, contentType: string): Promise<void>;
+  /** Deletes an object; deleting one that is already gone is not an error. */
+  remove(key: string): Promise<void>;
 }
 
 export function createS3MediaStore(config: WorkerConfig['storage']): MediaStore & {
@@ -52,6 +59,9 @@ export function createS3MediaStore(config: WorkerConfig['storage']): MediaStore 
           ContentType: contentType,
         }),
       );
+    },
+    async remove(key) {
+      await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
     },
     destroy() {
       client.destroy();

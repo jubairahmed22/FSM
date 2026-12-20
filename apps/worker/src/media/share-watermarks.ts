@@ -6,6 +6,7 @@ import {
   eq,
   mediaRedactions,
   mediaVariants,
+  ne,
   recordAuditEvent,
   shareLinkMedia,
   shareLinkWatermarks,
@@ -34,10 +35,15 @@ export function createShareWatermarkProcessor(deps: { db: Database; store: Media
     const tenant = { organizationId: org };
     const loaded = await withTenant(db, tenant, async (tx) => {
       const [link] = await tx
-        .select({ watermark: shareLinks.watermark, projectId: shareLinks.projectId })
+        .select({
+          watermark: shareLinks.watermark,
+          projectId: shareLinks.projectId,
+          live: sql<boolean>`${shareLinks.revokedAt} is null and ${shareLinks.expiresAt} > now()`,
+        })
         .from(shareLinks)
         .where(and(eq(shareLinks.organizationId, org), eq(shareLinks.id, linkId)));
-      if (!link?.watermark) return null;
+      // A link that is already off or expired needs no copies; its removal handles the rows.
+      if (!link?.watermark || !link.live) return null;
       const items = await tx
         .select({
           assetId: shareLinkWatermarks.assetId,
@@ -122,7 +128,7 @@ export function createShareWatermarkProcessor(deps: { db: Database; store: Media
         }
       }
       if ('failure' in result) failed++;
-      await withTenant(db, tenant, (tx) =>
+      const moved = await withTenant(db, tenant, (tx) =>
         tx
           .update(shareLinkWatermarks)
           .set(
@@ -143,8 +149,13 @@ export function createShareWatermarkProcessor(deps: { db: Database; store: Media
               eq(shareLinkWatermarks.assetId, item.assetId),
               eq(shareLinkWatermarks.status, 'pending'),
             ),
-          ),
+          )
+          .returning({ assetId: shareLinkWatermarks.assetId }),
       );
+      // The link was turned off while this copy was being made: do not leave it behind.
+      if (moved.length === 0 && !('failure' in result)) {
+        await store.remove(item.objectKey);
+      }
     }
     if (failed > 0) {
       await withTenant(db, tenant, (tx) =>
@@ -162,5 +173,48 @@ export function createShareWatermarkProcessor(deps: { db: Database; store: Media
       { linkId, made: items.length - failed, failed },
       'watermarked gallery copies processed',
     );
+  };
+}
+
+/**
+ * VIS-010: deletes the stored watermarked copies of a gallery link that was turned off or has
+ * expired, and marks each row removed. Idempotent: rows already removed are skipped, and
+ * deleting an object that is already gone is not an error.
+ */
+export function createShareWatermarkRemover(deps: { db: Database; store: MediaStore }) {
+  const { db, store } = deps;
+  return async (event: DomainEventJob, log: Logger) => {
+    const { linkId } = Payload.parse(event.payload);
+    const org = event.organizationId;
+    const tenant = { organizationId: org };
+    const rows = await withTenant(db, tenant, (tx) =>
+      tx
+        .select({ assetId: shareLinkWatermarks.assetId, objectKey: shareLinkWatermarks.objectKey })
+        .from(shareLinkWatermarks)
+        .where(
+          and(
+            eq(shareLinkWatermarks.organizationId, org),
+            eq(shareLinkWatermarks.linkId, linkId),
+            ne(shareLinkWatermarks.status, 'removed'),
+          ),
+        ),
+    );
+    for (const row of rows) {
+      // Marked first, so a copy still being made sees the row gone and deletes its own object.
+      await withTenant(db, tenant, (tx) =>
+        tx
+          .update(shareLinkWatermarks)
+          .set({ status: 'removed', failureReason: null, processedAt: sql`now()` })
+          .where(
+            and(
+              eq(shareLinkWatermarks.organizationId, org),
+              eq(shareLinkWatermarks.linkId, linkId),
+              eq(shareLinkWatermarks.assetId, row.assetId),
+            ),
+          ),
+      );
+      await store.remove(row.objectKey);
+    }
+    log.info({ linkId, removed: rows.length }, 'watermarked gallery copies removed');
   };
 }

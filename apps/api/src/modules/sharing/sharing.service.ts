@@ -25,6 +25,7 @@ import {
   queueNotification,
   eq,
   inArray,
+  isNotNull,
   isNull,
   mediaAnnotationRevisions,
   mediaAssets,
@@ -71,6 +72,40 @@ const scryptAsync = promisify(scrypt) as (
   salt: Buffer,
   keylen: number,
 ) => Promise<Buffer>;
+/**
+ * VIS-010: once a watermarked gallery link is turned off or has expired, its stored logo copies
+ * serve nobody, so the worker deletes them. Claimed with a conditional update, so the revoke and
+ * the scheduled sweep (or two sweeps) queue the deletion only once. Returns whether it was queued.
+ */
+export async function requestWatermarkRemoval(
+  tx: Transaction,
+  organizationId: string,
+  linkId: string,
+): Promise<boolean> {
+  const [claimed] = await tx
+    .update(shareLinks)
+    .set({ watermarksRemovalRequestedAt: sql`now()` })
+    .where(
+      and(
+        eq(shareLinks.organizationId, organizationId),
+        eq(shareLinks.id, linkId),
+        isNotNull(shareLinks.watermark),
+        isNull(shareLinks.watermarksRemovalRequestedAt),
+        sql`(${shareLinks.revokedAt} is not null or ${shareLinks.expiresAt} <= now())`,
+      ),
+    )
+    .returning({ id: shareLinks.id });
+  if (!claimed) return false;
+  await enqueueOutboxEvent(tx, {
+    organizationId,
+    eventType: 'share_link.watermarks_removal_requested',
+    aggregateType: 'share_link',
+    aggregateId: linkId,
+    payload: { linkId },
+  });
+  return true;
+}
+
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 /** Wrong passcodes allowed per link and client before a pause (C.5.8). */
@@ -203,7 +238,7 @@ export class SharingService {
           )
           .groupBy(shareLinkWatermarks.linkId, shareLinkWatermarks.status)
       : [];
-    const markCount = (linkId: string, status: 'ready' | 'pending' | 'failed') =>
+    const markCount = (linkId: string, status: 'ready' | 'pending' | 'failed' | 'removed') =>
       marks.find((m) => m.linkId === linkId && m.status === status)?.n ?? 0;
     const signed = await tx
       .select({
@@ -248,6 +283,7 @@ export class SharingService {
               ready: markCount(r.id, 'ready'),
               pending: markCount(r.id, 'pending'),
               failed: markCount(r.id, 'failed'),
+              removed: markCount(r.id, 'removed'),
             }
           : null,
       };
@@ -321,6 +357,7 @@ export class SharingService {
         .where(and(eq(shareLinks.organizationId, tenant.organizationId), eq(shareLinks.id, id)))
         .returning();
       await this.audit(tx, tenant, 'share_link.revoked', row);
+      await requestWatermarkRemoval(tx, tenant.organizationId, id);
       return this.detail(tx, tenant, updated!);
     });
   }

@@ -6,7 +6,10 @@ import { createDomainEventProcessor, createHandlers } from './consumers.js';
 import { createSmtpMailer } from './email/mailer.js';
 import { createMediaProcessor } from './media/process-media.js';
 import { createRedactionProcessor } from './media/redact-media.js';
-import { createShareWatermarkProcessor } from './media/share-watermarks.js';
+import {
+  createShareWatermarkProcessor,
+  createShareWatermarkRemover,
+} from './media/share-watermarks.js';
 import { createTesseractRecognizer } from './media/ocr.js';
 import { createTextScanProcessor } from './media/scan-text.js';
 import { createDeliveryRecorder } from './email/delivery-log.js';
@@ -41,6 +44,7 @@ const handlers = createHandlers({
   processMedia: createMediaProcessor({ db: database.db, store: mediaStore }),
   redactMedia: createRedactionProcessor({ db: database.db, store: mediaStore }),
   watermarkShare: createShareWatermarkProcessor({ db: database.db, store: mediaStore }),
+  removeShareWatermarks: createShareWatermarkRemover({ db: database.db, store: mediaStore }),
   scanText: createTextScanProcessor({ db: database.db, store: mediaStore, recognizer }),
   renderReport: createReportRenderer({ db: database.db, store: mediaStore }),
   recordDelivery: createDeliveryRecorder(database.db),

@@ -24,12 +24,14 @@ import { emailPreferencesUrl } from '../../common/email-preferences-token.js';
 import { APP_CONFIG, type AppConfig } from '../../config.js';
 import { DATABASE } from '../../database/database.module.js';
 import { expireQuoteIfDue } from '../quotes/quote-sharing.service.js';
+import { requestWatermarkRemoval } from '../sharing/sharing.service.js';
 
 const BATCH = 200;
 
 export interface SweepResult {
   quotesExpired: number;
   remindersQueued: number;
+  watermarkRemovalsQueued: number;
 }
 
 /**
@@ -65,7 +67,9 @@ export class SweepsService implements OnApplicationBootstrap, OnApplicationShutd
     if (this.running) return;
     this.running = this.runOnce()
       .then((r) => {
-        if (r.quotesExpired || r.remindersQueued) this.logger.log(r, 'sweep finished');
+        if (r.quotesExpired || r.remindersQueued || r.watermarkRemovalsQueued) {
+          this.logger.log(r, 'sweep finished');
+        }
       })
       .catch((err: unknown) => this.logger.error(err, 'sweep failed'))
       .finally(() => {
@@ -79,7 +83,26 @@ export class SweepsService implements OnApplicationBootstrap, OnApplicationShutd
     return {
       quotesExpired: await this.expireQuotes(onlyOrganizationId),
       remindersQueued: await this.queueReminders(onlyOrganizationId),
+      watermarkRemovalsQueued: await this.queueWatermarkRemovals(onlyOrganizationId),
     };
+  }
+
+  /** VIS-010: watermarked copies of expired (or turned-off) gallery links are deleted. */
+  private async queueWatermarkRemovals(only?: string) {
+    const due = await this.database.db.execute<{ organization_id: string; link_id: string }>(
+      sql`select * from share_links_due_for_watermark_removal(${BATCH})`,
+    );
+    let count = 0;
+    for (const row of due.rows) {
+      if (only && row.organization_id !== only) continue;
+      const queued = await withTenant(
+        this.database.db,
+        { organizationId: row.organization_id },
+        (tx) => requestWatermarkRemoval(tx, row.organization_id, row.link_id),
+      );
+      if (queued) count += 1;
+    }
+    return count;
   }
 
   private async expireQuotes(only?: string) {

@@ -4,6 +4,7 @@ import pg from 'pg';
 import sharp from 'sharp';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { SweepsService } from '../src/modules/sweeps/sweeps.service.js';
 import { ObjectStorage, STORAGE } from '../src/storage/storage.js';
 import { fixtures, type Agent } from './fixtures.js';
 import { createTestApp } from './helpers.js';
@@ -347,7 +348,7 @@ describe('[VIS-010] logo watermark derivatives', () => {
     const created = await share(true);
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const link = created.body.link;
-    expect(link.watermark).toEqual({ ready: 0, pending: 1, failed: 0 });
+    expect(link.watermark).toEqual({ ready: 0, pending: 1, failed: 0, removed: 0 });
     const token = (created.body.url as string).split('#')[1]!;
     const queued = await sql.query(
       `select payload from outbox_events where aggregate_id = $1 and event_type = 'share_link.watermark_requested'`,
@@ -402,6 +403,7 @@ describe('[VIS-010] logo watermark derivatives', () => {
       ready: 1,
       pending: 0,
       failed: 0,
+      removed: 0,
     });
 
     // A plain gallery of the same photo is unaffected and has no copies.
@@ -419,5 +421,54 @@ describe('[VIS-010] logo watermark derivatives', () => {
       [link.id],
     );
     expect(audit.rows[0].metadata.watermark).toMatchObject({ position: 'bottom_right' });
+  });
+
+  it('[VIS-010] queues deletion of the logo copies once a link is turned off or expires', async () => {
+    const { owner, h, projectId } = await setup();
+    const p = await photo(owner.agent, h, projectId);
+    await uploadLogo(owner.agent, h);
+    const share = async (title: string, watermark = true) =>
+      (
+        await owner.agent
+          .post(`/api/v1/projects/${projectId}/share-links`)
+          .set(h)
+          .send({ kind: 'gallery', title, items: [{ mediaId: p.id }], watermark, expiresInDays: 7 })
+          .expect(201)
+      ).body.link as { id: string };
+    const removals = async (linkId: string) =>
+      (
+        await sql.query(
+          `select payload from outbox_events where aggregate_id = $1 and event_type = 'share_link.watermarks_removal_requested'`,
+          [linkId],
+        )
+      ).rows;
+    const sweep = () => app.get(SweepsService).runOnce(owner.organizationId);
+
+    // Turning a link off queues the deletion straight away, once.
+    const revoked = await share('Turned off');
+    await owner.agent.post(`/api/v1/share-links/${revoked.id}/revoke`).set(h).expect(200);
+    expect(await removals(revoked.id)).toEqual([{ payload: { linkId: revoked.id } }]);
+    expect((await sweep()).watermarkRemovalsQueued).toBe(0);
+    expect(await removals(revoked.id)).toHaveLength(1);
+
+    // An expired link is found by the sweep; a live one and a plain one are left alone.
+    const expired = await share('Expired');
+    const live = await share('Live');
+    const plain = await share('Plain', false);
+    // Test-only: move links into the past, which the guard forbids at runtime.
+    await sql.query('begin');
+    await sql.query(`alter table share_links disable trigger share_links_guard`);
+    await sql.query(
+      `update share_links set created_at = now() - interval '10 days', expires_at = now() - interval '1 day'
+        where id = any($1)`,
+      [[expired.id, plain.id]],
+    );
+    await sql.query(`alter table share_links enable trigger share_links_guard`);
+    await sql.query('commit');
+    expect((await sweep()).watermarkRemovalsQueued).toBe(1);
+    expect(await removals(expired.id)).toHaveLength(1);
+    expect(await removals(live.id)).toHaveLength(0);
+    expect(await removals(plain.id)).toHaveLength(0);
+    expect((await sweep()).watermarkRemovalsQueued).toBe(0);
   });
 });

@@ -150,11 +150,13 @@ export function ShareLinks({
                         data-testid="share-watermark"
                       >
                         <Stamp aria-hidden="true" className="size-3.5" />
-                        {link.watermark.pending > 0
-                          ? `Logo copies: ${link.watermark.ready} of ${link.itemCount} made`
-                          : link.watermark.failed > 0
-                            ? `Logo copies: ${link.watermark.failed} could not be made`
-                            : 'With logo'}
+                        {link.watermark.removed > 0
+                          ? 'With logo · copies deleted'
+                          : link.watermark.pending > 0
+                            ? `Logo copies: ${link.watermark.ready} of ${link.itemCount} made`
+                            : link.watermark.failed > 0
+                              ? `Logo copies: ${link.watermark.failed} could not be made`
+                              : 'With logo'}
                       </span>
                     ) : null}
                   </span>

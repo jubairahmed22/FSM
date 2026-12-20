@@ -229,6 +229,8 @@ export interface HandlerDependencies {
   renderReport?: DomainEventHandler;
   /** Makes the logo copies of watermarked gallery links (VIS-010). */
   watermarkShare?: DomainEventHandler;
+  /** Deletes the logo copies once a watermarked gallery link is off or expired (VIS-010). */
+  removeShareWatermarks?: DomainEventHandler;
   /** Reads the text in photos (VIS-008). */
   scanText?: DomainEventHandler;
   /** Updates `notification_messages` after each attempt (NOT-001). */
@@ -248,6 +250,7 @@ export function createHandlers({
   redactMedia,
   renderReport,
   watermarkShare,
+  removeShareWatermarks,
   scanText,
   recordDelivery,
   fanOutWebhook,
@@ -382,6 +385,9 @@ export function createHandlers({
     ...(redactMedia ? { 'media.redaction_requested': redactMedia } : {}),
     ...(renderReport ? { 'report.render_requested': renderReport } : {}),
     ...(watermarkShare ? { 'share_link.watermark_requested': watermarkShare } : {}),
+    ...(removeShareWatermarks
+      ? { 'share_link.watermarks_removal_requested': removeShareWatermarks }
+      : {}),
     ...(scanText ? { 'media.text_scan_requested': scanText } : {}),
     ...(fanOutWebhook ? { [WEBHOOK_OUTBOX_EVENT]: fanOutWebhook } : {}),
   };

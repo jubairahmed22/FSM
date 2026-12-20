@@ -25,6 +25,10 @@ function memoryStore() {
       objects.set(key, body);
       return Promise.resolve();
     },
+    remove: (key) => {
+      objects.delete(key);
+      return Promise.resolve();
+    },
   };
   return { objects, store };
 }

@@ -69,7 +69,7 @@ Project photos and files (PRD v1.1 Appendix C) follow the same path, then the **
 
 The API uses Valkey (`REDIS_URL`) for shared rate limits, such as the public request form (`PUBLIC_FORM_RATE_LIMIT` submissions per client per form every 10 minutes). Behind a load balancer or the web proxy, set `TRUST_PROXY=true` so limits apply per client rather than per proxy.
 
-The API also runs the time-based sweeps (day-before visit reminders and quote expiry) every 5 minutes. Set `SWEEP_INTERVAL_MS` to change the interval, or to `0` to turn them off; tests run with them off.
+The API also runs the time-based sweeps (day-before visit reminders, quote expiry, and deleting the logo copies of expired watermarked gallery links) every 5 minutes. Set `SWEEP_INTERVAL_MS` to change the interval, or to `0` to turn them off; tests run with them off.
 
 Outside development, set `AUTH_SECRET` (32+ random characters) and `PUBLIC_URL` on the API; the API will not start in production without it.
 

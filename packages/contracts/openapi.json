@@ -34737,12 +34737,18 @@
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
+                                },
+                                "removed": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
                                 }
                               },
                               "required": [
                                 "ready",
                                 "pending",
-                                "failed"
+                                "failed",
+                                "removed"
                               ],
                               "additionalProperties": false
                             },
@@ -79448,12 +79454,18 @@
                         "type": "integer",
                         "minimum": -9007199254740991,
                         "maximum": 9007199254740991
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
                       "ready",
                       "pending",
-                      "failed"
+                      "failed",
+                      "removed"
                     ],
                     "additionalProperties": false
                   },
@@ -79715,12 +79727,18 @@
                         "type": "integer",
                         "minimum": -9007199254740991,
                         "maximum": 9007199254740991
+                      },
+                      "removed": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
                       "ready",
                       "pending",
-                      "failed"
+                      "failed",
+                      "removed"
                     ],
                     "additionalProperties": false
                   },

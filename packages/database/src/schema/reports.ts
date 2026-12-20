@@ -256,6 +256,11 @@ export const shareLinks = pgTable(
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     revokedAt: timestamp({ withTimezone: true }),
     revokedByUserId: uuid(),
+    /**
+     * VIS-010: when the stored watermarked copies were queued for deletion, once the link was
+     * turned off or expired. Null while the link is live or has no watermark.
+     */
+    watermarksRemovalRequestedAt: timestamp({ withTimezone: true }),
     createdByUserId: uuid().notNull(),
     lastAccessedAt: timestamp({ withTimezone: true }),
     accessCount: integer().notNull().default(0),
@@ -300,6 +305,10 @@ export const shareLinks = pgTable(
     check(
       'share_links_expiry_check',
       sql`${t.expiresAt} > ${t.createdAt} and ${t.expiresAt} <= ${t.createdAt} + interval '366 days'`,
+    ),
+    check(
+      'share_links_watermark_removal_check',
+      sql`${t.watermarksRemovalRequestedAt} is null or ${t.watermark} is not null`,
     ),
     check(
       'share_links_revoked_check',
@@ -350,7 +359,7 @@ export const shareLinkMedia = pgTable(
   ],
 );
 
-export const SHARE_WATERMARK_STATUSES = ['pending', 'ready', 'failed'] as const;
+export const SHARE_WATERMARK_STATUSES = ['pending', 'ready', 'failed', 'removed'] as const;
 
 /**
  * VIS-010: the watermarked copy of each photo of a watermarked gallery link, made by the worker
@@ -386,7 +395,10 @@ export const shareLinkWatermarks = pgTable(
     index('share_link_watermarks_pending_idx')
       .on(t.organizationId, t.linkId)
       .where(sql`${t.status} = 'pending'`),
-    check('share_link_watermarks_status_check', sql`${t.status} in ('pending', 'ready', 'failed')`),
+    check(
+      'share_link_watermarks_status_check',
+      sql`${t.status} in ('pending', 'ready', 'failed', 'removed')`,
+    ),
     check(
       'share_link_watermarks_key_check',
       sql`${t.objectKey} = 'organizations/' || ${t.organizationId}::text || '/shares/' || ${t.linkId}::text || '/' || ${t.assetId}::text || '.jpg'`,
