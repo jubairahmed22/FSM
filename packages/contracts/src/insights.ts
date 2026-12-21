@@ -128,6 +128,77 @@ export const DashboardSchema = z
   })
   .meta({ id: 'Dashboard' });
 
+// ---- Needs attention -----------------------------------------------------------------------------
+
+export const ATTENTION_KINDS = [
+  /** Completed jobs whose value is not yet on an issued invoice. */
+  'unbilled_job',
+  /** Visits whose booked end passed over two hours ago and that nobody closed. */
+  'unclosed_visit',
+  /** Issued invoices past their due date with a balance. */
+  'overdue_invoice',
+  /** Quotes sent over three days ago that the customer has not answered. */
+  'quiet_quote',
+  /** New requests nobody has acted on for a day, or whose follow-up date has come. */
+  'waiting_request',
+  /** Visits in the next seven days with nobody assigned. */
+  'unassigned_visit',
+] as const;
+export type AttentionKind = (typeof ATTENTION_KINDS)[number];
+
+export const AttentionQuerySchema = z
+  .object({
+    /** Only this group, to see every item rather than the oldest few. */
+    kind: z.enum(ATTENTION_KINDS).optional(),
+    /** Items per group: five by default, up to 100. */
+    limit: z.coerce.number().int().min(1).max(100).default(5),
+  })
+  .meta({ id: 'AttentionQuery' });
+export type AttentionQuery = z.infer<typeof AttentionQuerySchema>;
+
+export const AttentionItemSchema = z
+  .object({
+    kind: z.enum(ATTENTION_KINDS),
+    /** The record that needs the action (job, visit, invoice, quote or request). */
+    id: z.uuid(),
+    /** The document number shown to people: J-, INV-, Q- or REQ-. */
+    number: z.string(),
+    title: z.string(),
+    customerName: z.string(),
+    /**
+     * Since when it has waited: completion, booked end, due date, sending, arrival or follow-up
+     * date; for an unassigned visit, its start.
+     */
+    since: z.iso.datetime({ offset: true }),
+    /** What is at stake: unbilled value, balance due or quote total. */
+    amount: MoneyTotalSchema.nullable(),
+    /** A draft invoice already exists for an unbilled job: review and send it. */
+    draftInvoiceId: z.uuid().nullable(),
+    /** Where it is dealt with, inside the office app. */
+    path: z.string(),
+  })
+  .meta({ id: 'AttentionItem' });
+
+export const AttentionSchema = z
+  .object({
+    asOf: z.iso.datetime({ offset: true }),
+    /** Only the groups the member's role can act on, most costly first; empty groups left out. */
+    groups: z.array(
+      z.object({
+        kind: z.enum(ATTENTION_KINDS),
+        /** Every matching record, though `items` holds at most `limit`, oldest first. */
+        count: z.int(),
+        /** Sum of `amount` over every matching record, per currency. */
+        totals: z.array(MoneyTotalSchema),
+        items: z.array(AttentionItemSchema),
+      }),
+    ),
+  })
+  .meta({ id: 'Attention' });
+
+export type AttentionItem = z.infer<typeof AttentionItemSchema>;
+export type Attention = z.infer<typeof AttentionSchema>;
+
 // ---- Reports (REP-002) --------------------------------------------------------------------------
 
 export const REPORT_ROW_LIMIT = 500;
@@ -540,6 +611,17 @@ export const insightRoutes = {
     access: view,
     request: { query: DashboardQuerySchema },
     responses: { 200: DashboardSchema },
+  }),
+  attention: defineRoute({
+    operationId: 'getAttention',
+    method: 'get',
+    path: '/insights/attention',
+    summary:
+      'Loose ends the member can act on: unbilled work, unclosed visits, overdue invoices, quiet quotes, waiting requests and unassigned visits',
+    tags: ['Insights'],
+    access: { kind: 'organization' },
+    request: { query: AttentionQuerySchema },
+    responses: { 200: AttentionSchema },
   }),
   visits: visitReport.list,
   exportVisits: visitReport.export,

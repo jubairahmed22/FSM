@@ -82,9 +82,27 @@ test.describe('[REP-001][REP-002] dashboard and reports', () => {
     await page.goto('/app/overview');
     const metric = (id: string) => page.getByTestId(`metric-${id}`);
     const value = (id: string) => metric(id).getByTestId('metric-value');
+    await expect(page.getByRole('heading', { level: 2, name: 'Figures right now' })).toBeVisible();
+    // The work queue lists the visit with nobody on it, linked to its job.
+    const queue = page.getByRole('region', { name: 'Needs attention' });
+    const unassignedGroup = queue.getByTestId('attention-unassigned_visit');
+    await expect(unassignedGroup.getByTestId('attention-count')).toHaveText(', 1');
+    await expect(unassignedGroup.getByRole('link', { name: /Boiler service$/ })).toHaveAttribute(
+      'href',
+      `/app/jobs/${booked.id}`,
+    );
+    await expect(unassignedGroup).toContainText(/Starts in \d+ minutes/);
+    await expect(queue.getByTestId('attention-overdue_invoice')).toHaveCount(0);
+    // Each group opens in full on its own page.
+    await page.goto('/app/attention/unassigned_visit');
     await expect(
-      page.getByRole('heading', { level: 2, name: 'Needs attention now' }),
+      page.getByRole('heading', { level: 1, name: 'Visits with nobody assigned' }),
     ).toBeVisible();
+    await expect(page.getByRole('link', { name: /Boiler service$/ })).toBeVisible();
+    await expectNoA11yViolations(page);
+    await page.goto('/app/attention/quiet_quote');
+    await expect(page.getByTestId('attention-clear')).toHaveText('Nothing here right now.');
+    await page.goto('/app/overview');
     await expect(page.getByTestId('dashboard-as-of')).toContainText('America/Chicago time');
     await expect(value('unassigned-visits')).toHaveText('1');
     await expect(value('jobs-to-schedule')).toHaveText('1');

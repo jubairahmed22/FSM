@@ -792,6 +792,19 @@ Migration `0070_in_app_alerts` gives each message to a team member a headline, a
 
 Automated tests after role-aware navigation: 1516 unit/integration (domain 186, contracts 9, database 38, worker 42, API 1241) and 100 Playwright E2E.
 
+**Needs-attention queue (REP-001).** Most field service tools show counts; few tell the office which loose ends are costing money right now. The overview now opens with a queue of six groups, most costly first. Each group appears only to roles that can read and act on its records, and an empty group is left out:
+
+- completed jobs whose value is not on an issued invoice, with a link to an existing draft invoice;
+- visits that ended over two hours ago and were never closed;
+- overdue invoices, with their balances;
+- quotes sent over three days ago with no reply;
+- requests untouched for a day, or whose follow-up date has come;
+- visits in the next seven days with nobody assigned.
+
+Each group shows its count, the amount at stake and the oldest five items, each linked to its record. "See all" opens the full group at `/app/attention/{kind}`. Members without report access still get the queue. The API is `GET /insights/attention` with optional `kind` and `limit`.
+
+Automated tests after the needs-attention queue: 1520 unit/integration (domain 186, contracts 9, database 38, worker 42, API 1245) and 100 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

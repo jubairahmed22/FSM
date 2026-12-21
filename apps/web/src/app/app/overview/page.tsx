@@ -3,13 +3,14 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { Check, CircleAlert, CircleCheck, CircleX, LayoutDashboard } from 'lucide-react';
-import type { Dashboard, MoneyTotal } from '@fsm/contracts';
+import type { Attention, Dashboard, MoneyTotal } from '@fsm/contracts';
 import { displayFormatter, type DisplayFormat } from '@fsm/domain';
 import { EmptyState, PageHeader, StatusBadge } from '@fsm/design-system';
 import { filterControl, formatMoney, primaryButton } from '@/components/ui';
 import { apiGet, getApiReadiness, requireActiveOrganization, requireMe } from '@/lib/api';
 import { displayFormatOf } from '@/lib/format';
 import { homePath } from '@/lib/navigation';
+import { AttentionQueue, canSeeAttention } from './attention';
 
 export const metadata: Metadata = { title: 'Overview' };
 
@@ -73,7 +74,12 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const from = search.from?.trim() || undefined;
   const to = search.to?.trim() || undefined;
 
-  const readiness = await getApiReadiness();
+  const showQueue = canSeeAttention(organization.membership.permissions);
+  const [readiness, attention] = await Promise.all([
+    getApiReadiness(),
+    showQueue ? apiGet<Attention>('/insights/attention', organization.id) : null,
+  ]);
+  const format = displayFormatOf(organization);
 
   let dashboard: Dashboard | null = null;
   let rangeError = false;
@@ -102,11 +108,18 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         description="What needs attention now across your service business."
       />
       <div className="grid gap-8">
+        {!attention ? null : attention.body ? (
+          <AttentionQueue attention={attention.body} locale={locale} format={format} />
+        ) : (
+          <p role="alert" className="text-danger">
+            What needs attention could not be loaded. Reload to try again.
+          </p>
+        )}
         {!canView ? (
-          <EmptyState icon={<LayoutDashboard className="size-8" />} title="No business figures">
-            Your role does not include reports. Ask an owner or admin if you need to see figures for
-            the whole business.
-          </EmptyState>
+          <p className="flex items-center gap-2 text-label text-secondary">
+            <LayoutDashboard aria-hidden="true" className="size-4" />
+            Business figures are not part of your role. Ask an owner or admin if you need them.
+          </p>
         ) : failed || !dashboard ? (
           <p role="alert" className="text-danger">
             The figures could not be loaded. Reload to try again.
@@ -115,7 +128,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           <DashboardView
             dashboard={dashboard}
             locale={locale}
-            format={displayFormatOf(organization)}
+            format={format}
             count={count}
             rangeError={rangeError}
             search={{ from, to }}
@@ -320,7 +333,7 @@ function DashboardView({
       {now.length > 0 ? (
         <section aria-labelledby="now-heading" className="grid gap-3">
           <h2 id="now-heading" className="text-title-sm font-semibold">
-            Needs attention now
+            Figures right now
           </h2>
           <MetricGrid metrics={now} locale={locale} />
         </section>

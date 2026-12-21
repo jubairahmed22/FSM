@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { Attention, AttentionQuery } from '@fsm/contracts';
 import {
   REPORT_EXPORT_LIMIT,
   REPORT_ROW_LIMIT,
@@ -45,6 +46,7 @@ import {
   type Transaction,
 } from '@fsm/database';
 import { ApiError } from '../../common/api-error.js';
+import { attention } from './attention.js';
 import type { TenantContext } from '../../common/request-auth.js';
 import { currentRequestContext } from '../../common/request-context.js';
 import { DATABASE } from '../../database/database.module.js';
@@ -257,6 +259,11 @@ export class InsightsService {
   }
 
   // ---- Dashboard (REP-001) ---------------------------------------------------------------------
+
+  /** Loose ends across work, sales and money that the member can act on. */
+  attention(tenant: TenantContext, query: AttentionQuery): Promise<Attention> {
+    return this.tx(tenant, (tx) => attention(tx, tenant.organizationId, tenant.permissions, query));
+  }
 
   dashboard(tenant: TenantContext, query: DashboardQuery): Promise<Dashboard> {
     const can = (permission: string) => tenant.permissions.has(permission);

@@ -1,5 +1,6 @@
 import { Controller, Inject } from '@nestjs/common';
 import {
+  type AttentionQuery,
   insightRoutes,
   type DashboardQuery,
   type InvoiceReportQuery,
@@ -16,6 +17,11 @@ import { InsightsService } from './insights.service.js';
 @Controller()
 export class InsightsController {
   constructor(@Inject(InsightsService) private readonly insights: InsightsService) {}
+
+  @Contract(insightRoutes.attention)
+  attention(@Tenant() t: TenantContext, @Input('query') q: AttentionQuery) {
+    return this.insights.attention(t, q);
+  }
 
   @Contract(insightRoutes.dashboard)
   dashboard(@Tenant() t: TenantContext, @Input('query') q: DashboardQuery) {
