@@ -108,6 +108,10 @@ export async function noticeInviterOfCollaboratorComment(
     aggregateId: input.projectId,
     recipient: { email: inviter.email, userId: inviter.userId },
     entity: { type: 'project', id: input.projectId },
+    inApp: {
+      headline: `${input.collaboratorName} commented on ${projectName}.`,
+      path: `/app/projects/${input.projectId}`,
+    },
     payload: {
       organizationDisplayName: organizationName,
       recipientName: inviter.name,

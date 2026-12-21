@@ -167,7 +167,7 @@ describe('[NOT-001] staff notifications and the delivery log', () => {
       location: 'Home',
       when: 'Monday, 4 May 2026, 09:00 – 11:00',
       recipientName: 'Tess',
-      jobUrl: 'http://localhost:3000/app/jobs/x',
+      visitUrl: 'http://localhost:3000/field/visits/x',
       messageId: '0190a0a0-0000-7000-8000-000000000009',
       ...payload,
     },
@@ -191,6 +191,8 @@ describe('[NOT-001] staff notifications and the delivery log', () => {
     expect(sent[0]!.subject).toBe('Acme: You were put on a visit for J-0001 Boiler <service>.');
     expect(sent[0]!.text).toContain('When: Monday, 4 May 2026, 09:00 – 11:00');
     expect(sent[0]!.html).toContain('Boiler &#60;service&#62;');
+    expect(sent[0]!.text).toContain('Open the visit: http://localhost:3000/field/visits/x');
+    expect(sent[0]!.html).toContain('Open visit');
     expect(outcomes).toEqual([{ id: '0190a0a0-0000-7000-8000-000000000009', status: 'sent' }]);
   });
 

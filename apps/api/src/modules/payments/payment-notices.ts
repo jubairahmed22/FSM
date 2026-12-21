@@ -125,6 +125,10 @@ export async function queuePaymentReceivedAlert(
       aggregateId: n.invoice.id,
       recipient: { email: person.email, userId: person.userId },
       entity: { type: 'invoice', id: n.invoice.id },
+      inApp: {
+        headline: `${customer?.name ? `${customer.name} paid` : 'Paid'} ${shared.amount} online on invoice ${n.invoice.number}.`,
+        path: `/app/invoices/${n.invoice.id}`,
+      },
       payload: {
         ...shared,
         recipientName: person.name,

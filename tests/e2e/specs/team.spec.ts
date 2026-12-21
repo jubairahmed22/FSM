@@ -102,7 +102,8 @@ test.describe('[PRD 5.3] team access changes', () => {
     expect(res.ok()).toBe(true);
     await member.goto(`/invite${await invitationLinkFor(email)}`);
     await member.getByRole('button', { name: 'Accept and join' }).click();
-    await expect(member).toHaveURL(/\/app\/overview$/);
+    // A technician starts in the field app (PRD 14.1).
+    await expect(member).toHaveURL(/\/field\/today$/);
 
     await ownerPage.reload();
     await ownerPage.getByLabel('Role for Mo Member').selectOption({ label: 'Dispatcher' });

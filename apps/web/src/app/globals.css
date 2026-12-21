@@ -75,3 +75,11 @@
     outline-offset: 2px;
   }
 }
+
+/* The page behind a modal dialog does not scroll; the reserved gutter stops it shifting. */
+html {
+  scrollbar-gutter: stable;
+}
+html:has(dialog[open]:modal) {
+  overflow: hidden;
+}

@@ -45,7 +45,14 @@ const TONE_CLASSES: Record<Tone, string> = {
   info: 'border-info/40 bg-info-subtle text-info',
 };
 
-export function FeedbackProvider({ children }: { children: ReactNode }) {
+export function FeedbackProvider({
+  children,
+  aboveTabs = false,
+}: {
+  children: ReactNode;
+  /** The field app has a bottom tab bar; toasts sit above it instead of covering it. */
+  aboveTabs?: boolean;
+}) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [request, setRequest] = useState<ConfirmRequest | null>(null);
   const nextId = useRef(1);
@@ -71,7 +78,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       {/* Polite live region: always mounted so additions are announced. */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4"
+        className={`pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4 ${aboveTabs ? 'bottom-[calc(5rem+env(safe-area-inset-bottom))]' : 'bottom-4'}`}
       >
         {toasts.map((t) => (
           <div

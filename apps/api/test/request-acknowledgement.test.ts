@@ -129,6 +129,13 @@ describe('[REQ-006] request acknowledgement email', () => {
       .expect(200);
     const latest = log.body.data.find((m: { entity: { id: string } }) => m.entity.id === second.id);
     expect(latest).toMatchObject({ status: 'suppressed', suppressReason: 'opted_out' });
+    // The email was off, but the alert in the app still shows both requests.
+    const inApp = await s.owner.agent.get('/api/v1/me/alerts').set(s.h).expect(200);
+    expect(inApp.body.data.map((a: { path: string }) => a.path)).toEqual([
+      `/app/requests/${second.id}`,
+      `/app/requests/${r.id}`,
+    ]);
+    expect(inApp.body.data[0].headline).toBe(`New request ${second.number} from Robin Receipt.`);
   });
 
   it('respects the customer opt-out and the organization switch, recording why nothing went', async () => {

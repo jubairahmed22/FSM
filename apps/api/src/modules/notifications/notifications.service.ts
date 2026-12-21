@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+  Alert,
+  AlertList,
+  AlertListQuery,
+  MarkAlertsReadInput,
   NotificationListQuery,
   NotificationMessage,
   NotificationPreference,
@@ -17,6 +21,9 @@ import {
   desc,
   eq,
   getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
   lt,
   notificationMessages,
   notificationPreferences,
@@ -177,6 +184,77 @@ export class NotificationsService {
       reviewUrl: row?.reviewUrl ?? null,
       reviewRequestDelayDays: row?.reviewRequestDelayDays ?? null,
     };
+  }
+
+  // ---- My alerts (in-app) -----------------------------------------------------------------------
+
+  /** Only the member's own alerts: the line and link written when the message was queued. */
+  private mine(tenant: TenantContext) {
+    return and(
+      eq(notificationMessages.organizationId, tenant.organizationId),
+      eq(notificationMessages.recipientUserId, tenant.userId),
+      isNotNull(notificationMessages.headline),
+    );
+  }
+
+  private unread(tx: Transaction, tenant: TenantContext) {
+    return tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(notificationMessages)
+      .where(and(this.mine(tenant), isNull(notificationMessages.readAt)))
+      .then((r) => r[0]?.n ?? 0);
+  }
+
+  alerts(tenant: TenantContext, query: AlertListQuery): Promise<AlertList> {
+    return this.tx(tenant, async (tx) => {
+      const rows = await tx
+        .select({
+          id: notificationMessages.id,
+          template: notificationMessages.template,
+          headline: notificationMessages.headline,
+          path: notificationMessages.linkPath,
+          createdAt: notificationMessages.createdAt,
+          readAt: notificationMessages.readAt,
+        })
+        .from(notificationMessages)
+        .where(
+          and(
+            this.mine(tenant),
+            query.cursor ? lt(notificationMessages.id, query.cursor) : undefined,
+          ),
+        )
+        .orderBy(desc(notificationMessages.id))
+        .limit(query.limit + 1);
+      const page = rows.slice(0, query.limit);
+      return {
+        data: page.map((r): Alert => ({
+          id: r.id,
+          template: r.template,
+          headline: r.headline!,
+          path: r.path,
+          createdAt: r.createdAt.toISOString(),
+          readAt: r.readAt?.toISOString() ?? null,
+        })),
+        nextCursor: rows.length > query.limit ? page[page.length - 1]!.id : null,
+        unread: await this.unread(tx, tenant),
+      };
+    });
+  }
+
+  markAlertsRead(tenant: TenantContext, input: MarkAlertsReadInput): Promise<{ unread: number }> {
+    return this.tx(tenant, async (tx) => {
+      await tx
+        .update(notificationMessages)
+        .set({ readAt: sql`now()` })
+        .where(
+          and(
+            this.mine(tenant),
+            isNull(notificationMessages.readAt),
+            input.ids ? inArray(notificationMessages.id, input.ids) : undefined,
+          ),
+        );
+      return { unread: await this.unread(tx, tenant) };
+    });
   }
 
   // ---- Delivery log ----------------------------------------------------------------------------

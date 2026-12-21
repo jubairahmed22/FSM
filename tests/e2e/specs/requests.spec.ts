@@ -161,6 +161,18 @@ test.describe('[REQ-004][REQ-006][CUS-004] public request form', () => {
     await expect(visitor.getByText('Thank you — we have your request')).toBeVisible();
     await visitorContext.close();
 
+    // The office hears about it in the app: a count on the bell, and an alert that opens it.
+    await page.goto('/app/requests');
+    const bell = page.getByRole('link', { name: /^Alerts/ });
+    await expect(bell.getByTestId('unread-alerts')).toHaveText('1 unread');
+    await bell.click();
+    const alert = page.getByRole('link', { name: /New request REQ-0001 from Vera Visitor/ });
+    await expect(alert).toBeVisible();
+    await expect(bell.getByTestId('unread-alerts')).toHaveCount(0);
+    await expectNoA11yViolations(page);
+    await alert.click();
+    await expect(page).toHaveURL(/\/app\/requests\/[\w-]{36}$/);
+
     await page.goto('/app/requests');
     const row = page.getByTestId('request-row');
     await expect(row).toContainText('REQ-0001 · Blocked drain in the garden');

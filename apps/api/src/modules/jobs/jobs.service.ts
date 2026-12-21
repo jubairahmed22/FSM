@@ -44,6 +44,7 @@ import {
   type RequestStatus,
   type VisitStatus,
   CUSTOMER_VISIT_NOTICES,
+  staffVisitHeadline,
   describeRecurrence,
   haversineKm,
   rankSuggestions,
@@ -1130,7 +1131,19 @@ export class JobsService {
         aggregateId: visitId,
         recipient: { email: person.email, userId: person.userId },
         entity: { type: 'job', id: job.id },
-        payload: { ...base, recipientName: person.name, jobUrl: `${appUrl}/app/jobs/${job.id}` },
+        inApp: {
+          headline: staffVisitHeadline(kind, `${job.number} ${job.title}`),
+          path: kind === 'unassigned' || kind === 'cancelled' ? null : `/field/visits/${visitId}`,
+        },
+        payload: {
+          ...base,
+          recipientName: person.name,
+          // The visit in the field app, which every assigned person can open; no link once
+          // they are off it or it is cancelled.
+          ...(kind === 'unassigned' || kind === 'cancelled'
+            ? {}
+            : { visitUrl: `${appUrl}/field/visits/${visitId}` }),
+        },
       });
     }
     // Customers hear about booked times only, and only once the organization turns it on. They

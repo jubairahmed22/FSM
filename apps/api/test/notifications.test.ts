@@ -109,6 +109,8 @@ describe('[NOT-001] [NOT-002] notifications', () => {
         jobTitle: 'Boiler service',
         location: '3 Bell Lane, York',
         recipientName: 'Tara Tech',
+        // The link opens the visit in the technician app, not the office job page.
+        visitUrl: expect.stringMatching(new RegExp(`/field/visits/${visit.id}$`)),
       },
     });
     expect(staff[0]!.payload!.when).toEqual(expect.stringContaining('2027'));
@@ -153,6 +155,48 @@ describe('[NOT-001] [NOT-002] notifications', () => {
       .expect(200);
     staff = await messages(s.owner.organizationId, 'visit_staff');
     expect(staff[2]).toMatchObject({ status: 'queued', payload: { kind: 'unassigned' } });
+    // Off the visit, they can no longer open it, so the email has no link.
+    expect(staff[2]!.payload).not.toHaveProperty('visitUrl');
+
+    // In-app alerts (PRD 14.1): every change shows up, including the one whose email was turned
+    // off, newest first, and only to the person it was for.
+    const alerts = await tech.agent.get('/api/v1/me/alerts').set(s.h).expect(200);
+    expect(alerts.body.unread).toBe(3);
+    expect(alerts.body.data.map((a: { headline: string }) => a.headline)).toEqual([
+      `You were taken off a visit for ${s.job.number} Boiler service.`,
+      `A visit for ${s.job.number} Boiler service has moved.`,
+      `A visit for ${s.job.number} Boiler service is booked.`,
+    ]);
+    expect(alerts.body.data[0]).toMatchObject({
+      path: null,
+      readAt: null,
+      template: 'visit_staff',
+    });
+    expect(alerts.body.data[1].path).toBe(`/field/visits/${visit.id}`);
+    const ownerAlerts = await s.owner.agent.get('/api/v1/me/alerts').set(s.h).expect(200);
+    expect(ownerAlerts.body).toMatchObject({ data: [], unread: 0 });
+    // Someone else's alert ids are ignored; marking one of your own leaves the rest unread.
+    await s.owner.agent
+      .post('/api/v1/me/alerts/read')
+      .set(s.h)
+      .send({ ids: [alerts.body.data[2].id] })
+      .expect(200, { unread: 0 });
+    await tech.agent
+      .post('/api/v1/me/alerts/read')
+      .set(s.h)
+      .send({ ids: [alerts.body.data[2].id] })
+      .expect(200, { unread: 2 });
+    await tech.agent.post('/api/v1/me/alerts/read').set(s.h).send({}).expect(200, { unread: 0 });
+    const read = await tech.agent.get('/api/v1/me/alerts?limit=2').set(s.h).expect(200);
+    expect(read.body.unread).toBe(0);
+    expect(read.body.data).toHaveLength(2);
+    expect(read.body.data.every((a: { readAt: string | null }) => a.readAt !== null)).toBe(true);
+    const rest = await tech.agent
+      .get(`/api/v1/me/alerts?limit=2&cursor=${read.body.nextCursor}`)
+      .set(s.h)
+      .expect(200);
+    expect(rest.body).toMatchObject({ nextCursor: null });
+    expect(rest.body.data).toHaveLength(1);
 
     // Preferences belong to the member: another member's settings are untouched.
     const ownerPrefs = await s.owner.agent
@@ -427,6 +471,12 @@ describe('[NOT-001] [NOT-002] notifications', () => {
       },
     });
     expect(String(response!.payload!.quoteUrl)).toMatch(new RegExp(`/app/quotes/${quote.id}$`));
+    const alerts = await s.owner.agent.get('/api/v1/me/alerts').set(s.h).expect(200);
+    expect(alerts.body.data[0]).toMatchObject({
+      template: 'quote_response',
+      headline: `Nina Notice approved quote ${quote.number}.`,
+      path: `/app/quotes/${quote.id}`,
+    });
   });
 
   it('[NOT-001][PRD 17.2] a failed quote email leaves the quote issued and shows in the log', async () => {

@@ -143,6 +143,27 @@ test.describe('[PLAT-003] office app shell', () => {
     await expectNoA11yViolations(page);
   });
 
+  test('closing a dialog puts keyboard focus back where it was, and the page behind stays put', async ({
+    page,
+  }) => {
+    await signUpWithOrganization(page, 'Focus Co');
+    await page.goto('/app/team');
+    const opener = page.getByRole('button', { name: 'Profile of Test Owner' });
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Test Owner' });
+    await expect(dialog).toBeVisible();
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).toBe(
+      'hidden',
+    );
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).not.toBe(
+      'hidden',
+    );
+  });
+
   test('renders a helpful not-found page', async ({ page }) => {
     const response = await page.goto('/app/does-not-exist');
     expect(response?.status()).toBe(404);

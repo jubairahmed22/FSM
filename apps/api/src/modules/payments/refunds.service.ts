@@ -979,6 +979,10 @@ export class RefundsService {
         aggregateId: invoice.id,
         recipient: { email: approver.email, userId: approver.userId },
         entity: { type: 'invoice', id: invoice.id },
+        inApp: {
+          headline: `${requester?.name ?? 'A colleague'} asks you to approve a refund on invoice ${invoice.number}.`,
+          path: `/app/invoices/${invoice.id}`,
+        },
         payload: {
           organizationDisplayName,
           recipientName: approver.name,
@@ -1012,6 +1016,13 @@ export class RefundsService {
       aggregateId: invoice.id,
       recipient: { email: requester.email, userId: requester.userId },
       entity: { type: 'invoice', id: invoice.id },
+      inApp: {
+        headline:
+          event === 'rejected'
+            ? `Your refund on invoice ${invoice.number} was not approved.`
+            : `Your refund on invoice ${invoice.number} did not go through.`,
+        path: `/app/invoices/${invoice.id}`,
+      },
       payload: {
         organizationDisplayName: await this.orgName(tx, org),
         recipientName: requester.name,

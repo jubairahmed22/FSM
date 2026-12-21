@@ -90,6 +90,43 @@ export const NotificationListQuerySchema = z.object({
   template: z.enum(NOTIFICATION_TEMPLATES).optional(),
 });
 
+/** An alert for the signed-in member, shown in the app (office top bar and field Alerts tab). */
+export const AlertSchema = z
+  .object({
+    id: z.uuid(),
+    template: z.enum(NOTIFICATION_TEMPLATES),
+    headline: z.string(),
+    /** Where it opens inside the app, or null when there is nothing left to open. */
+    path: z.string().nullable(),
+    createdAt: z.iso.datetime({ offset: true }),
+    readAt: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .meta({ id: 'Alert' });
+
+export const AlertListQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  /** The `nextCursor` of the previous page. */
+  cursor: z.uuid().optional(),
+});
+
+export const AlertListSchema = z
+  .object({
+    data: z.array(AlertSchema),
+    nextCursor: z.uuid().nullable(),
+    /** How many of the member's alerts are unread, across all pages. */
+    unread: z.int(),
+  })
+  .meta({ id: 'AlertList' });
+
+/** Mark these alerts read, or every alert when `ids` is left out. */
+export const MarkAlertsReadSchema = z
+  .object({ ids: z.array(z.uuid()).min(1).max(100).optional() })
+  .meta({ id: 'MarkAlertsRead' });
+
+export type Alert = z.infer<typeof AlertSchema>;
+export type AlertList = z.infer<typeof AlertListSchema>;
+export type AlertListQuery = z.output<typeof AlertListQuerySchema>;
+export type MarkAlertsReadInput = z.output<typeof MarkAlertsReadSchema>;
 export type NotificationPreference = z.infer<typeof NotificationPreferenceSchema>;
 export type NotificationMessage = z.infer<typeof NotificationMessageSchema>;
 export type NotificationSettings = z.infer<typeof NotificationSettingsSchema>;
@@ -115,6 +152,27 @@ export const notificationRoutes = {
     access: { kind: 'organization' },
     request: { body: UpdateNotificationPreferencesSchema },
     responses: { 200: NotificationPreferencesSchema },
+  }),
+  alerts: defineRoute({
+    operationId: 'listMyAlerts',
+    method: 'get',
+    path: '/me/alerts',
+    summary:
+      'The signed-in member’s alerts in this organization, newest first, with the unread count',
+    tags: ['Notifications'],
+    access: { kind: 'organization' },
+    request: { query: AlertListQuerySchema },
+    responses: { 200: AlertListSchema },
+  }),
+  markAlertsRead: defineRoute({
+    operationId: 'markMyAlertsRead',
+    method: 'post',
+    path: '/me/alerts/read',
+    summary: 'Mark some or all of the signed-in member’s alerts as read',
+    tags: ['Notifications'],
+    access: { kind: 'organization' },
+    request: { body: MarkAlertsReadSchema },
+    responses: { 200: z.object({ unread: z.int() }) },
   }),
   getSettings: defineRoute({
     operationId: 'getNotificationSettings',

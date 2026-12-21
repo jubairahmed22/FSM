@@ -31,6 +31,11 @@ export interface NotificationInput {
   /** Set when the organization has turned this kind of message off. */
   disabledByOrganization?: boolean;
   entity?: { type: string; id: string };
+  /**
+   * The alert a team member sees in the app: one plain line and where it opens (a path starting
+   * with `/`, or null). Ignored for customers.
+   */
+  inApp?: { headline: string; path: string | null };
   /** Template data; the worker renders it. `to` and `messageId` are added here. */
   payload: Record<string, unknown>;
 }
@@ -80,6 +85,9 @@ export async function queueNotification(
       suppressReason: reason,
       entityType: input.entity?.type ?? null,
       entityId: input.entity?.id ?? null,
+      // Alerts are for team members only; customers and outsiders get email alone.
+      headline: input.recipient.userId ? (input.inApp?.headline ?? null) : null,
+      linkPath: input.recipient.userId ? (input.inApp?.path ?? null) : null,
     })
     .returning({ id: notificationMessages.id });
   if (!reason) {

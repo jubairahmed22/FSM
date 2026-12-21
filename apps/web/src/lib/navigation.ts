@@ -10,27 +10,63 @@ import {
   type LucideIcon,
   Receipt,
   Settings,
+  Smartphone,
   Sparkles,
   Users,
   UsersRound,
   Wrench,
 } from 'lucide-react';
+import type { PermissionKey } from '@fsm/domain';
 
 export interface NavItem {
   label: string;
   href: string;
   icon: LucideIcon;
-  /**
-   * Where the screen is delivered (traceability epic). Items without `available` are shown
-   * disabled with this explanation, so no control is silently non-functional (PRD A.1).
-   */
-  epic: string;
-  available?: boolean;
+  /** Shown to members holding any of these; the screen itself checks again. */
+  anyOf: readonly PermissionKey[];
 }
 
 export interface NavGroup {
   label: string;
   items: NavItem[];
+}
+
+/**
+ * Permissions that mean office work (lists across the business). Someone with none of these but
+ * with field permissions is a technician: they start in the field app (PRD 14.1).
+ */
+export const OFFICE_WORK: readonly PermissionKey[] = [
+  'request.read',
+  'job.read',
+  'schedule.read',
+  'quote.read',
+  'invoice.read',
+  'customer.read',
+  'project.read',
+  'reports.view',
+  'users.read',
+  'organization.settings.manage',
+];
+
+/** Doing assigned field work: the technician app (PRD 14). */
+export const FIELD_WORK: readonly PermissionKey[] = [
+  'job.execute_assigned',
+  'visit.complete_assigned',
+];
+
+const holds = (permissions: readonly string[], anyOf: readonly string[]) =>
+  anyOf.length === 0 || anyOf.some((p) => permissions.includes(p));
+
+export const hasOfficeAccess = (permissions: readonly string[]) =>
+  OFFICE_WORK.some((p) => permissions.includes(p));
+export const hasFieldAccess = (permissions: readonly string[]) =>
+  FIELD_WORK.some((p) => permissions.includes(p));
+
+/** Where a member starts: technicians open to Today, everyone else to the office overview. */
+export function homePath(permissions: readonly string[]): string {
+  return !hasOfficeAccess(permissions) && hasFieldAccess(permissions)
+    ? '/field/today'
+    : '/app/overview';
 }
 
 /** Office navigation, grouped by workflow (PRD 4.2 sitemap). */
@@ -42,8 +78,7 @@ export const OFFICE_NAV: NavGroup[] = [
         label: 'Overview',
         href: '/app/overview',
         icon: LayoutDashboard,
-        epic: 'EPIC-12',
-        available: true,
+        anyOf: OFFICE_WORK,
       },
     ],
   },
@@ -54,30 +89,31 @@ export const OFFICE_NAV: NavGroup[] = [
         label: 'Requests',
         href: '/app/requests',
         icon: ClipboardList,
-        epic: 'EPIC-05',
-        available: true,
+        anyOf: ['request.read'],
       },
-      { label: 'Jobs', href: '/app/jobs', icon: Briefcase, epic: 'EPIC-07', available: true },
+      {
+        label: 'Jobs',
+        href: '/app/jobs',
+        icon: Briefcase,
+        anyOf: ['job.read', 'job.read_assigned'],
+      },
       {
         label: 'Projects',
         href: '/app/projects',
         icon: Camera,
-        epic: 'E-VIS-01',
-        available: true,
+        anyOf: ['project.read', 'project.read_assigned'],
       },
       {
         label: 'Photos',
         href: '/app/photos',
         icon: Images,
-        epic: 'E-VIS-03',
-        available: true,
+        anyOf: ['project.read', 'project.read_assigned'],
       },
       {
         label: 'Schedule',
         href: '/app/schedule',
         icon: CalendarDays,
-        epic: 'EPIC-08',
-        available: true,
+        anyOf: ['schedule.read'],
       },
     ],
   },
@@ -88,8 +124,7 @@ export const OFFICE_NAV: NavGroup[] = [
         label: 'Customers',
         href: '/app/customers',
         icon: Users,
-        epic: 'EPIC-04',
-        available: true,
+        anyOf: ['customer.read', 'customer.read_assigned'],
       },
     ],
   },
@@ -100,36 +135,29 @@ export const OFFICE_NAV: NavGroup[] = [
         label: 'Quotes',
         href: '/app/quotes',
         icon: FileText,
-        epic: 'EPIC-06',
-        available: true,
+        anyOf: ['quote.read'],
       },
       {
         label: 'Invoices',
         href: '/app/invoices',
         icon: Receipt,
-        epic: 'EPIC-10',
-        available: true,
+        anyOf: ['invoice.read'],
       },
       {
         label: 'Showcases',
         href: '/app/showcases',
         icon: Sparkles,
-        epic: 'E-VIS-11',
-        available: true,
+        anyOf: ['showcase.manage', 'showcase.publish'],
       },
     ],
   },
   {
     label: 'Team',
-    items: [
-      { label: 'Team', href: '/app/team', icon: UsersRound, epic: 'EPIC-01', available: true },
-    ],
+    items: [{ label: 'Team', href: '/app/team', icon: UsersRound, anyOf: ['users.read'] }],
   },
   {
     label: 'Services',
-    items: [
-      { label: 'Services', href: '/app/services', icon: Wrench, epic: 'EPIC-05', available: true },
-    ],
+    items: [{ label: 'Services', href: '/app/services', icon: Wrench, anyOf: ['service.read'] }],
   },
   {
     label: 'Reports',
@@ -138,10 +166,13 @@ export const OFFICE_NAV: NavGroup[] = [
         label: 'Reports',
         href: '/app/insights/visits',
         icon: BarChart3,
-        epic: 'EPIC-12',
-        available: true,
+        anyOf: ['reports.view'],
       },
     ],
+  },
+  {
+    label: 'Field',
+    items: [{ label: 'Field app', href: '/field/today', icon: Smartphone, anyOf: FIELD_WORK }],
   },
   {
     label: 'Settings',
@@ -150,13 +181,16 @@ export const OFFICE_NAV: NavGroup[] = [
         label: 'Settings',
         href: '/app/settings/business',
         icon: Settings,
-        epic: 'EPIC-01',
-        available: true,
+        anyOf: [],
       },
     ],
   },
 ];
 
-export function unavailableReason(item: NavItem): string {
-  return `${item.label} is not available yet (planned in ${item.epic}).`;
+/** The navigation a member may use: items they hold a permission for, empty groups dropped. */
+export function navFor(permissions: readonly string[]): NavGroup[] {
+  return OFFICE_NAV.map((g) => ({
+    ...g,
+    items: g.items.filter((i) => holds(permissions, i.anyOf)),
+  })).filter((g) => g.items.length > 0);
 }

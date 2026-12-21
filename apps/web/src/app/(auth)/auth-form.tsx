@@ -9,7 +9,7 @@ import { clearFieldCache } from '@/lib/field-cache';
 
 /** Only same-site relative paths are followed after sign-in (no open redirects). */
 function safeNext(value: string | null) {
-  return value && value.startsWith('/') && !value.startsWith('//') ? value : '/app/overview';
+  return value && value.startsWith('/') && !value.startsWith('//') ? value : '/';
 }
 
 export function AuthForm({ mode }: { mode: 'sign-in' | 'sign-up' }) {

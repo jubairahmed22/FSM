@@ -1,4 +1,5 @@
 import type { OutgoingEmail } from './mailer.js';
+import { staffVisitHeadline } from '@fsm/domain';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -182,22 +183,14 @@ export interface VisitEmailInput {
   when: string | null;
   /** Staff only: who the email is for and where the job opens. */
   recipientName?: string;
+  /** Older messages link to the office job; newer ones to the visit in the field app. */
   jobUrl?: string;
+  visitUrl?: string;
   /** Customer only: the job's instructions, sent only when staff made them shareable (JOB-002). */
   instructions?: string;
   /** Customer only: where they can turn service emails off (CRM-005). */
   preferencesUrl?: string;
 }
-
-const STAFF_VISIT_LINES: Record<VisitNoticeKind, (job: string) => string> = {
-  scheduled: (job) => `A visit for ${job} is booked.`,
-  rescheduled: (job) => `A visit for ${job} has moved.`,
-  unscheduled: (job) => `A visit for ${job} no longer has a time.`,
-  cancelled: (job) => `A visit for ${job} was cancelled.`,
-  assigned: (job) => `You were put on a visit for ${job}.`,
-  unassigned: (job) => `You were taken off a visit for ${job}.`,
-  reminder: (job) => `A reminder: a visit for ${job} is tomorrow.`,
-};
 
 const CUSTOMER_VISIT_LINES: Partial<Record<VisitNoticeKind, string>> = {
   scheduled: 'Your visit is booked.',
@@ -209,8 +202,13 @@ const CUSTOMER_VISIT_LINES: Partial<Record<VisitNoticeKind, string>> = {
 /** SCH-002 / NOT-001: tells a technician about a change to their visit. */
 export function visitStaffEmail(input: VisitEmailInput): OutgoingEmail {
   const job = `${input.jobNumber} ${input.jobTitle}`;
-  const headline = STAFF_VISIT_LINES[input.kind](job);
+  const headline = staffVisitHeadline(input.kind, job);
   const details = [...(input.when ? [`When: ${input.when}`] : []), `Where: ${input.location}`];
+  const link = input.visitUrl
+    ? { url: input.visitUrl, text: 'Open the visit', label: 'Open visit' }
+    : input.jobUrl
+      ? { url: input.jobUrl, text: 'Open the job', label: 'Open job' }
+      : null;
   return {
     to: input.to,
     subject: `${input.organizationDisplayName}: ${headline}`,
@@ -218,7 +216,7 @@ export function visitStaffEmail(input: VisitEmailInput): OutgoingEmail {
       ...(input.recipientName ? [`Hi ${input.recipientName},`, ''] : []),
       headline,
       ...details,
-      ...(input.jobUrl ? ['', `Open the job: ${input.jobUrl}`] : []),
+      ...(link ? ['', `${link.text}: ${link.url}`] : []),
       '',
       'You can turn these emails off under My notifications.',
     ].join('\n'),
@@ -227,7 +225,7 @@ export function visitStaffEmail(input: VisitEmailInput): OutgoingEmail {
         input.recipientName ? `<p>Hi ${escapeHtml(input.recipientName)},</p>` : '',
         `<p><strong>${escapeHtml(headline)}</strong></p>`,
         `<p>${details.map(escapeHtml).join('<br>')}</p>`,
-        input.jobUrl ? button(input.jobUrl, 'Open job') : '',
+        link ? button(link.url, link.label) : '',
         '<p style="color:#555">You can turn these emails off under My notifications.</p>',
       ].join('\n'),
     ),

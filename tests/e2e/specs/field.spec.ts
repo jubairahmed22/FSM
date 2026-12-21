@@ -71,7 +71,9 @@ test.describe('[PLAT-003] technician workspace (mobile)', () => {
     await expect(today).toHaveAttribute('aria-current', 'page');
     const box = await today.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-    await expect(nav.getByRole('link', { name: /Jobs/ })).toHaveAttribute('aria-disabled', 'true');
+    for (const name of ['Jobs', 'Alerts', 'Profile']) {
+      await expect(nav.getByRole('link', { name })).not.toHaveAttribute('aria-current', 'page');
+    }
     await expect(page.getByTestId('sync-status')).toHaveText('All changes saved');
     await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
       'href',

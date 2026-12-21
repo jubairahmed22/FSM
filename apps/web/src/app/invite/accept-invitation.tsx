@@ -59,7 +59,7 @@ export function AcceptInvitation({ signedInEmail }: { signedInEmail: string | nu
     if (result.ok) {
       window.sessionStorage.removeItem(STORAGE_KEY);
       setActiveOrganization(result.data.organizationId);
-      router.push('/app/overview');
+      router.push('/');
       router.refresh();
       return;
     }

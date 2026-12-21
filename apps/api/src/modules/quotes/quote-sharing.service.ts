@@ -78,6 +78,11 @@ const RESPONSE_ROW: Record<
   PublicQuoteResponseInput['action'],
   'approved' | 'changes_requested' | 'declined'
 > = { approve: 'approved', request_changes: 'changes_requested', decline: 'declined' };
+const QUOTE_RESPONSE_WORDS = {
+  approved: 'approved',
+  changes_requested: 'asked for changes to',
+  declined: 'declined',
+} as const;
 
 /** Sending, customer links and customer responses (QUO-003/004, rulings C-1 and C-4). */
 @Injectable()
@@ -278,6 +283,10 @@ export class QuoteSharingService {
           aggregateId: quote.id,
           recipient: { email: approver.email, userId: approver.userId },
           entity: { type: 'quote', id: quote.id },
+          inApp: {
+            headline: `${requester?.name ?? 'A colleague'} asks you to approve quote ${quote.number} (${total}).`,
+            path: `/app/quotes/${quote.id}`,
+          },
           payload: {
             organizationDisplayName: org!.name,
             recipientName: approver.name,
@@ -786,6 +795,10 @@ export class QuoteSharingService {
           aggregateId: quote.id,
           recipient: { email: creator.email, userId: creator.userId },
           entity: { type: 'quote', id: quote.id },
+          inApp: {
+            headline: `${input.name} ${QUOTE_RESPONSE_WORDS[RESPONSE_ROW[input.action]]} quote ${quote.number}.`,
+            path: `/app/quotes/${quote.id}`,
+          },
           payload: {
             organizationDisplayName: org!.name,
             recipientName: creator.name,

@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { OFFICE_NAV, unavailableReason } from '@/lib/navigation';
+import { navFor } from '@/lib/navigation';
 
 const STORAGE_KEY = 'fsm.sidebar.collapsed';
 
 /** Collapsible, workflow-grouped navigation that remembers the user's preference (PRD 4.3). */
-export function Sidebar() {
+export function Sidebar({ permissions }: { permissions: readonly string[] }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
 
@@ -47,7 +47,7 @@ export function Sidebar() {
         </button>
       </div>
       <div className="flex-1 overflow-y-auto px-2 py-3">
-        {OFFICE_NAV.map((group) => (
+        {navFor(permissions).map((group) => (
           <div key={group.label} className="mb-3">
             {!collapsed ? (
               <p className="px-2 pb-1 text-caption font-medium uppercase tracking-wide text-secondary">
@@ -61,32 +61,6 @@ export function Sidebar() {
                 const section = item.href.split('/').slice(0, 3).join('/');
                 const current = pathname === section || pathname.startsWith(`${section}/`);
                 const base = 'flex h-9 items-center gap-3 rounded-md px-2 text-label font-medium';
-                if (!item.available) {
-                  return (
-                    <li key={item.href}>
-                      <span
-                        role="link"
-                        aria-disabled="true"
-                        tabIndex={0}
-                        title={unavailableReason(item)}
-                        className={`${base} cursor-not-allowed text-secondary opacity-60`}
-                      >
-                        <Icon aria-hidden="true" className="size-4 shrink-0" />
-                        {!collapsed ? (
-                          <>
-                            <span className="flex-1">{item.label}</span>
-                            <span aria-hidden="true" className="text-caption font-normal">
-                              Soon
-                            </span>
-                            <span className="sr-only">{` — ${unavailableReason(item)}`}</span>
-                          </>
-                        ) : (
-                          <span className="sr-only">{unavailableReason(item)}</span>
-                        )}
-                      </span>
-                    </li>
-                  );
-                }
                 return (
                   <li key={item.href}>
                     <Link

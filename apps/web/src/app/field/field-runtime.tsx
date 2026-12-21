@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { CloudOff, CloudUpload, CircleAlert, CircleCheck, LogOut } from 'lucide-react';
+import { useFeedback } from '@/components/feedback';
 import { sendJson } from '@/lib/client-api';
 import { clearFieldCache } from '@/lib/field-cache';
 import { listQueue, processQueue, subscribe, type QueueItem } from '@/lib/field-queue';
@@ -104,13 +105,16 @@ export function SyncStatus() {
 export function FieldSignOut() {
   const router = useRouter();
   const items = useQueue();
+  const { confirm } = useFeedback();
   async function signOut() {
     const waiting = (items ?? []).length;
     if (
       waiting > 0 &&
-      !window.confirm(
-        `${waiting} change${waiting === 1 ? ' is' : 's are'} not synced yet. They stay on this device and are sent after you sign in again. Sign out?`,
-      )
+      !(await confirm({
+        title: 'Sign out with changes not synced?',
+        body: `${waiting} change${waiting === 1 ? ' is' : 's are'} not synced yet. They stay on this device and are sent after you sign in again.`,
+        confirmLabel: 'Sign out',
+      }))
     ) {
       return;
     }
@@ -123,11 +127,10 @@ export function FieldSignOut() {
     <button
       type="button"
       onClick={() => void signOut()}
-      aria-label="Sign out"
-      title="Sign out"
-      className="ml-3 flex min-h-[var(--fsm-touch-target)] min-w-[var(--fsm-touch-target)] items-center justify-center text-secondary hover:text-primary"
+      className="flex min-h-[var(--fsm-touch-target)] w-full items-center justify-center gap-2 rounded-md border border-border-strong bg-surface px-4 font-medium text-danger hover:bg-surface-muted"
     >
       <LogOut aria-hidden="true" className="size-5" />
+      Sign out
     </button>
   );
 }

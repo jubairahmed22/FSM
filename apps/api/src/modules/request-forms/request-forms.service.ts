@@ -417,6 +417,10 @@ export class RequestFormsService {
         aggregateId: r.requestId,
         recipient: { email: person.email, userId: person.userId },
         entity: { type: 'request', id: r.requestId },
+        inApp: {
+          headline: `New request ${r.number} from ${r.input.name.trim()}.`,
+          path: `/app/requests/${r.requestId}`,
+        },
         payload: {
           organizationDisplayName: org!.name,
           recipientName: person.name,

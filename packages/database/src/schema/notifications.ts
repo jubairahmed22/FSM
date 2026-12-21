@@ -77,9 +77,23 @@ export const notificationMessages = pgTable(
     /** What the message is about, for the delivery log. */
     entityType: text(),
     entityId: uuid(),
+    /**
+     * In-app alert for a team member: a short line with no secrets, and a path inside the app
+     * (never a link token). Kept whatever happened to the email, so turning an email off does not
+     * hide the alert.
+     */
+    headline: text(),
+    linkPath: text(),
+    /** When the member saw it in the app. */
+    readAt: timestamp({ withTimezone: true }),
     ...timestamps(),
   },
   (t) => [
+    index('notification_messages_recipient_user_idx').on(
+      t.organizationId,
+      t.recipientUserId,
+      t.createdAt,
+    ),
     index('notification_messages_org_created_idx').on(t.organizationId, t.createdAt),
     index('notification_messages_entity_idx').on(t.organizationId, t.entityType, t.entityId),
     // CRM-003: a customer's communication history on their timeline.
@@ -100,6 +114,10 @@ export const notificationMessages = pgTable(
     check(
       'notification_messages_address_check',
       sql`${t.status} = 'suppressed' or ${t.recipientEmail} is not null`,
+    ),
+    check(
+      'notification_messages_link_path_check',
+      sql`${t.linkPath} is null or (${t.linkPath} like '/%' and ${t.linkPath} not like '//%')`,
     ),
     check(
       'notification_messages_sent_check',

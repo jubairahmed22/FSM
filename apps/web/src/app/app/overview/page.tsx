@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { connection } from 'next/server';
 import { Check, CircleAlert, CircleCheck, CircleX, LayoutDashboard } from 'lucide-react';
 import type { Dashboard, MoneyTotal } from '@fsm/contracts';
@@ -8,6 +9,7 @@ import { EmptyState, PageHeader, StatusBadge } from '@fsm/design-system';
 import { filterControl, formatMoney, primaryButton } from '@/components/ui';
 import { apiGet, getApiReadiness, requireActiveOrganization, requireMe } from '@/lib/api';
 import { displayFormatOf } from '@/lib/format';
+import { homePath } from '@/lib/navigation';
 
 export const metadata: Metadata = { title: 'Overview' };
 
@@ -62,6 +64,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   await connection();
   const me = await requireMe('/app/overview');
   const organization = await requireActiveOrganization(me);
+  // Technicians have no business overview; their start page is Today in the field app.
+  const home = homePath(organization.membership.permissions);
+  if (home !== '/app/overview') redirect(home);
   const locale = organization.locale;
   const canView = organization.membership.permissions.includes('reports.view');
   const search = await searchParams;

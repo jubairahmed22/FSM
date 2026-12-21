@@ -86,6 +86,7 @@ const VisitEmailPayload = z.object({
   when: z.string().nullable(),
   recipientName: z.string().optional(),
   jobUrl: z.url().optional(),
+  visitUrl: z.url().optional(),
   instructions: z.string().optional(),
   preferencesUrl: z.url().optional(),
 });

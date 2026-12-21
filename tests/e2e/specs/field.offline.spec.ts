@@ -143,7 +143,11 @@ test.describe('[TEC-007] offline read cache', () => {
     await page.getByRole('button', { name: 'Discard for good' }).click();
     await expect(page.getByTestId('sync-status')).toHaveText('All changes saved');
 
-    // Signing out removes the copy from the device.
+    // Signing out (on Profile) removes the copy from the device.
+    await page
+      .getByRole('navigation', { name: 'Field' })
+      .getByRole('link', { name: 'Profile' })
+      .click();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page).toHaveURL(/\/sign-in/);
     await expect.poll(() => deviceCache(page)).toEqual({ keys: [], shell: false });

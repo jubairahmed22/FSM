@@ -124,6 +124,21 @@ export const VISIT_NOTICE_KINDS = [
 ] as const;
 export type VisitNoticeKind = (typeof VISIT_NOTICE_KINDS)[number];
 
+const STAFF_VISIT_LINES: Record<VisitNoticeKind, (job: string) => string> = {
+  scheduled: (job) => `A visit for ${job} is booked.`,
+  rescheduled: (job) => `A visit for ${job} has moved.`,
+  unscheduled: (job) => `A visit for ${job} no longer has a time.`,
+  cancelled: (job) => `A visit for ${job} was cancelled.`,
+  assigned: (job) => `You were put on a visit for ${job}.`,
+  unassigned: (job) => `You were taken off a visit for ${job}.`,
+  reminder: (job) => `A reminder: a visit for ${job} is tomorrow.`,
+};
+
+/** SCH-002: the line a team member reads, in the email subject and in the app's alerts. */
+export function staffVisitHeadline(kind: VisitNoticeKind, job: string): string {
+  return STAFF_VISIT_LINES[kind](job);
+}
+
 /** Customers hear about bookings, moves and cancellations; assignment changes are internal. */
 export const CUSTOMER_VISIT_NOTICES: readonly VisitNoticeKind[] = [
   'scheduled',

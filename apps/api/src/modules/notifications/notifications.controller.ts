@@ -1,6 +1,8 @@
 import { Controller, Inject } from '@nestjs/common';
 import {
   notificationRoutes,
+  type AlertListQuery,
+  type MarkAlertsReadInput,
   type NotificationListQuery,
   type UpdateNotificationSettingsInput,
 } from '@fsm/contracts';
@@ -24,6 +26,16 @@ export class NotificationsController {
     @Input('body') body: Parameters<NotificationsService['updatePreferences']>[1],
   ) {
     return this.notifications.updatePreferences(t, body);
+  }
+
+  @Contract(notificationRoutes.alerts)
+  alerts(@Tenant() t: TenantContext, @Input('query') q: AlertListQuery) {
+    return this.notifications.alerts(t, q);
+  }
+
+  @Contract(notificationRoutes.markAlertsRead)
+  markAlertsRead(@Tenant() t: TenantContext, @Input('body') body: MarkAlertsReadInput) {
+    return this.notifications.markAlertsRead(t, body);
   }
 
   @Contract(notificationRoutes.getSettings)

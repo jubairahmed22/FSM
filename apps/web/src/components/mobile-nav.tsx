@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { LogOut, Menu, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { OFFICE_NAV, unavailableReason } from '@/lib/navigation';
+import { navFor } from '@/lib/navigation';
 
 /**
  * Navigation on a phone (PRD 4.3): the sidebar is hidden below `md`, so a menu button opens the
@@ -14,10 +14,12 @@ import { OFFICE_NAV, unavailableReason } from '@/lib/navigation';
 export function MobileNav({
   userName,
   roleName,
+  permissions,
   onSignOut,
 }: {
   userName: string;
   roleName: string;
+  permissions: readonly string[];
   onSignOut: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -60,7 +62,7 @@ export function MobileNav({
             </button>
           </div>
           <nav aria-label="Main" className="flex-1 overflow-y-auto px-2 py-3">
-            {OFFICE_NAV.map((group) => (
+            {navFor(permissions).map((group) => (
               <div key={group.label} className="mb-3">
                 <p className="px-2 pb-1 text-caption font-medium uppercase tracking-wide text-secondary">
                   {group.label}
@@ -72,20 +74,6 @@ export function MobileNav({
                     const current = pathname === section || pathname.startsWith(`${section}/`);
                     const base =
                       'flex h-11 items-center gap-3 rounded-md px-2 text-body font-medium';
-                    if (!item.available) {
-                      return (
-                        <li key={item.href}>
-                          <span
-                            aria-disabled="true"
-                            className={`${base} text-secondary opacity-60`}
-                          >
-                            <Icon aria-hidden="true" className="size-4 shrink-0" />
-                            <span className="flex-1">{item.label}</span>
-                            <span className="sr-only">{` — ${unavailableReason(item)}`}</span>
-                          </span>
-                        </li>
-                      );
-                    }
                     return (
                       <li key={item.href}>
                         <Link

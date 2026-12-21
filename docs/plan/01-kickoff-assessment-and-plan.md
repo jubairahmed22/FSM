@@ -786,6 +786,12 @@ Two permissions that existed in the catalog but did nothing now work. With "Read
 
 Automated tests after the sweep: 1510 unit/integration (domain 186, contracts 9, database 38, worker 42, API 1235) and 99 Playwright E2E.
 
+**Role-aware navigation and the technician's own app (PRD 14.1).** Each member now starts where they work: technicians (field permissions, no office-wide ones) open to Today after sign-in, an accepted invitation, `/` or `/app`; everyone else opens to the overview. The office menu, the phone menu and the Settings tabs list only what the member's role can open, and a "Field app" entry appears for anyone who does field work. The field app's Jobs, Alerts and Profile tabs, which were greyed out, now work. Jobs lists the technician's jobs for the next 30 days and those finished in the last two weeks. Alerts shows their in-app alerts. Profile has their email choices, sync status, a business switcher and sign-out, which now asks in the app's own dialog when changes are still waiting to sync.
+
+Migration `0070_in_app_alerts` gives each message to a team member a headline, a path inside the app and a read time. Alerts show whether or not the email was sent, so turning an email off no longer hides the update. `GET /me/alerts` and `POST /me/alerts/read` serve the office bell (with an unread count) and the field Alerts tab. The database lets the API change only the read time, and only once. Visit emails to technicians now link to the visit in the field app instead of the office job page, with no link once they are taken off the visit. Closing any dialog now returns keyboard focus to the control that opened it, and the page behind a dialog no longer scrolls.
+
+Automated tests after role-aware navigation: 1516 unit/integration (domain 186, contracts 9, database 38, worker 42, API 1241) and 100 Playwright E2E.
+
 ## 8. Test strategy
 
 | Layer         | Tooling                                                                               | Runs                             | Notes                                                                                                                                            |

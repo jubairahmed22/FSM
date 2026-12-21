@@ -20,7 +20,7 @@ export default async function OfficeLayout({ children }: { children: React.React
           >
             Skip to content
           </a>
-          <Sidebar />
+          <Sidebar permissions={organization.membership.permissions} />
           <div className="flex min-w-0 flex-1 flex-col">
             <TopBar
               me={me}
